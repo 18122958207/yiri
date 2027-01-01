@@ -84,6 +84,9 @@ class TodoAdapter(
                     started = false
                     downX = e.rawX
                     downY = e.rawY
+                    // 先抢下手势：主线程忙时 320ms 的定时器会迟到，
+                    // 只要 RecyclerView 先吃到 MOVE 就会把长按打断成 CANCEL
+                    v.parent.requestDisallowInterceptTouchEvent(true)
                     val r = Runnable {
                         if (!started) {
                             started = true
@@ -92,7 +95,7 @@ class TodoAdapter(
                         }
                     }
                     hold = r
-                    v.postDelayed(r, 320)
+                    v.postDelayed(r, 280)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -102,8 +105,8 @@ class TodoAdapter(
                 MotionEvent.ACTION_UP -> {
                     hold?.let { v.removeCallbacks(it) }
                     hold = null
+                    v.parent.requestDisallowInterceptTouchEvent(false)
                     if (started) {
-                        v.parent.requestDisallowInterceptTouchEvent(false)
                         dragHandler.onUp(e.rawX, e.rawY)
                     } else {
                         v.performClick()

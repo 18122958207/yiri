@@ -78,18 +78,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageReview: View
     private lateinit var pageSettings: View
     private lateinit var pageTree: View
-    private lateinit var rvTree: RecyclerView
-    private lateinit var treeAdapter: TreeAdapter
-    private lateinit var tvTreeEmpty: TextView
-    private lateinit var treeTimeline: TimelineView
-    private lateinit var treeScroll: ScrollView
-    private lateinit var treeDragLayer: View
+    private var tvTreeSub: TextView? = null
     private var treeGhost: TextView? = null
-    private var treeDragTask: Task? = null
-    private var treeDragActive = false
-    private var treeHoverMin = -1
-    private var treeZoneRects: List<Pair<Int, android.graphics.Rect>> = emptyList()
-    private var lastTreeZone = DropKind.NONE
+    private var dragBody: Task? = null
+    private var bodyDragActive = false
+    private var zoneMode = 0
+    private var lastZone = DropKind.NONE
+    private lateinit var boxCopyLeft: View
     private val collapsedTree = HashSet<Long>()
     private var lastTouchX = 0f
     private var titleMap: Map<Long, Task> = emptyMap()
@@ -107,6 +102,16 @@ class MainActivity : AppCompatActivity() {
     private var dueTaskId: Long = 0L
 
     private val handler = Handler(Looper.getMainLooper())
+
+    // 任务页：自己判长按（View 的长按会被 ScrollView 抢走手势，模拟器和真机都不稳）
+    private val bodyRows = HashMap<View, Task>()
+    private var pendingBody: Task? = null
+    private var bodyDownX = 0f
+    private var bodyDownY = 0f
+    private val bodyLp = Runnable { 
+        val t = pendingBody
+        if (t != null && !bodyDragActive) startBodyDrag(t)
+    }
     private val ticker = object : Runnable {
         override fun run() {
             runCatching { checkOverdue() }
@@ -333,33 +338,9 @@ class MainActivity : AppCompatActivity() {
         btnDueDone.setOnClickListener { finishDue() }
 
         pageTree = findViewById(R.id.pageTree)
-        rvTree = findViewById(R.id.rvTree)
-        tvTreeEmpty = findViewById(R.id.tvTreeEmpty)
-        treeTimeline = findViewById(R.id.treeTimeline)
-        treeScroll = findViewById(R.id.treeScroll)
-        treeDragLayer = findViewById(R.id.treeDragLayer)
+        tvTreeSub = findViewById(R.id.tvTreeSub)
 
-        treeAdapter = TreeAdapter(
-            onRowClick = { r -> showTreeRow(r) },
-            onRowLong = { r, _ -> startTreeDrag(r) },
-            onArrow = { r ->
-                if (collapsedTree.contains(r.task.id)) collapsedTree.remove(r.task.id)
-                else collapsedTree.add(r.task.id)
-                refreshTree()
-            },
-            onCheck = { r -> toggleTreeDone(r.task) },
-            onAddChild = { r -> addChild(r.task) },
-            onMore = { r, v -> showTreeMore(r, v) }
-        )
-        rvTree.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
-        rvTree.adapter = treeAdapter
-        findViewById<View>(R.id.btnTreeAdd).setOnClickListener {
-            TaskDialog.show(
-                this, store, null, day, ::onDataChanged,
-                parentId = 0, treeRoot = 1, inTodo = 0,
-                onSaved = { old, newId -> registerCreateUndo(old, newId) }
-            )
-        }
+        boxCopyLeft = findViewById(R.id.boxCopyLeft)
 
         navInds = listOf(
             findViewById(R.id.indTodo), findViewById(R.id.indTree),
@@ -539,9 +520,28 @@ class MainActivity : AppCompatActivity() {
         val old = t
         pushUndo("已标记完成") { store.restoreSnapshot(old) }
         store.setDone(t.id, true, t.title)
+        syncBodyDone(t, true)
         refresh()
         Remind.scheduleAll(this, store)
         Toast.makeText(this, "已完成：${t.title}", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 待办任务完成后，把它对应的本体也标成完成（周期本体记「本周期已完成」） */
+    private fun syncBodyDone(inst: Task, done: Boolean) {
+        if (inst.originId <= 0) return
+        val b = store.getTask(inst.originId) ?: return
+        if (b.cycle > 0) {
+            // 周期任务：记最近完成时刻，下一周期到点再生成
+            store.writeRaw(
+                "UPDATE tasks SET last_done_ms = ?, updated_ms = ? WHERE _id = ?",
+                arrayOf(
+                    (if (done) System.currentTimeMillis() else 0L).toString(),
+                    System.currentTimeMillis().toString(), b.id.toString()
+                )
+            )
+        } else {
+            store.setDoneCascade(b.id, done, false)
+        }
     }
 
     /** 左侧「已安排」列表点一行 */
@@ -573,6 +573,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
+        runCatching { ensureCycles() }
         refreshTodo()
         if (page == Page.REVIEW) refreshReview()
         if (page == Page.SETTINGS) safeBuildSettings()
@@ -624,7 +625,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        val pending = store.pendingTasks()
+        val pending = store.pendingTasks(day)
         adapter.submit(pending)
         tvTodoTitle.text = "自由 ${pending.size}"
         tvTodoEmpty.visibility = if (pending.isEmpty()) View.VISIBLE else View.GONE
@@ -660,98 +661,242 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    // ---------------- 分级任务 ----------------
+    // ---------------- 任务页：四象限 ----------------
 
-    private fun refreshTree() {
-        val all = store.treeTasks()
-        val byParent = all.groupBy { it.parentId }
-        val rows = ArrayList<TreeRow>()
-
-        fun leavesOf(t: Task): List<Task> {
-            val kids = byParent[t.id] ?: emptyList()
-            return if (kids.isEmpty()) listOf(t) else kids.flatMap { leavesOf(it) }
-        }
-
-        fun walk(parent: Long, level: Int) {
-            (byParent[parent] ?: emptyList()).forEach { t ->
-                val kids = byParent[t.id] ?: emptyList()
-                val lf = leavesOf(t)
-                val doneN = lf.count { it.done }
-                val progress = if (lf.isEmpty()) 0 else doneN * 100 / lf.size
-                val st = when {
-                    t.done -> 3
-                    t.startMs != null -> 1
-                    t.inTodo == 1 -> 2
-                    else -> 0
-                }
-                val stText = when (st) {
-                    3 -> "已完成"
-                    1 -> "已安排 " + T.fmtTime(t.startMs!!)
-                    2 -> "在待办区"
-                    else -> "未安排"
-                }
-                rows.add(
-                    TreeRow(
-                        task = t,
-                        level = level,
-                        hasChild = kids.isNotEmpty(),
-                        expanded = !collapsedTree.contains(t.id),
-                        progText = "",
-                        progress = progress,
-                        doneLeaves = doneN,
-                        allLeaves = lf.size,
-                        stateText = stText,
-                        stateKind = st
-                    )
-                )
-                if (kids.isNotEmpty() && !collapsedTree.contains(t.id)) walk(t.id, level + 1)
-            }
-        }
-
-        // 只把「分级页创建的大任务」当根，普通待办/时间轴任务不进这一页
-        (byParent[0L] ?: emptyList()).filter { it.treeRoot == 1 }.forEach { t ->
-            val kids = byParent[t.id] ?: emptyList()
-            val lf = leavesOf(t)
-            val doneN = lf.count { it.done }
-            val progress = if (lf.isEmpty()) 0 else doneN * 100 / lf.size
-            val st = when {
-                t.done -> 3
-                t.startMs != null -> 1
-                t.inTodo == 1 -> 2
-                else -> 0
-            }
-            rows.add(
-                TreeRow(
-                    task = t,
-                    level = 0,
-                    hasChild = kids.isNotEmpty(),
-                    expanded = !collapsedTree.contains(t.id),
-                    progText = "",
-                    progress = progress,
-                    doneLeaves = doneN,
-                    allLeaves = lf.size,
-                    stateText = when (st) {
-                        3 -> "已完成"
-                        1 -> "已安排 " + T.fmtTime(t.startMs!!)
-                        2 -> "在待办区"
-                        else -> "未安排"
-                    },
-                    stateKind = st
-                )
-            )
-            if (kids.isNotEmpty() && !collapsedTree.contains(t.id)) walk(t.id, 1)
-        }
-
-        treeAdapter.rows = rows
-        tvTreeEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
-        val roots = rows.count { it.level == 0 }
-        val doneRoots = rows.count { it.level == 0 && it.task.done }
-        findViewById<TextView>(R.id.tvTreeSub).text =
-            if (rows.isEmpty()) "大任务拆成小任务，按完成度自动汇总"
-            else "$roots 个大任务 · 已完成 $doneRoots · 共 ${rows.size} 条"
+    private fun quadName(q: Int): String = when (q) {
+        1 -> "分级"
+        2 -> "周期"
+        3 -> "临时"
+        else -> "紧急"
     }
 
-    private fun toggleTreeDone(t: Task) {
+    private fun quadColor(q: Int): Int = when (q) {
+        1 -> ContextCompat.getColor(this, R.color.accent1)
+        2 -> ContextCompat.getColor(this, R.color.accent2)
+        3 -> ContextCompat.getColor(this, R.color.textDim)
+        else -> ContextCompat.getColor(this, R.color.warn)
+    }
+
+    private fun refreshTree() {
+        bodyRows.clear()
+        buildQuads()
+    }
+
+    /** 四象限：每格自带标题、任务行、右下角 ＋ */
+    private fun buildQuads() {
+        val all = runCatching { store.bodies() }.getOrDefault(emptyList())
+        val byParent = all.groupBy { it.parentId }
+        val boxes = listOf(
+            findViewById<LinearLayout>(R.id.quad1),
+            findViewById<LinearLayout>(R.id.quad2),
+            findViewById<LinearLayout>(R.id.quad3),
+            findViewById<LinearLayout>(R.id.quad4)
+        )
+        for (q in 1..4) {
+            val box = boxes[q - 1]
+            box.removeAllViews()
+            val roots = all.filter { it.quad == q && it.parentId == 0L }
+            box.addView(quadHeader(q, roots.size))
+
+            if (roots.isEmpty()) {
+                box.addView(TextView(this).apply {
+                    text = "还没有任务"
+                    textSize = 11f
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.textDim))
+                    setPadding(dp(12), dp(2), dp(12), dp(10))
+                })
+            } else {
+                roots.forEach { addBodyRow(box, it, 0, byParent, q) }
+            }
+            box.addView(quadAddButton(q))
+        }
+
+        val total = all.count { it.parentId == 0L }
+        val doneN = all.count { it.parentId == 0L && it.done }
+        tvTreeSub?.text = "共 $total 个任务 · 已完成 $doneN · 长按拖进待办区"
+    }
+
+    private fun quadHeader(q: Int, n: Int): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(9), dp(10), dp(5))
+        }
+        row.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(3), dp(12))
+            setBackgroundColor(quadColor(q))
+        })
+        row.addView(TextView(this).apply {
+            text = quadName(q)
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text))
+            setPadding(dp(7), 0, 0, 0)
+        })
+        row.addView(TextView(this).apply {
+            text = if (n > 0) " $n" else ""
+            textSize = 11f
+            setTextColor(quadColor(q))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        return row
+    }
+
+    /** 右下角的新建按钮：建出来的任务自动归这一格 */
+    private fun quadAddButton(q: Int): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(8), dp(2))
+        }
+        row.addView(TextView(this).apply {
+            text = "＋"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(quadColor(q))
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(26))
+            setOnClickListener { newBody(q) }
+        })
+        return row
+    }
+
+    private fun addBodyRow(
+        box: LinearLayout,
+        t: Task,
+        level: Int,
+        byParent: Map<Long, List<Task>>,
+        quad: Int
+    ) {
+        val row = layoutInflater.inflate(R.layout.item_tree, box, false)
+        val arrow = row.findViewById<TextView>(R.id.tvArrow)
+        val check = row.findViewById<TextView>(R.id.tvCheck)
+        val name = row.findViewById<TextView>(R.id.tvTreeName)
+        val prog = row.findViewById<TextView>(R.id.tvTreeProg)
+        val state = row.findViewById<TextView>(R.id.tvTreeState)
+        val addChild = row.findViewById<TextView>(R.id.btnTreeChild)
+        val more = row.findViewById<TextView>(R.id.btnTreeMore)
+
+        val kids = byParent[t.id] ?: emptyList()
+        val accent = ContextCompat.getColor(this, R.color.primary)
+        val dim = ContextCompat.getColor(this, R.color.textDim)
+
+        row.setPadding(dp(6 + level * 14), row.paddingTop, row.paddingEnd, row.paddingBottom)
+
+        if (quad == 1) {
+            arrow.visibility = if (kids.isEmpty()) View.INVISIBLE else View.VISIBLE
+            arrow.text = if (collapsedTree.contains(t.id)) "▸" else "▾"
+            arrow.setOnClickListener {
+                if (collapsedTree.contains(t.id)) collapsedTree.remove(t.id) else collapsedTree.add(t.id)
+                refreshTree()
+            }
+        } else {
+            arrow.visibility = View.GONE
+        }
+
+        check.setOnClickListener { toggleBodyDone(t) }
+
+        name.text = t.title
+        name.setTypeface(null, if (level == 0) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        name.setTextColor(if (t.done) dim else ContextCompat.getColor(this, R.color.text))
+
+        // 分级象限按叶子算进度
+        if (quad == 1 && kids.isNotEmpty()) {
+            fun leaves(x: Task): List<Task> {
+                val ks = byParent[x.id] ?: emptyList()
+                return if (ks.isEmpty()) listOf(x) else ks.flatMap { leaves(it) }
+            }
+            val lf = leaves(t)
+            val dn = lf.count { it.done }
+            prog.visibility = View.VISIBLE
+            prog.text = "$dn/${lf.size} · ${if (lf.isEmpty()) 0 else dn * 100 / lf.size}%"
+            prog.setTextColor(if (dn == lf.size) accent else dim)
+        } else {
+            prog.visibility = View.GONE
+        }
+
+        // 状态：周期显示周期描述，其余显示对待办/时间轴的联动状态
+        val today = T.dayStart(System.currentTimeMillis())
+        val inst = runCatching { store.instanceOfDay(t.id, today) }.getOrNull()
+        val cycDone = t.cycle > 0 && inst != null && inst.done
+        check.text = if (t.done || cycDone) "●" else "○"
+        check.setTextColor(if (t.done || cycDone) accent else dim)
+        when {
+            t.done -> { state.text = "已完成"; state.setTextColor(dim) }
+            cycDone -> {
+                state.text = cycleLabel(t) + " · 本轮已完成"
+                state.setTextColor(dim)
+            }
+            t.cycle > 0 -> { state.text = cycleLabel(t); state.setTextColor(ContextCompat.getColor(this, R.color.accent2)) }
+            inst != null && inst.startMs != null -> { state.text = "已安排 " + T.fmtTime(inst.startMs); state.setTextColor(accent) }
+            inst != null -> { state.text = "在待办区"; state.setTextColor(dim) }
+            else -> { state.text = "未安排"; state.setTextColor(ContextCompat.getColor(this, R.color.warn)) }
+        }
+
+        addChild.visibility = if (quad == 1) View.VISIBLE else View.GONE
+        addChild.setOnClickListener { newBody(quad, t.id) }
+        more.setOnClickListener { bodyMore(t) }
+
+        row.setOnClickListener { bodyActions(t) }
+        row.setOnLongClickListener {
+            startBodyDrag(t)
+            true
+        }
+
+        box.addView(row)
+        bodyRows[row] = t
+
+        if (quad == 1 && kids.isNotEmpty() && !collapsedTree.contains(t.id)) {
+            kids.forEach { addBodyRow(box, it, level + 1, byParent, quad) }
+        }
+    }
+
+    private fun cycleLabel(t: Task): String = when (t.cycle) {
+        1 -> "每天"
+        2 -> "每周 " + (t.cycleDays ?: "").split(",").filter { it.isNotBlank() }
+            .mapNotNull { it.trim().toIntOrNull() }
+            .joinToString("") { "周" + "一二三四五六日".getOrNull(it - 1).toString() }
+        3 -> "每 ${t.cycleN} 天"
+        else -> "无周期"
+    }
+
+    // ---------- 新建 / 编辑本体 ----------
+
+    private fun newBody(quad: Int, parentId: Long = 0) {
+        BodyDialog.show(
+            this, store, null, quad, parentId,
+            onSaved = { old, id ->
+                if (old == null && id > 0) {
+                    val t = store.getTask(id)
+                    pushUndo("已新建") { if (t != null) store.deleteBody(t) }
+                } else if (old != null) {
+                    pushUndo("已修改") { store.updateTask(old) }
+                }
+                refreshTree()
+            }
+        )
+    }
+
+    private fun toggleBodyDone(t: Task) {
+        if (t.cycle > 0) {
+            // 周期任务不封存：勾完成 = 这一轮做完了，本体留着继续排下一轮
+            val today = T.dayStart(System.currentTimeMillis())
+            val inst = runCatching { store.instanceOfDay(t.id, today) }.getOrNull()
+            if (inst != null && !inst.done) {
+                completeTask(inst)
+            } else {
+                store.writeRaw(
+                    "UPDATE tasks SET last_done_ms = ?, updated_ms = ? WHERE _id = ?",
+                    arrayOf(
+                        System.currentTimeMillis().toString(),
+                        System.currentTimeMillis().toString(),
+                        t.id.toString()
+                    )
+                )
+                refreshTree()
+                Toast.makeText(this, "这一轮记下了，下一轮照常来", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         val old = store.getTask(t.id) ?: return
         val target = !t.done
         store.setDoneCascade(t.id, target, true)
@@ -762,58 +907,41 @@ class MainActivity : AppCompatActivity() {
         BtSync.nudge()
     }
 
-    private fun addChild(parent: Task) {
-        TaskDialog.show(
-            this, store, null, day, ::onDataChanged,
-            parentId = parent.id, treeRoot = 0, inTodo = 0,
-            onSaved = { old, newId -> registerCreateUndo(old, newId) }
+    private fun bodyActions(t: Task) {
+        val items = arrayListOf("完成 / 取消完成", "编辑", "放进待办区")
+        val acts = arrayListOf<() -> Unit>(
+            { toggleBodyDone(t) },
+            { newBody(t.quad, t.parentId) },
+            { pushBodyToTodo(t) }
         )
-    }
-
-    private fun showTreeRow(r: TreeRow) {
-        val t = r.task
-        val items = arrayListOf("完成 / 取消完成", "计时", "修改", "再把时间轴排上")
-        val actions = arrayListOf<() -> Unit>(
-            { toggleTreeDone(t) },
-            { if (!t.done) startTimerFor(t) },
-            {
-                TaskDialog.show(
-                    this, store, t, day, ::onDataChanged,
-                    onSaved = { old, _ -> old?.let { o -> pushUndo("已修改") { store.restoreSnapshot(o) } } }
-                )
-            },
-            { startTreeDrag(r) }
-        )
-        if (t.startMs != null) {
-            items.add("跳到时间轴")
-            actions.add { locateTreeTask(t) }
-        } else if (t.inTodo == 1) {
-            items.add("跳到待办区")
-            actions.add { locateTreeTask(t) }
+        val today = T.dayStart(System.currentTimeMillis())
+        val inst = runCatching { store.instanceOfDay(t.id, today) }.getOrNull()
+        if (inst != null) {
+            items.add("跳到它今天的待办")
+            acts.add { locateInstance(inst) }
         }
         AlertDialog.Builder(this)
             .setTitle(t.title)
-            .setItems(items.toTypedArray()) { _, i -> actions[i]() }
+            .setItems(items.toTypedArray()) { _, i -> acts[i]() }
             .show()
     }
 
-    private fun showTreeMore(r: TreeRow, anchor: View) {
-        val t = r.task
+    private fun bodyMore(t: Task) {
         AlertDialog.Builder(this)
-            .setItems(arrayOf("改名 / 备注", "加子任务", "定位", "删除（含全部子任务）")) { _, i ->
+            .setItems(arrayOf("编辑（含周期）", "放进待办区", "删除（连同待办）")) { _, i ->
                 when (i) {
-                    0 -> TaskDialog.show(
-                        this, store, t, day, ::onDataChanged,
-                        onSaved = { old, _ -> old?.let { o -> pushUndo("已修改") { store.restoreSnapshot(o) } } }
-                    )
-                    1 -> addChild(t)
-                    2 -> locateTreeTask(t)
-                    3 -> AlertDialog.Builder(this)
-                        .setMessage("删除「${t.title}」及其所有子任务？")
+                    0 -> newBody(t.quad, t.parentId)
+                    1 -> pushBodyToTodo(t)
+                    2 -> AlertDialog.Builder(this)
+                        .setMessage("删除「${t.title}」？它已经生成的待办任务会一起删掉。")
                         .setPositiveButton("删除") { _, _ ->
                             val snap = store.getTask(t.id)
-                            store.deleteTaskTree(t)
-                            if (snap != null) pushUndo("已删除") { store.insertSnapshot(snap) }
+                            val kids = runCatching { store.instancesOf(t.id) }.getOrDefault(emptyList())
+                            store.deleteBody(t)
+                            if (snap != null) pushUndo("已删除") {
+                                store.insertSnapshot(snap)
+                                kids.forEach { store.insertSnapshot(it) }
+                            }
                             refreshTree(); refreshTodo(); BtSync.nudge()
                         }
                         .setNegativeButton("取消", null).show()
@@ -821,73 +949,89 @@ class MainActivity : AppCompatActivity() {
             }.show()
     }
 
-    /** 从分级页跳到时间轴 / 待办区 */
-    private fun locateTreeTask(t: Task) {
-        val s = t.startMs
-        if (s != null) {
-            switchPage(Page.TODO)
-            day = T.dayStart(s)
-            refresh()
-            locateTask(t)
-        } else {
-            switchPage(Page.TODO)
-            refresh()
-            Toast.makeText(this, "「${t.title}」现在在待办区", Toast.LENGTH_SHORT).show()
+    /** 本体 → 待办任务（有固定时间点就直接落到时间轴） */
+    private fun pushBodyToTodo(b: Task): Long {
+        val today = T.dayStart(System.currentTimeMillis())
+        val exist = runCatching { store.instanceOfDay(b.id, today) }.getOrNull()
+        if (exist != null) {
+            Toast.makeText(this, "今天这条已经在待办/时间轴里了", Toast.LENGTH_SHORT).show()
+            locateInstance(exist)
+            return exist.id
+        }
+        val start = if (b.bodyTime >= 0) T.at(today, b.bodyTime) else null
+        val id = store.addTask(
+            b.title, b.note, b.prio, start, b.durMin,
+            inTodo = 1, isBody = 0, originId = b.id, forDay = today
+        )
+        pushUndo("已放进待办") { store.deleteTask(id, b.title) }
+        refreshTree(); refreshTodo(); Remind.scheduleAll(this, store); BtSync.nudge()
+        Toast.makeText(
+            this,
+            if (start != null) "已排到 ${T.fmtTime(start)}" else "已放进待办区",
+            Toast.LENGTH_SHORT
+        ).show()
+        return id
+    }
+
+    private fun locateInstance(t: Task) {
+        switchPage(Page.TODO)
+        day = if (t.startMs != null) T.dayStart(t.startMs) else T.dayStart(System.currentTimeMillis())
+        refresh()
+        if (t.startMs != null) locateTask(t) else Toast.makeText(this, "它现在在待办区", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 周期任务：到日子就生成当天的待办（有固定时间点直接进时间轴） */
+    /**
+     * 周期任务预排：每天刷新时把「今天起 7 天内」该做的日子都生成待办任务，
+     * 已有实例的日子跳过，所以不会重复；过了今天这页就自动往后补一天，窗口始终往前滚 7 天。
+     */
+    private fun ensureCycles() {
+        runCatching {
+            val today = T.dayStart(System.currentTimeMillis())
+            val window = 7
+            store.bodies().filter { it.cycle > 0 && !it.done }.forEach { b ->
+                for (i in 0 until window) {
+                    val d = today + i * T.DAY
+                    if (!store.cycleDue(b, d)) continue
+                    if (store.instanceOfDay(b.id, d) != null) continue
+                    val start = if (b.bodyTime >= 0) T.at(d, b.bodyTime) else null
+                    store.addTask(
+                        b.title, b.note, b.prio, start, b.durMin,
+                        inTodo = 1, isBody = 0, originId = b.id, forDay = d
+                    )
+                }
+            }
         }
     }
 
-    // ---------- 分级任务拖动 ----------
+    // ---------- 拖动本体：右侧 删除 / 待办 / 取消 ----------
 
-    private fun startTreeDrag(r: TreeRow) {
-        val t = r.task
-        if (t.done) {
-            Toast.makeText(this, "已完成的任务不用排时间", Toast.LENGTH_SHORT).show()
-            return
+    /** 屏幕坐标命中了哪一行本体任务 */
+    private fun bodyRowAt(rawX: Float, rawY: Float): Task? {
+        val loc = IntArray(2)
+        for ((v, t) in bodyRows) {
+            if (v.width <= 0 || v.height <= 0 || v.visibility != View.VISIBLE) continue
+            v.getLocationOnScreen(loc)
+            if (rawX >= loc[0] && rawX <= loc[0] + v.width &&
+                rawY >= loc[1] && rawY <= loc[1] + v.height
+            ) return t
         }
-        treeDragTask = t
+        return null
+    }
 
-        // 时间轴铺在下面，定位到当前时刻附近
-        treeTimeline.blocks = store.tasksOfDay(day).map { x ->
-            TimelineView.Block(
-                id = x.id,
-                title = x.title,
-                startMin = T.minutesOf(x.startMs!!),
-                endMin = T.minutesOf(x.startMs) + x.durMin,
-                color = Prefs.accentColor(this),
-                sub = T.fmtTime(x.startMs) + " · " + x.durMin + " 分",
-                tag = x
-            )
-        }
-        treeTimeline.editable = false
-        treeTimeline.showNow = true
-        treeTimeline.accentColor = Prefs.accentColor(this)
-        treeDragLayer.visibility = View.VISIBLE
-
-        val nowMin = T.minutesOf(System.currentTimeMillis())
-        treeScroll.post {
-            val y = ((nowMin - 120).coerceAtLeast(0)) / 60f * treeTimeline.hourHeightPx
-            treeScroll.scrollTo(0, y.toInt())
-        }
-
-        // 三框：删除框临时变「取消」
-        dropDelete.text = "取消"
-        dropDelete.setBackgroundResource(R.drawable.bg_copy_zone)
-        dropDelete.setTextColor(ContextCompat.getColor(this, R.color.primary))
+    private fun startBodyDrag(t: Task) {
+        dragBody = t
+        zoneMode = 1
+        applyZoneLabels()
         showDropUi(true)
-        // 三框要浮在时间轴之上，并整体上移，避免被时间轴卡片压住
         boxDrops.bringToFront()
-        boxDrops.translationY = -Ui.dp(this, 62f)
-
+        boxDrops.translationY = 0f
         val g = ensureTreeGhost()
-        g.text = "松手安排到时间轴"
         g.visibility = View.VISIBLE
+        g.text = "拖到「待办」放进待办区"
         g.translationX = lastTouchX - g.width / 2f
         g.translationY = lastTouchY - g.height / 2f
-
-        treeDragActive = true
-        treeHoverMin = -1
-        treeZoneRects = emptyList()
-        boxDrops.postDelayed({ treeZoneRects = dropZones().map { it.kind to it.rect } }, 320)
+        bodyDragActive = true
     }
 
     private fun ensureTreeGhost(): TextView {
@@ -895,138 +1039,67 @@ class MainActivity : AppCompatActivity() {
         val v = TextView(this)
         v.textSize = 12f
         v.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        v.setTextColor(ContextCompat.getColor(this, R.color.text))
+        v.setTextColor(ContextCompat.getColor(this, R.color.primary))
         v.setBackgroundResource(R.drawable.bg_float)
         v.setPadding(26, 14, 26, 14)
         v.elevation = 14f
-        v.setTextColor(ContextCompat.getColor(this, R.color.primary))
         val lp = android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
             android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
         )
-        lp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        lp.gravity = Gravity.TOP or Gravity.START
         findViewById<android.widget.FrameLayout>(R.id.root).addView(v, lp)
         treeGhost = v
         return v
     }
 
-    private fun treeMove(rawX: Float, rawY: Float) {
+    private fun bodyMove(rawX: Float, rawY: Float) {
         val g = treeGhost ?: return
         g.translationX = rawX - g.width / 2f
         g.translationY = rawY - g.height / 2f
-
-        // 先看右侧投放框
         val z = dropZoneAt(rawX, rawY)
         setHover(z)
-        if (z != DropKind.NONE) {
-            g.text = when (z) {
-                DropKind.CANCEL -> "松手取消，不安排"
-                DropKind.COPY -> "松手复制一份"
-                DropKind.PENDING -> "松手放进待办区"
-                else -> "松手"
-            }
-            treeHoverMin = -1
-            return
-        }
-        // 再看时间轴
-        val loc = IntArray(2)
-        treeScroll.getLocationOnScreen(loc)
-        if (rawY >= loc[1] && rawY <= loc[1] + treeScroll.height) {
-            val m = treeTimeline.minuteAtScreen(rawY)
-            treeHoverMin = m
-            g.text = "松手安排 " + T.fmtTime(T.at(day, m))
-        } else {
-            treeHoverMin = -1
-            g.text = "松手安排到时间轴"
+        g.text = when (z) {
+            DropKind.PENDING -> "松手放进待办区"
+            DropKind.DELETE -> "松手删除这个任务"
+            DropKind.CANCEL -> "松手取消"
+            else -> "拖到「待办」放进待办区"
         }
     }
 
-    private fun dropZoneAt(rawX: Float, rawY: Float): Int {
-        if (boxDrops.visibility != View.VISIBLE) return DropKind.NONE
-        val src = if (treeDragActive && treeZoneRects.isNotEmpty()) treeZoneRects
-        else dropZones().map { it.kind to it.rect }
-        src.forEach { (k, r) -> if (r.contains(rawX.toInt(), rawY.toInt())) return k }
-        // 兜底：分级拖动时按容器范围三等分判定，避免逐框坐标略微偏移就落空
-        if (boxDrops.visibility != View.VISIBLE) return DropKind.NONE
-        val loc = IntArray(2)
-        boxDrops.getLocationOnScreen(loc)
-        val bh = if (boxDrops.height > 0) boxDrops.height else Ui.dp(this, 134f).toInt()
-        val top = if (boxDrops.height > 0) loc[1]
-        else (resources.displayMetrics.heightPixels - bh) / 2 + boxDrops.translationY.toInt()
-        if (rawX < resources.displayMetrics.widthPixels * 0.66f) return DropKind.NONE
-        if (rawY < top - Ui.dp(this, 8f) || rawY > top + bh + Ui.dp(this, 8f)) return DropKind.NONE
-        val h = bh / 3f
-        return when (((rawY - top) / h).toInt().coerceIn(0, 2)) {
-            0 -> if (treeDragActive) DropKind.CANCEL else DropKind.DELETE
-            1 -> DropKind.COPY
-            else -> DropKind.PENDING
-        }
-    }
-
-    private fun treeDrop(rawX: Float, rawY: Float) {
-        android.util.Log.d("YIRI", "treeDrop at $rawX,$rawY zones=" + dropZones().joinToString { it.kind.toString() + ":" + it.rect.toShortString() })
-        val t = treeDragTask
-        endTreeDrag()
+    private fun bodyDrop() {
+        val t = dragBody
+        val z = lastZone
+        endBodyDrag()
         if (t == null) return
-        val z = lastTreeZone
         when (z) {
-            DropKind.CANCEL -> Toast.makeText(this, "已取消", Toast.LENGTH_SHORT).show()
-            DropKind.COPY -> {
-                val nid = store.addTask(
-                    if (Prefs.copySuffix(this)) t.title + "（副本）" else t.title,
-                    t.note, t.prio, null, t.durMin,
-                    parentId = t.parentId, inTodo = 1, treeRoot = t.treeRoot
-                )
-                pushUndo("已复制") { store.deleteTask(nid, t.title) }
-                refreshTree(); refreshTodo(); BtSync.nudge()
-                Toast.makeText(this, "已复制到待办区", Toast.LENGTH_SHORT).show()
-            }
-            DropKind.PENDING -> {
-                val old = store.getTask(t.id) ?: return
-                store.updateTask(old.copy(startMs = null))
-                store.setTodoFlag(old.id, 1)
-                pushUndo("已放进待办") { store.restoreSnapshot(old) }
-                refreshTree(); refreshTodo(); BtSync.nudge()
-                Toast.makeText(this, "已放进待办区", Toast.LENGTH_SHORT).show()
-            }
-            DropKind.DELETE -> {}
-            else -> {
-                val m = currentDropMinute(rawY)
-                if (m >= 0) {
-                    val old = store.getTask(t.id) ?: return
-                    val start = T.at(day, m)
-                    store.updateTask(old.copy(startMs = start))
-                    store.setTodoFlag(old.id, 1)
-                    pushUndo("已安排 " + T.fmtTime(start)) { store.restoreSnapshot(old) }
+            DropKind.PENDING -> pushBodyToTodo(t)
+            DropKind.DELETE -> AlertDialog.Builder(this)
+                .setMessage("删除「${t.title}」？它已经生成的待办任务会一起删掉。")
+                .setPositiveButton("删除") { _, _ ->
+                    val snap = store.getTask(t.id)
+                    val kids = runCatching { store.instancesOf(t.id) }.getOrDefault(emptyList())
+                    store.deleteBody(t)
+                    if (snap != null) pushUndo("已删除") {
+                        store.insertSnapshot(snap)
+                        kids.forEach { store.insertSnapshot(it) }
+                    }
                     refreshTree(); refreshTodo(); BtSync.nudge()
-                    Toast.makeText(this, "已安排在 " + T.fmtTime(start), Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this, "已取消", Toast.LENGTH_SHORT).show()
                 }
-            }
+                .setNegativeButton("取消", null).show()
+            DropKind.CANCEL -> Toast.makeText(this, "已取消", Toast.LENGTH_SHORT).show()
+            else -> Toast.makeText(this, "松手位置没在框里，已取消", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun currentDropMinute(rawY: Float): Int {
-        val loc = IntArray(2)
-        treeScroll.getLocationOnScreen(loc)
-        if (rawY < loc[1] || rawY > loc[1] + treeScroll.height) return -1
-        return treeTimeline.minuteAtScreen(rawY)
-    }
-
-    private fun endTreeDrag() {
-        treeDragActive = false
-        treeZoneRects = emptyList()
-        lastTreeZone = DropKind.NONE
-        treeHoverMin = -1
-        treeDragTask = null
+    private fun endBodyDrag() {
+        bodyDragActive = false
+        lastZone = DropKind.NONE
+        dragBody = null
         treeGhost?.visibility = View.GONE
-        treeDragLayer.visibility = View.GONE
         showDropUi(false)
-        boxDrops.translationY = 0f
-        dropDelete.text = "删除"
-        dropDelete.setBackgroundResource(R.drawable.bg_drop_del)
-        dropDelete.setTextColor(ContextCompat.getColor(this, R.color.warn))
+        zoneMode = 0
+        applyZoneLabels()
         setHover(DropKind.NONE)
     }
 
@@ -1141,7 +1214,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateDueBanner() {
         val due = currentDueTask()
-        val overdue = store.overduePending().size
+        val overdue = store.overduePending(day).size
         when {
             due != null -> {
                 dueTaskId = due.id
@@ -1227,57 +1300,27 @@ class MainActivity : AppCompatActivity() {
             loc[0] + v.width + pad, loc[1] + v.height + pad)
     }
 
-    private fun dropZones(): List<DropZone> {
-        if (boxDrops.visibility != View.VISIBLE) return emptyList()
-        val pad = Ui.dp(this, 10f).toInt()
-        if (dropDelete.width > 0 && dropDelete.height > 0) {
-            // 三个框同一列：用容器的 x / 宽，避免个别框刚出现时坐标还没落定
-            val base = IntArray(2)
-            boxDrops.getLocationOnScreen(base)
-            val bx = base[0]
-            val bw = boxDrops.width
-            val by = base[1]
-            return listOf(
-                (if (treeDragActive) DropKind.CANCEL else DropKind.DELETE) to dropDelete,
-                DropKind.COPY to dropCopy,
-                DropKind.PENDING to dropPending
-            ).map { (kind, v) ->
-                val top = by + v.top
-                DropZone(kind, android.graphics.Rect(bx - pad, top - pad, bx + bw + pad, top + v.height + pad))
-            }
-        }
-        // 刚显示还没走完 layout：按时间轴右边缘估算，保证第一次拖动也能落进框
-        val base = IntArray(2)
-        boxTimeline.getLocationOnScreen(base)
-        val w = Ui.dp(this, 64f).toInt()
-        val h = Ui.dp(this, 40f).toInt()
-        val gap = Ui.dp(this, 7f).toInt()
-        val x = base[0] + boxTimeline.width - Ui.dp(this, 10f).toInt() - w
-        val total = h * 3 + gap * 2
-        var y = base[1] + boxTimeline.height / 2 - total / 2
-        val out = ArrayList<DropZone>(3)
-        listOf(if (treeDragActive) DropKind.CANCEL else DropKind.DELETE, DropKind.COPY, DropKind.PENDING).forEach { k ->
-            out.add(DropZone(k, android.graphics.Rect(x - pad, y - pad, x + w + pad, y + h + pad)))
-            y += h + gap
-        }
-        return out
-    }
-
-    /** 拖动开始：三框浮出、待办区收起，时间轴占满整块 */
+    /** 拖动开始：右侧三框 + 待办页左侧复制框；待办区临时收起，时间轴铺满 */
     private fun showDropUi(on: Boolean) {
         if (on) {
-            boxDrops.visibility = View.VISIBLE
-            boxDrops.alpha = 0f
-            boxDrops.animate().alpha(1f).setDuration(120).start()
-            if (boxBottom.visibility != View.GONE) {
+            if (boxDrops.visibility != View.VISIBLE) {
+                applyZoneLabels()
+                boxDrops.visibility = View.VISIBLE
+                boxDrops.alpha = 1f
+                boxCopyLeft.visibility = if (page == Page.TODO) View.VISIBLE else View.GONE
+                boxDrops.bringToFront()
+                boxCopyLeft.bringToFront()
+            }
+            if (page == Page.TODO &&
+                (boxTimeline.layoutParams as LinearLayout.LayoutParams).weight != 1f
+            ) {
                 boxBottom.visibility = View.GONE
                 (boxTimeline.layoutParams as LinearLayout.LayoutParams).weight = 1f
                 splitBox.requestLayout()
             }
-            setHover(DropKind.NONE)
         } else {
-            boxDrops.animate().cancel()
             boxDrops.visibility = View.GONE
+            boxCopyLeft.visibility = View.GONE
             setHover(DropKind.NONE)
             if (boxBottom.visibility == View.GONE) {
                 boxBottom.visibility = View.VISIBLE
@@ -1286,26 +1329,113 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 手指现在压在哪个框上 */
+    private fun dropZoneAt(rawX: Float, rawY: Float): Int {
+        var kind = DropKind.NONE
+        dropZones().forEach {
+            if (it.rect.contains(rawX.toInt(), rawY.toInt())) kind = it.kind
+        }
+        return kind
+    }
+
+    private fun dropZones(): List<DropZone> {
+        if (boxDrops.visibility != View.VISIBLE) return emptyList()
+        val pad = Ui.dp(this, 10f).toInt()
+        val out = ArrayList<DropZone>(4)
+
+        // 左侧「复制」框：只在待办页拖动时出现
+        if (boxCopyLeft.visibility == View.VISIBLE) {
+            val l = IntArray(2)
+            boxCopyLeft.getLocationOnScreen(l)
+            val w = if (boxCopyLeft.width > 0) boxCopyLeft.width else Ui.dp(this, 64f).toInt()
+            val h = if (boxCopyLeft.height > 0) boxCopyLeft.height else Ui.dp(this, 40f).toInt()
+            out.add(
+                DropZone(
+                    DropKind.COPY,
+                    android.graphics.Rect(l[0] - pad, l[1] - pad, l[0] + w + pad, l[1] + h + pad)
+                )
+            )
+        }
+
+        if (dropDelete.width > 0 && dropDelete.height > 0) {
+            val base = IntArray(2)
+            boxDrops.getLocationOnScreen(base)
+            val bx = base[0]
+            val bw = boxDrops.width
+            val entries = listOf(
+                DropKind.DELETE to dropDelete,
+                DropKind.PENDING to dropCopy,
+                DropKind.CANCEL to dropPending
+            )
+            entries.forEach { (kind, v) ->
+                val top = base[1] + v.top
+                out.add(DropZone(kind, android.graphics.Rect(bx - pad, top - pad, bx + bw + pad, top + v.height + pad)))
+            }
+            return out
+        }
+
+        // 还没走完 layout 的兜底：右侧纵向三等分
+        val bh = Ui.dp(this, 134f).toInt()
+        val top = (resources.displayMetrics.heightPixels - bh) / 2 + boxDrops.translationY.toInt()
+        val right = resources.displayMetrics.widthPixels
+        val left = right - Ui.dp(this, 64f).toInt() - Ui.dp(this, 10f).toInt()
+        var y = top
+        listOf(DropKind.DELETE, DropKind.PENDING, DropKind.CANCEL).forEach { k ->
+            out.add(DropZone(k, android.graphics.Rect(left - pad, y - pad, right + pad, y + bh / 3 + pad)))
+            y += bh / 3
+        }
+        return out
+    }
+
+    /** 三个框的文字：删除 / 待办 / 取消（两页统一） */
+    private fun applyZoneLabels() {
+        dropDelete.text = "删除"
+        dropCopy.text = "待办"
+        dropPending.text = "取消"
+        dropDelete.setTextColor(ContextCompat.getColor(this, R.color.warn))
+        dropCopy.setTextColor(ContextCompat.getColor(this, R.color.primary))
+        dropPending.setTextColor(ContextCompat.getColor(this, R.color.textDim))
+        dropDelete.setBackgroundResource(R.drawable.bg_drop_del)
+        dropCopy.setBackgroundResource(R.drawable.bg_copy_zone)
+        dropPending.setBackgroundResource(R.drawable.bg_copy_zone)
+    }
+
+    private fun showQuadPicker() {
+        AlertDialog.Builder(this)
+            .setTitle("在哪个象限新建")
+            .setItems(
+                arrayOf("分级任务（可拆子任务）", "周期任务（每天 / 每周 / 每 N 天）", "临时任务", "紧急任务")
+            ) { _, i -> newBody(i + 1) }
+            .show()
+    }
+
     /** 手指悬停在哪个框上，就把哪个框点亮 */
     private fun setHover(kind: Int) {
         if (kind == hoverZone) return
         hoverZone = kind
-        val delOn = kind == DropKind.DELETE || kind == DropKind.CANCEL
         dropDelete.setBackgroundResource(
-            if (delOn) {
-                if (treeDragActive) R.drawable.bg_drop_on else R.drawable.bg_drop_del_on
-            } else {
-                if (treeDragActive) R.drawable.bg_copy_zone else R.drawable.bg_drop_del
-            }
+            if (kind == DropKind.DELETE) R.drawable.bg_drop_del_on else R.drawable.bg_drop_del
         )
-        dropCopy.setBackgroundResource(if (kind == DropKind.COPY) R.drawable.bg_drop_on else R.drawable.bg_copy_zone)
-        dropPending.setBackgroundResource(if (kind == DropKind.PENDING) R.drawable.bg_drop_on else R.drawable.bg_copy_zone)
+        dropCopy.setBackgroundResource(
+            if (kind == DropKind.PENDING) R.drawable.bg_drop_on else R.drawable.bg_copy_zone
+        )
+        dropPending.setBackgroundResource(
+            if (kind == DropKind.CANCEL) R.drawable.bg_drop_on else R.drawable.bg_copy_zone
+        )
+        if (boxCopyLeft.visibility == View.VISIBLE) {
+            boxCopyLeft.setBackgroundResource(
+                if (kind == DropKind.COPY) R.drawable.bg_drop_on else R.drawable.bg_copy_zone
+            )
+        }
         val big = Ui.dp(this, 1.06f)
         listOf(dropDelete, dropCopy, dropPending).forEach { it.scaleX = 1f; it.scaleY = 1f }
+        boxCopyLeft.scaleX = 1f
+        boxCopyLeft.scaleY = 1f
         when (kind) {
-            DropKind.DELETE, DropKind.CANCEL -> { dropDelete.scaleX = big; dropDelete.scaleY = big }
-            DropKind.COPY -> { dropCopy.scaleX = big; dropCopy.scaleY = big }
-            DropKind.PENDING -> { dropPending.scaleX = big; dropPending.scaleY = big }
+            DropKind.DELETE -> { dropDelete.scaleX = big; dropDelete.scaleY = big }
+            DropKind.PENDING -> { dropCopy.scaleX = big; dropCopy.scaleY = big }
+            DropKind.CANCEL -> { dropPending.scaleX = big; dropPending.scaleY = big }
+            DropKind.COPY -> { boxCopyLeft.scaleX = big; boxCopyLeft.scaleY = big }
         }
     }
 
@@ -1382,6 +1512,7 @@ class MainActivity : AppCompatActivity() {
             DropKind.DELETE -> deleteTaskUndo(t)
             DropKind.COPY -> copyTask(t)
             DropKind.PENDING -> toPendingUndo(t)
+            DropKind.CANCEL -> Toast.makeText(this, "已取消", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1440,7 +1571,13 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "「${t.title}」已放回待办区", Toast.LENGTH_SHORT).show()
     }
 
+    private var lastGoDayAt = 0L
+
     private fun goDay(delta: Long) {
+        // 一次滑动只翻一天：注入的滑动事件很密，不节流会一下跳好几天
+        val now = System.currentTimeMillis()
+        if (now - lastGoDayAt < 450) return
+        lastGoDayAt = now
         day = T.addDays(day, delta)
         refresh()
     }
@@ -1453,20 +1590,55 @@ class MainActivity : AppCompatActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         lastTouchX = ev.rawX
         lastTouchY = ev.rawY
-        if (treeDragActive) {
+        if (bodyDragActive) {
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_MOVE -> {
-                    treeMove(ev.rawX, ev.rawY)
-                    lastTreeZone = dropZoneAt(ev.rawX, ev.rawY)
+                    bodyMove(ev.rawX, ev.rawY)
                 }
                 android.view.MotionEvent.ACTION_UP -> {
-                    lastTreeZone = dropZoneAt(ev.rawX, ev.rawY)
-                    treeDrop(ev.rawX, ev.rawY)
+                    lastZone = dropZoneAt(ev.rawX, ev.rawY)
+                    bodyDrop()
                 }
-                android.view.MotionEvent.ACTION_CANCEL -> endTreeDrag()
+                android.view.MotionEvent.ACTION_CANCEL -> endBodyDrag()
             }
             return true
         }
+        // 任务页长按（自己计时，不依赖 View 的 long click）
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                pendingBody = null
+                handler.removeCallbacks(bodyLp)
+                if (page == Page.TREE) {
+                    val hit = bodyRowAt(ev.rawX, ev.rawY)
+                    if (hit != null) {
+                        pendingBody = hit
+                        bodyDownX = ev.rawX
+                        bodyDownY = ev.rawY
+                        // 先抢手势，别让 ScrollView 把长按吃掉
+                        findViewById<android.view.ViewGroup>(R.id.svQuad).requestDisallowInterceptTouchEvent(true)
+                        handler.postDelayed(bodyLp, 300)
+                    }
+                }
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val p = pendingBody
+                if (p != null && !bodyDragActive) {
+                    val d = Math.hypot((ev.rawX - bodyDownX).toDouble(), (ev.rawY - bodyDownY).toDouble())
+                    if (d > dp(10)) {
+                        pendingBody = null
+                        handler.removeCallbacks(bodyLp)
+                    }
+                }
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(bodyLp)
+                pendingBody = null
+                runCatching {
+                    findViewById<android.view.ViewGroup>(R.id.svQuad).requestDisallowInterceptTouchEvent(false)
+                }
+            }
+        }
+
         // 拖动一旦开始就由这里接管：拖动中待办区会被收起，行 view 会被摘掉，
         // 不接管的话手势当场断掉（CANCEL），拖到框里也落不下去
         if (todoDrag.isActive()) {
@@ -2052,7 +2224,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "1.9", "ver") { about() }
+            addRow(c, "版本", "2.0", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 

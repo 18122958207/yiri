@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 6
+        const val VERSION = 7
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -31,6 +31,15 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "parent_id INTEGER DEFAULT 0," +
                 "in_todo INTEGER DEFAULT 1," +
                 "tree_root INTEGER DEFAULT 0," +
+                "is_body INTEGER DEFAULT 0," +
+                "origin_id INTEGER DEFAULT 0," +
+                "quad INTEGER DEFAULT 3," +
+                "cycle INTEGER DEFAULT 0," +
+                "cycle_days TEXT," +
+                "cycle_n INTEGER DEFAULT 1," +
+                "body_time INTEGER DEFAULT -1," +
+                "for_day INTEGER DEFAULT 0," +
+                "last_done_ms INTEGER DEFAULT 0," +
                 "uuid TEXT," +
                 "created_ms INTEGER," +
                 "updated_ms INTEGER)"
@@ -68,6 +77,10 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
             "flag" to "INTEGER DEFAULT 0", "src_id" to "INTEGER DEFAULT 0", "resched" to "INTEGER DEFAULT 0",
             "backdated" to "INTEGER DEFAULT 0",
             "parent_id" to "INTEGER DEFAULT 0", "in_todo" to "INTEGER DEFAULT 1", "tree_root" to "INTEGER DEFAULT 0",
+            "is_body" to "INTEGER DEFAULT 0", "origin_id" to "INTEGER DEFAULT 0", "quad" to "INTEGER DEFAULT 3",
+            "cycle" to "INTEGER DEFAULT 0", "cycle_days" to "TEXT",
+            "cycle_n" to "INTEGER DEFAULT 1", "body_time" to "INTEGER DEFAULT -1",
+            "for_day" to "INTEGER DEFAULT 0", "last_done_ms" to "INTEGER DEFAULT 0",
             "uuid" to "TEXT",
             "created_ms" to "INTEGER", "updated_ms" to "INTEGER"
         ))

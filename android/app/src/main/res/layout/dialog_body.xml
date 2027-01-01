@@ -1,0 +1,352 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp">
+
+        <EditText
+            android:id="@+id/etTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="任务名称（如：考研数学复习）"
+            android:textSize="14sp"
+            android:inputType="text"
+            android:maxLines="2" />
+
+        <EditText
+            android:id="@+id/etNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:hint="备注（可空）"
+            android:textSize="13sp"
+            android:inputType="text"
+            android:maxLines="3" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="归到哪个象限"
+            android:textSize="12sp"
+            android:textColor="@color/textDim" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/q1"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:gravity="center"
+                android:text="分级"
+                android:textSize="12sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/q2"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:gravity="center"
+                android:text="周期"
+                android:textSize="12sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/q3"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:gravity="center"
+                android:text="临时"
+                android:textSize="12sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/q4"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="紧急"
+                android:textSize="12sp"
+                android:background="@drawable/bg_chip" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="多久一次（周期任务会按这个自动生成每天的待办）"
+            android:textSize="12sp"
+            android:textColor="@color/textDim" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/c0"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:gravity="center"
+                android:text="不重复"
+                android:textSize="12sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/c1"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:gravity="center"
+                android:text="每天"
+                android:textSize="12sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/c2"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:gravity="center"
+                android:text="每周"
+                android:textSize="12sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/c3"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="每 N 天"
+                android:textSize="12sp"
+                android:background="@drawable/bg_chip" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layWeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/w1"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="3dp"
+                android:gravity="center"
+                android:text="一"
+                android:textSize="11sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/w2"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="3dp"
+                android:gravity="center"
+                android:text="二"
+                android:textSize="11sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/w3"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="3dp"
+                android:gravity="center"
+                android:text="三"
+                android:textSize="11sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/w4"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="3dp"
+                android:gravity="center"
+                android:text="四"
+                android:textSize="11sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/w5"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="3dp"
+                android:gravity="center"
+                android:text="五"
+                android:textSize="11sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/w6"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="3dp"
+                android:gravity="center"
+                android:text="六"
+                android:textSize="11sp"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/w7"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="日"
+                android:textSize="11sp"
+                android:background="@drawable/bg_chip" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layN"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="每隔"
+                android:textSize="12sp"
+                android:textColor="@color/text" />
+
+            <EditText
+                android:id="@+id/etN"
+                android:layout_width="60dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:inputType="number"
+                android:text="3"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="天一次"
+                android:textSize="12sp"
+                android:textColor="@color/text" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="固定时间点（可空；设了就自动落到时间轴）"
+            android:textSize="12sp"
+            android:textColor="@color/textDim" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/tvTime"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="没设时间"
+                android:textSize="13sp"
+                android:textColor="@color/text" />
+
+            <TextView
+                android:id="@+id/btnPickTime"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:gravity="center"
+                android:text="选时间"
+                android:textSize="12sp"
+                android:textColor="@color/primary"
+                android:background="@drawable/bg_chip" />
+
+            <TextView
+                android:id="@+id/btnClearTime"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginStart="6dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:gravity="center"
+                android:text="清除"
+                android:textSize="12sp"
+                android:textColor="@color/textDim"
+                android:background="@drawable/bg_chip"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="预计时长"
+                android:textSize="12sp"
+                android:textColor="@color/textDim" />
+
+            <EditText
+                android:id="@+id/etDur"
+                android:layout_width="70dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:inputType="number"
+                android:text="60"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="分钟"
+                android:textSize="12sp"
+                android:textColor="@color/textDim" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

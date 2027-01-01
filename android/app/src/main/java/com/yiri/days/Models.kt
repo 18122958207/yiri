@@ -23,7 +23,24 @@ data class Task(
     /** 1 = 会出现在待办区；0 = 只在分级页（还没拖进待办） */
     val inTodo: Int = 1,
     /** 1 = 在分级页创建的大任务（分级页只显示这类根） */
-    val treeRoot: Int = 0
+    val treeRoot: Int = 0,
+    /** 1 = 本体任务（住在任务页），0 = 待办/时间轴上的实例 */
+    val isBody: Int = 0,
+    /** 实例的来源本体 id，0 = 自建（没有本体） */
+    val originId: Long = 0,
+    /** 本体象限：1 分级 2 周期 3 临时 4 紧急 */
+    val quad: Int = 3,
+    /** 周期：0 无 1 每天 2 每周 3 每 N 天 */
+    val cycle: Int = 0,
+    /** 每周的星期，逗号分隔：1=周一 … 7=周日 */
+    val cycleDays: String? = null,
+    val cycleN: Int = 1,
+    /** 本体固定时间点（当天分钟数），-1 = 没设 */
+    val bodyTime: Int = -1,
+    /** 实例属于哪一天（day start ms） */
+    val forDay: Long = 0,
+    /** 周期任务本体：最近一次完成的时刻 */
+    val lastDoneMs: Long = 0
 )
 
 data class Session(

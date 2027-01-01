@@ -56,7 +56,7 @@ object Remind {
         if (!Prefs.remindOn(ctx)) return
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         val now = System.currentTimeMillis()
-        val list = store.upcomingTasks(now, now + 3 * T.DAY)
+        val list = store.upcomingTasks(now, now + 7 * T.DAY)
         val ids = HashSet<String>()
         list.forEach { t ->
             val at = t.startMs ?: return@forEach

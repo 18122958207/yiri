@@ -593,6 +593,9 @@ class TimelineView @JvmOverloads constructor(
         }
     }
 
+    private var lastAutoAt = 0L
+
+    /** 拖到上下边缘时慢慢滚：速度按「扎进去多深」线性变化，并且节流，避免一下滚过几个小时 */
     private fun autoScroll(rawX: Float, rawY: Float) {
         val sc = scrollHost ?: return
         if (zoneAt(rawX, rawY) != DropKind.NONE) return
@@ -600,11 +603,16 @@ class TimelineView @JvmOverloads constructor(
         sc.getLocationOnScreen(loc)
         val top = loc[1]
         val bottom = top + sc.height
-        val edge = dp(20f)
-        when {
-            rawY < top + edge -> sc.scrollBy(0, -dp(6f).toInt())
-            rawY > bottom - edge -> sc.scrollBy(0, dp(6f).toInt())
-        }
+        val edge = dp(34f)
+        val up = ((top + edge) - rawY) / edge
+        val down = (rawY - (bottom - edge)) / edge
+        val ratio = maxOf(up, down).coerceIn(0f, 1f)
+        if (ratio <= 0f) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoAt < 28) return
+        lastAutoAt = now
+        val speed = (dp(0.9f) + dp(2.1f) * ratio).toInt().coerceAtLeast(1)
+        sc.scrollBy(0, if (up > 0f) -speed else speed)
     }
 
     /** 手指落在哪个投放框上（屏幕绝对坐标） */
