@@ -54,21 +54,35 @@ internal fun MainActivity.refreshTodo() {
         tvTodoTitle.text = "自由 ${pending.size}"
         tvTodoEmpty.visibility = if (pending.isEmpty()) View.VISIBLE else View.GONE
 
-        val plan = store.scheduledOfDay(day)
-        val grouped = Prefs.planGrouped(this)
-        btnPlanMode.text = if (grouped) "时间" else "分类"
-        if (planModeApplied != grouped) {
-            planModeApplied = grouped
-            rvPlan.adapter = if (grouped) groupAdapter else planAdapter
-        }
-        if (grouped) {
-            groupAdapter.submit(plan)
-            tvPlanTitle.text = "已安排 ${plan.size}"
+        if (planScope == 1) {
+            // 今日待办：安排了今天、还没定时间的活儿
+            val td = store.todayTodo(day)
+            rvPlan.adapter = planAdapter
+            planAdapter.submit(td)
+            tvPlanTitle.text = "今日待办 ${td.size}"
+            findViewById<TextView>(R.id.btnPlanScope).text = "今日"
+            btnPlanMode.visibility = View.GONE
+            tvPlanEmpty.text = "今天没有不定时的待办"
+            tvPlanEmpty.visibility = if (td.isEmpty()) View.VISIBLE else View.GONE
         } else {
-            planAdapter.submit(plan)
-            tvPlanTitle.text = "已安排 ${plan.size}"
+            val plan = store.scheduledOfDay(day)
+            val grouped = Prefs.planGrouped(this)
+            findViewById<TextView>(R.id.btnPlanScope).text = "已安排"
+            btnPlanMode.visibility = View.VISIBLE
+            tvPlanEmpty.text = "时间轴还空着"
+            btnPlanMode.text = if (grouped) "时间" else "分类"
+            val want = if (grouped) groupAdapter else planAdapter
+            if (rvPlan.adapter !== want) rvPlan.adapter = want
+            if (grouped) {
+                groupAdapter.submit(plan)
+                tvPlanTitle.text = "已安排 ${plan.size}"
+            } else {
+                planAdapter.submit(plan)
+                tvPlanTitle.text = "已安排 ${plan.size}"
+            }
+            tvPlanEmpty.visibility = if (plan.isEmpty()) View.VISIBLE else View.GONE
         }
-        tvPlanEmpty.visibility = if (plan.isEmpty()) View.VISIBLE else View.GONE
+        applyDayView()
 
         // 过去时段也能排（补记），时间轴不再限制落点
         timeline.pastLimitMin = -1
@@ -446,3 +460,29 @@ internal fun MainActivity.todoMenu(t: Task) {
     }
 
     // ---------------- 一日回看 ----------------
+
+/** 待办页时间轴：日 / 周 / 月 三视图切换（标题行固定在三栏顶部，不随内容走） */
+internal fun MainActivity.applyDayView() {
+    val dim = ContextCompat.getColor(this, R.color.textDim)
+    val accent = Prefs.accentColor(this)
+    findViewById<View>(R.id.scroll).visibility = if (dayView == 0) View.VISIBLE else View.GONE
+    findViewById<View>(R.id.scrollWeek).visibility = if (dayView == 1) View.VISIBLE else View.GONE
+    findViewById<View>(R.id.monthView).visibility = if (dayView == 2) View.VISIBLE else View.GONE
+    listOf(R.id.btnCopy, R.id.btnNow, R.id.btnEdit).forEach {
+        findViewById<View>(it).visibility = if (dayView == 0) View.VISIBLE else View.GONE
+    }
+    listOf(
+        R.id.btnViewDay to 0, R.id.btnViewWeek to 1, R.id.btnViewMonth to 2
+    ).forEach { (id, i) ->
+        findViewById<TextView>(id).setTextColor(if (dayView == i) accent else dim)
+    }
+    if (dayView == 1) {
+        val wv = findViewById<WeekView>(R.id.weekView)
+        wv.dataOf = { d -> store.tasksOfDay(d) }
+        wv.setDay(day)
+    } else if (dayView == 2) {
+        val mv = findViewById<MonthView>(R.id.monthView)
+        mv.dataOf = { d -> store.tasksOfDay(d) }
+        mv.setDay(day)
+    }
+}

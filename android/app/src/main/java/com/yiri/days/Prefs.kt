@@ -17,6 +17,13 @@ object Prefs {
         sp(c).edit().putInt("accent", i).apply()
     }
 
+    /** v3.17：旧的「分组任务」是否已经搬成任务页的分级任务 */
+    fun memoMigrated(c: Context): Boolean = sp(c).getBoolean("memo_migrated_317", false)
+
+    fun setMemoMigrated(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean("memo_migrated_317", v).apply()
+    }
+
     /** 已安排区是否按标签分类显示（true = 分类，false = 按时间） */
     fun planGrouped(c: Context): Boolean = sp(c).getBoolean("plan_grouped", false)
 

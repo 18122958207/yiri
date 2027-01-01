@@ -164,7 +164,9 @@ class Store private constructor(appCtx: Context) {
         forDay = c.getLong(c.getColumnIndexOrThrow("for_day")),
         lastDoneMs = c.getLong(c.getColumnIndexOrThrow("last_done_ms")),
         tag = c.getString(c.getColumnIndexOrThrow("tag")),
-        memoId = c.getLong(c.getColumnIndexOrThrow("memo_id"))
+        memoId = c.getLong(c.getColumnIndexOrThrow("memo_id")),
+        ord = c.getColumnIndex("ord").let { if (it >= 0) c.getInt(it) else 0 },
+        cycInto = c.getColumnIndex("cyc_into").let { if (it >= 0) c.getInt(it) else 0 }
     )
 
     private fun query(sql: String, args: Array<String>): List<Task> {
@@ -177,19 +179,27 @@ class Store private constructor(appCtx: Context) {
         query("SELECT * FROM tasks WHERE start_ms IS NOT NULL AND is_body = 0 AND start_ms >= ? AND start_ms < ? ORDER BY start_ms ASC",
             arrayOf(dayStart.toString(), (dayStart + T.DAY).toString()))
 
-    /** 待办区·自由区：没排时间的活。周期任务预排到未来某天的，只在那天出现 */
+    /** 待办区·自由区（自由轴）：没排时间、也没指定哪天的活 */
     fun pendingTasks(day: Long): List<Task> =
         query(
             "SELECT * FROM tasks WHERE start_ms IS NULL AND done = 0 AND in_todo = 1 AND is_body = 0 " +
-                "AND (for_day = 0 OR for_day = ?) " +
-                "ORDER BY flag DESC, prio DESC, created_ms ASC", arrayOf(day.toString())
+                "AND for_day = 0 " +
+                "ORDER BY flag DESC, prio DESC, ord ASC, created_ms ASC", emptyArray()
+        )
+
+    /** 今日待办：被安排在今天、但还没定具体时间点的活（周期任务也会落这儿） */
+    fun todayTodo(day: Long): List<Task> =
+        query(
+            "SELECT * FROM tasks WHERE start_ms IS NULL AND done = 0 AND in_todo = 1 AND is_body = 0 " +
+                "AND for_day = ? ORDER BY flag DESC, prio DESC, ord ASC, created_ms ASC",
+            arrayOf(day.toString())
         )
 
     /** 逾期未完成、需要标红提醒的项（flag=1，且还在待办区未完成） */
     fun overduePending(day: Long): List<Task> =
         query(
             "SELECT * FROM tasks WHERE start_ms IS NULL AND done = 0 AND flag = 1 AND is_body = 0 " +
-                "AND (for_day = 0 OR for_day = ?) ORDER BY created_ms ASC", arrayOf(day.toString())
+                "AND for_day = 0 ORDER BY created_ms ASC", emptyArray()
         )
 
     /** 当天已安排时间轴的任务，按开始时间排 */
@@ -252,7 +262,9 @@ class Store private constructor(appCtx: Context) {
         originId: Long = 0,
         uuid: String? = null,
         tag: String? = null,
-        memoId: Long = 0
+        memoId: Long = 0,
+        ord: Int = 0,
+        cycInto: Int = 0
     ): Long {
         val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
@@ -260,6 +272,8 @@ class Store private constructor(appCtx: Context) {
             put("note", note)
             put("tag", tag?.takeIf { it.isNotBlank() })
             put("memo_id", memoId)
+            put("ord", ord)
+            put("cyc_into", cycInto)
             put("prio", prio)
             if (startMs == null) putNull("start_ms") else put("start_ms", startMs)
             put("dur_min", durMin)
@@ -808,8 +822,118 @@ class Store private constructor(appCtx: Context) {
         return l.firstOrNull()
     }
 
-    /** 删除本体，连同它所有实例 */
-    fun deleteBody(b: Task) {
+    /** 任务页新列表：所有本体（含子任务），按父 + 排序号 */
+    fun bodiesOrdered(): List<Task> =
+        query("SELECT * FROM tasks WHERE is_body = 1 AND flag = 0 ORDER BY parent_id ASC, ord ASC, created_ms ASC",
+            emptyArray())
+
+    /** 同一父任务下一个新的排序号（排到末尾） */
+    fun nextOrd(parentId: Long): Int {
+        read.rawQuery("SELECT IFNULL(MAX(ord),0) FROM tasks WHERE is_body = 1 AND parent_id = ?",
+            arrayOf(parentId.toString())).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) + 10 else 10
+        }
+    }
+
+    fun setParentOrd(id: Long, parentId: Long, ord: Int) {
+        write.execSQL(
+            "UPDATE tasks SET parent_id = ?, ord = ?, updated_ms = ? WHERE _id = ?",
+            arrayOf(parentId.toString(), ord.toString(), System.currentTimeMillis().toString(), id.toString())
+        )
+    }
+
+    /** 重写一批本体的父与序号：pairs = (id, parentId, ord) */
+    fun rewriteTree(pairs: List<Triple<Long, Long, Int>>) {
+        val now = System.currentTimeMillis()
+        write.beginTransaction()
+        runCatching {
+            pairs.forEach { (id, parent, ord) ->
+                write.execSQL(
+                    "UPDATE tasks SET parent_id = ?, ord = ?, updated_ms = ? WHERE _id = ?",
+                    arrayOf(parent.toString(), ord.toString(), now.toString(), id.toString())
+                )
+            }
+            write.setTransactionSuccessful()
+        }
+        write.endTransaction()
+    }
+
+    /** 编辑本体任务的设置（任务页新建/修改都走这里） */
+    fun updateBody(
+        id: Long,
+        title: String,
+        note: String?,
+        prio: Int,
+        quad: Int,
+        cycle: Int,
+        cycleDays: String?,
+        cycleN: Int,
+        bodyTime: Int,
+        cycInto: Int
+    ) {
+        write.execSQL(
+            "UPDATE tasks SET title = ?, note = ?, prio = ?, quad = ?, cycle = ?, cycle_days = ?, " +
+                "cycle_n = ?, body_time = ?, cyc_into = ?, updated_ms = ? WHERE _id = ?",
+            arrayOf(
+                title, note, prio.toString(), quad.toString(), cycle.toString(), cycleDays,
+                cycleN.toString(), bodyTime.toString(), cycInto.toString(),
+                System.currentTimeMillis().toString(), id.toString()
+            )
+        )
+    }
+
+    /** 本体「待」：给它生成一张今天的待办（已有就不重复） */
+    fun ensureInstance(b: Task, day: Long, startMs: Long?, into: Int): Long {
+        val exist = query(
+            "SELECT * FROM tasks WHERE origin_id = ? AND for_day = ? AND done = 0 LIMIT 1",
+            arrayOf(b.id.toString(), day.toString())
+        ).firstOrNull()
+        val ou = uuidOfTask(b.id)
+        if (exist != null) {
+            // 已有实例：更新它的时间与归属，别生成第二张
+            write.execSQL(
+                "UPDATE tasks SET start_ms = ?, in_todo = 1, updated_ms = ? WHERE _id = ?",
+                arrayOf(
+                    if (startMs == null) null else startMs.toString(),
+                    System.currentTimeMillis().toString(), exist.id.toString()
+                )
+            )
+            return exist.id
+        }
+        return addTask(
+            b.title, b.note, b.prio, startMs, b.durMin,
+            inTodo = 1, isBody = 0, originId = b.id, forDay = day,
+            uuid = if (ou.isNullOrBlank()) null else "$ou@$day",
+            tag = b.tag, cycInto = into
+        )
+    }
+
+    /** 删本体：keepInstances = true 只删本体，待办留给用户 */
+    fun deleteBody(b: Task, keepInstances: Boolean) {
+        if (keepInstances) {
+            // 本体 + 它的子任务本体都删掉，但待办（实例）留着，只是断掉来源
+            val ids = ArrayList<Long>()
+            fun collect(id: Long) {
+                ids.add(id)
+                childrenOf(id).forEach { collect(it.id) }
+            }
+            collect(b.id)
+            ids.forEach { id ->
+                trashAdd("task", "tasks", "_id = ?", arrayOf(id.toString()))
+                tombWhere("_id = ?", arrayOf(id.toString()))
+                write.delete("tasks", "_id = ?", arrayOf(id.toString()))
+                write.execSQL(
+                    "UPDATE tasks SET origin_id = 0, parent_id = 0 WHERE origin_id = ? OR parent_id = ?",
+                    arrayOf(id.toString(), id.toString())
+                )
+            }
+            addRecord("delete", b.id, b.title, System.currentTimeMillis(), "删除本体（保留待办）")
+            return
+        }
+        deleteBodyAll(b)
+    }
+
+    private fun deleteBodyAll(b: Task) {
         trashAdd("task", "tasks", "origin_id = ? OR parent_id = ? OR _id = ?",
             arrayOf(b.id.toString(), b.id.toString(), b.id.toString()))
         tombWhere("origin_id = ?", arrayOf(b.id.toString()))
@@ -841,8 +965,26 @@ class Store private constructor(appCtx: Context) {
                 val days = ((T.dayStart(today) - base) / T.DAY).toInt()
                 days >= 0 && days % n == 0
             }
+            4 -> {
+                // 本次完成后 N 天：从上次完成算，隔 N 天再出现；没完成过就当立刻可以出现
+                val n = b.cycleN.coerceAtLeast(1)
+                if (b.lastDoneMs <= 0) true
+                else (T.dayStart(today) - T.dayStart(b.lastDoneMs)) / T.DAY >= n
+            }
             else -> false
         }
+    }
+
+    /** 完成记录：本体当天只记一条，避免本体和实例各记一次 */
+    fun recordBodyDoneOnce(bodyId: Long, title: String, day: Long) {
+        val has = runCatching {
+            read.rawQuery(
+                "SELECT COUNT(*) FROM records WHERE kind = 'done' AND task_id = ? AND ts_ms >= ? AND ts_ms < ?",
+                arrayOf(bodyId.toString(), day.toString(), (day + T.DAY).toString())
+            ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
+        }.getOrDefault(false)
+        if (has) return
+        addRecord("done", bodyId, title, System.currentTimeMillis(), "完成任务")
     }
 
     /** 兜底的原生 SQL 执行（少量特殊字段用） */

@@ -252,6 +252,46 @@
                 android:paddingStart="@dimen/split_pad"
                 android:paddingEnd="@dimen/split_pad">
 
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:layout_marginBottom="4dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnViewDay"
+                            android:layout_width="30dp"
+                            android:layout_height="22dp"
+                            android:gravity="center"
+                            android:background="@drawable/bg_chip"
+                            android:text="日"
+                            android:textSize="10sp"
+                            android:textColor="@color/primary" />
+
+                        <TextView
+                            android:id="@+id/btnViewWeek"
+                            android:layout_width="30dp"
+                            android:layout_height="22dp"
+                            android:layout_marginStart="4dp"
+                            android:gravity="center"
+                            android:background="@drawable/bg_chip"
+                            android:text="周"
+                            android:textSize="10sp"
+                            android:textColor="@color/textDim" />
+
+                        <TextView
+                            android:id="@+id/btnViewMonth"
+                            android:layout_width="30dp"
+                            android:layout_height="22dp"
+                            android:layout_marginStart="4dp"
+                            android:gravity="center"
+                            android:background="@drawable/bg_chip"
+                            android:text="月"
+                            android:textSize="10sp"
+                            android:textColor="@color/textDim" />
+                    </LinearLayout>
+
                 <FrameLayout
                     android:id="@+id/boxTimeline"
                     android:layout_width="match_parent"
@@ -274,6 +314,27 @@
                             android:layout_height="wrap_content" />
                     </ScrollView>
 
+
+                    <ScrollView
+                        android:id="@+id/scrollWeek"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/bg_card"
+                        android:scrollbars="none"
+                        android:visibility="gone">
+
+                        <com.yiri.days.WeekView
+                            android:id="@+id/weekView"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+                    </ScrollView>
+
+                    <com.yiri.days.MonthView
+                        android:id="@+id/monthView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/bg_card"
+                        android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/btnCopy"
@@ -362,6 +423,19 @@
                                 android:textSize="13sp"
                                 android:textStyle="bold"
                                 android:textColor="@color/text" />
+
+                            <TextView
+                                android:id="@+id/btnPlanScope"
+                                android:layout_width="wrap_content"
+                                android:layout_height="22dp"
+                                android:layout_marginEnd="4dp"
+                                android:gravity="center"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="8dp"
+                                android:background="@drawable/bg_chip"
+                                android:text="已安排"
+                                android:textSize="10sp"
+                                android:textColor="@color/primary" />
 
                             <TextView
                                 android:id="@+id/btnPlanMode"
@@ -527,183 +601,60 @@
                         android:id="@+id/tvTreeSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="每格右下角 ＋ 新建，长按卡片拖进待办区"
+                        android:text="长按拖动可排序、拖动时左右移动可调层级"
                         android:textSize="11sp"
                         android:textColor="@color/textDim" />
                 </LinearLayout>
             </LinearLayout>
 
-            <ScrollView
-                android:id="@+id/svQuad"
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:paddingBottom="8dp"
-                android:scrollbars="none">
+                android:layout_weight="1">
 
-                <LinearLayout
+                <ScrollView
+                    android:id="@+id/svTask"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="76dp"
+                    android:scrollbars="none">
 
                     <LinearLayout
+                        android:id="@+id/taskList"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal">
-
-                        <LinearLayout
-                            android:id="@+id/quad1"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_margin="4dp"
-                            android:orientation="vertical"
-                            android:background="@drawable/bg_card" />
-
-                        <LinearLayout
-                            android:id="@+id/quad2"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_margin="4dp"
-                            android:orientation="vertical"
-                            android:background="@drawable/bg_card" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal">
-
-                        <LinearLayout
-                            android:id="@+id/quad3"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_margin="4dp"
-                            android:orientation="vertical"
-                            android:background="@drawable/bg_card" />
-
-                        <LinearLayout
-                            android:id="@+id/quad4"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_margin="4dp"
-                            android:orientation="vertical"
-                            android:background="@drawable/bg_card" />
-                    </LinearLayout>
-
-                    <!-- ===== 分组任务（原来的备忘，合并到任务页） ===== -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_margin="4dp"
-                        android:layout_marginTop="10dp"
                         android:orientation="vertical"
-                        android:background="@drawable/bg_card"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
-                        android:paddingTop="10dp"
-                        android:paddingBottom="10dp">
+                        android:paddingBottom="20dp" />
+                </ScrollView>
 
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="horizontal"
-                            android:gravity="center_vertical">
+                <TextView
+                    android:id="@+id/tvTaskEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:paddingStart="24dp"
+                    android:paddingEnd="24dp"
+                    android:text="还没有任务\n点右下角 ＋ 新建，长按任务可拖动排序 / 调整层级"
+                    android:textSize="12sp"
+                    android:textColor="@color/textDim" />
 
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="分组任务"
-                                    android:textSize="14sp"
-                                    android:textStyle="bold"
-                                    android:textColor="@color/text" />
-
-                                <TextView
-                                    android:id="@+id/tvMemoSub"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="一组任务一份清单，长按 ⋮⋮ 可拖进待办区"
-                                    android:textSize="10sp"
-                                    android:textColor="@color/textDim" />
-                            </LinearLayout>
-
-                            <TextView
-                                android:id="@+id/btnMemoAdd"
-                                android:layout_width="32dp"
-                                android:layout_height="30dp"
-                                android:gravity="center"
-                                android:background="@drawable/bg_chip"
-                                android:text="＋"
-                                android:textSize="16sp"
-                                android:textStyle="bold"
-                                android:textColor="@color/primary" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:orientation="horizontal"
-                            android:gravity="center_vertical">
-
-                            <EditText
-                                android:id="@+id/etMemoSearch"
-                                android:layout_width="0dp"
-                                android:layout_height="36dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/bg_edit"
-                                android:hint="查找分组 / 事项"
-                                android:paddingStart="12dp"
-                                android:paddingEnd="12dp"
-                                android:singleLine="true"
-                                android:textSize="12.5sp"
-                                android:textColor="@color/text"
-                                android:importantForAutofill="no"
-                                android:imeOptions="actionSearch" />
-
-                            <TextView
-                                android:id="@+id/btnMemoClear"
-                                android:layout_width="32dp"
-                                android:layout_height="36dp"
-                                android:gravity="center"
-                                android:text="×"
-                                android:textSize="16sp"
-                                android:textColor="@color/textDim"
-                                android:background="?android:attr/selectableItemBackgroundBorderless" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:id="@+id/memoBox"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:orientation="vertical" />
-
-                        <TextView
-                            android:id="@+id/tvMemoEmpty"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center"
-                            android:paddingTop="18dp"
-                            android:paddingBottom="18dp"
-                            android:text="还没有分组任务\n点右上角 ＋ 新建一组（一行就是一个事项）"
-                            android:textSize="11.5sp"
-                            android:textColor="@color/textDim" />
-                    </LinearLayout>
-
-                </LinearLayout>
-            </ScrollView>
+                <TextView
+                    android:id="@+id/btnTaskAdd"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="bottom|end"
+                    android:layout_margin="16dp"
+                    android:gravity="center"
+                    android:background="@drawable/bg_fab"
+                    android:elevation="5dp"
+                    android:text="+"
+                    android:textSize="26sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFFFFFFF" />
+            </FrameLayout>
         </LinearLayout>
 
         <!-- ================= 一日页 ================= -->

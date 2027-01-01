@@ -40,7 +40,7 @@ class PlanAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val t = data[position]
         val c = holder.itemView.context
-        holder.time.text = T.fmtTime(t.startMs ?: 0L)
+        holder.time.text = if (t.startMs == null) "任意" else T.fmtTime(t.startMs)
         holder.title.text = titleOf?.invoke(t) ?: t.title
         holder.time.setTextColor(ContextCompat.getColor(c, if (t.done) R.color.textDim else R.color.primary))
         holder.title.setTextColor(ContextCompat.getColor(c, if (t.done) R.color.textDim else R.color.text))

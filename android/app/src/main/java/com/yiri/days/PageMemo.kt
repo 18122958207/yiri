@@ -31,7 +31,7 @@ import java.io.File
 import kotlin.math.max
 
 internal fun MainActivity.refreshMemo() {
-        memoBox.removeAllViews()
+        val box = memoBox ?: return
         memoCards.clear()
         val all = runCatching { store.memos() }.getOrDefault(emptyList())
         val q = memoQuery.trim()
@@ -39,16 +39,16 @@ internal fun MainActivity.refreshMemo() {
             m.title.contains(q, ignoreCase = true) ||
                 m.items().any { it.contains(q, ignoreCase = true) }
         }
-        tvMemoEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
-        tvMemoEmpty.text =
+        tvMemoEmpty?.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+        tvMemoEmpty?.text =
             if (q.isNotEmpty()) "没找到含「$q」的分组任务"
             else "还没有分组任务\n点右上角 ＋ 新建一组（一行就是一个事项）"
-        tvMemoSub.text = when {
+        tvMemoSub?.text = when {
             q.isNotEmpty() -> "找到 ${list.size} 条 · 关键词「$q」"
             list.isEmpty() -> "一组任务一份清单，长按 ⋮⋮ 可拖进待办区"
             else -> "${list.size} 组 · 长按左侧 ⋮⋮ 可拖进待办区"
         }
-        list.forEach { memoBox.addView(memoCard(it)) }
+        list.forEach { box.addView(memoCard(it)) }
     }
 
 internal fun MainActivity.memoCard(m: Memo): View {
@@ -299,31 +299,12 @@ internal fun MainActivity.memoDialog(src: Memo?) {
     /** 从任务跳回它的来源分组任务：切到任务页、滚到那组并闪一下 */
 
 internal fun MainActivity.locateMemo(memoId: Long, line: String? = null) {
-    val act: MainActivity = this
-        val m = store.memoById(memoId)
-        if (m == null) {
-            Toast.makeText(this, "这组分组任务已经被删掉了", Toast.LENGTH_SHORT).show()
-            return
-        }
-        switchPage(Page.TREE)
-        refreshMemo()
-        val card = memoCards[m.id] ?: return
-        card.post {
-            runCatching {
-                val sv = findViewById<ScrollView>(R.id.svQuad)
-                val cardLoc = IntArray(2)
-                val svLoc = IntArray(2)
-                card.getLocationOnScreen(cardLoc)
-                sv.getLocationOnScreen(svLoc)
-                sv.smoothScrollTo(0, (sv.scrollY + cardLoc[1] - svLoc[1] - p(10)).coerceAtLeast(0))
-                val old = card.background
-                card.setBackgroundColor(Prefs.accentColor(act) and 0x33FFFFFF)
-                card.postDelayed({
-                    runCatching { card.background = old }
-                }, 1600)
-            }
-        }
-        Toast.makeText(this, "已定位到分组任务：${m.title}", Toast.LENGTH_SHORT).show()
-    }
+    val m = store.memoById(memoId)
+    Toast.makeText(
+        this,
+        if (m == null) "这条分组任务已经被删掉了" else "「${m.title}」来自旧的分组任务，已并入任务页",
+        Toast.LENGTH_SHORT
+    ).show()
+}
 
     // ---------------- 定位到时间轴 ----------------

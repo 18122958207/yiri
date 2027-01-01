@@ -44,7 +44,11 @@ data class Task(
     /** 标签（如「数学」），用于按分类看已安排的任务，null/空 = 未分类 */
     val tag: String? = null,
     /** 由哪条备忘录的事项生成，0 = 不是来自备忘 */
-    val memoId: Long = 0
+    val memoId: Long = 0,
+    /** 同一父任务下的排序号（小的在前），拖动排序时整体重写 */
+    val ord: Int = 0,
+    /** 周期实例的去处：0 跟着 bodyTime（有时间轴就落时间轴），1 今日待办，2 自由待办 */
+    val cycInto: Int = 0
 )
 
 /** 备忘录：正文一行 = 一个「事项」，可拖到待办区变成任务 */

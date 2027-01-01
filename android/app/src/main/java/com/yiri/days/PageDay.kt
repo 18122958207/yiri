@@ -86,6 +86,23 @@ internal fun MainActivity.refreshReview() {
                 )
             )
         }
+        // 任务页里直接勾完成（没走时间轴）也要在回看里留一条 ✓
+        runCatching {
+            store.recordsOfDay(day).filter { it.kind == "done" }.forEach { r ->
+                val hit = done.any { it.id == r.taskId || it.originId == r.taskId }
+                if (hit) return@forEach
+                val m = T.minutesOf(r.ts)
+                tracks.add(
+                    TimelineView.Track(
+                        m, m + 10,
+                        "✓ " + T.fmtTime(r.ts) + " " + r.title,
+                        ContextCompat.getColor(this, R.color.doneGreen),
+                        marked = true,
+                        tag = null
+                    )
+                )
+            }
+        }
         timelineR.track = tracks
         timelineR.usageColumn = true
         timelineR.usage = buildTimelineUsage()
@@ -510,7 +527,14 @@ internal fun MainActivity.goDay(delta: Long) {
         val now = System.currentTimeMillis()
         if (now - lastGoDayAt < 450) return
         lastGoDayAt = now
-        day = T.addDays(day, delta)
+        day = when (dayView) {
+            1 -> T.addDays(day, delta * 7)
+            2 -> {
+                val d = T.dateOf(day)
+                T.dayStartOf(d.plusMonths(delta))
+            }
+            else -> T.addDays(day, delta)
+        }
         refresh()
     }
 

@@ -97,10 +97,10 @@ class MainActivity : AppCompatActivity() {
     internal var noteDialog: android.app.Dialog? = null
     internal var onNoteImagesPicked: ((List<Uri>) -> Unit)? = null
     internal var onNoteFilesPicked: ((List<Uri>) -> Unit)? = null
-    internal lateinit var memoBox: LinearLayout
-    internal lateinit var tvMemoSub: TextView
-    internal lateinit var tvMemoEmpty: TextView
-    internal lateinit var etMemoSearch: EditText
+    internal var memoBox: LinearLayout? = null
+    internal var tvMemoSub: TextView? = null
+    internal var tvMemoEmpty: TextView? = null
+    internal var etMemoSearch: EditText? = null
     internal var memoQuery = ""
     internal lateinit var memoDrag: MemoDrag
     internal val memoCards = HashMap<Long, View>()
@@ -150,9 +150,12 @@ class MainActivity : AppCompatActivity() {
     internal var pendingBody: Task? = null
     internal var bodyDownX = 0f
     internal var bodyDownY = 0f
-    internal val bodyLp = Runnable { 
-        val t = pendingBody
-        if (t != null && !bodyDragActive) startBodyDrag(t)
+    internal val bodyLp = Runnable {
+        val t = pendingBody ?: return@Runnable
+        if (!bodyDragActive) {
+            pendingBody = null
+            beginTaskDrag(t, lastTouchX, lastTouchY)
+        }
     }
     internal var stampSeen = -1L
     /** 每 2 秒看一眼库有没有变：变过就补推一次（完成/删除/撤销/计时这类入口都不必各自挂同步） */
@@ -402,7 +405,7 @@ class MainActivity : AppCompatActivity() {
         memoDrag = MemoDrag(this, findViewById(R.id.root))
         memoDrag.onDrop = { m, text -> addTaskFromMemo(m, text) }
         runCatching { memoDrag.prepare() }
-        findViewById<View>(R.id.btnMemoAdd).setOnClickListener { memoDialog(null) }
+        findViewById<View>(R.id.btnTaskAdd).setOnClickListener { showTaskEditor(null) }
 
         applySplit()
         applyAccent()
@@ -442,6 +445,15 @@ class MainActivity : AppCompatActivity() {
                 handler.postDelayed({
                     switchPage(Page.REVIEW)
                     if (intent.getBooleanExtra("dbg_now", false)) jumpToNow()
+                }, 700)
+            } else if (dp == "task") {
+                handler.postDelayed({ switchPage(Page.TREE) }, 700)
+            } else if (dp == "todo") {
+                handler.postDelayed({
+                    switchPage(Page.TODO)
+                    dayView = 1
+                    applyDayView()
+                    refreshTodo()
                 }, 700)
             } else if (dp == "trash") {
                 handler.postDelayed({
@@ -585,6 +597,19 @@ class MainActivity : AppCompatActivity() {
                 onSaved = { old, newId -> registerCreateUndo(old, newId) }
             )
         }
+        findViewById<View>(R.id.btnViewDay).setOnClickListener { dayView = 0; applyDayView(); refreshTodo() }
+        findViewById<View>(R.id.btnViewWeek).setOnClickListener { dayView = 1; applyDayView(); refreshTodo() }
+        findViewById<View>(R.id.btnViewMonth).setOnClickListener { dayView = 2; applyDayView(); refreshTodo() }
+        findViewById<View>(R.id.btnPlanScope).setOnClickListener {
+            planScope = if (planScope == 0) 1 else 0
+            refreshTodo()
+        }
+        findViewById<WeekView>(R.id.weekView).onPickDay = { d ->
+            day = T.dayStart(d); dayView = 0; applyDayView(); refresh()
+        }
+        findViewById<MonthView>(R.id.monthView).onPickDay = { d ->
+            day = T.dayStart(d); dayView = 0; applyDayView(); refresh()
+        }
         findViewById<View>(R.id.btnCopy).setOnClickListener { copyToNextDay() }
         findViewById<View>(R.id.btnMore).setOnClickListener { showMore(it) }
         btnEdit = findViewById(R.id.btnEdit)
@@ -614,26 +639,6 @@ class MainActivity : AppCompatActivity() {
         pageTree = findViewById(R.id.pageTree)
         pageNotes = findViewById(R.id.pageNotes)
         notesBox = findViewById(R.id.notesBox)
-        memoBox = findViewById(R.id.memoBox)
-        tvMemoSub = findViewById(R.id.tvMemoSub)
-        tvMemoEmpty = findViewById(R.id.tvMemoEmpty)
-        etMemoSearch = findViewById(R.id.etMemoSearch)
-        etMemoSearch.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) {
-                val q = s?.toString()?.trim() ?: ""
-                if (q != memoQuery) {
-                    memoQuery = q
-                    refreshMemo()
-                }
-            }
-        })
-        findViewById<View>(R.id.btnMemoClear).setOnClickListener {
-            etMemoSearch.setText("")
-            memoQuery = ""
-            refreshMemo()
-        }
         tvTreeSub = findViewById(R.id.tvTreeSub)
 
         boxCopyLeft = findViewById(R.id.boxCopyLeft)
@@ -675,7 +680,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (p == Page.SETTINGS) safeBuildSettings()
         if (p == Page.REVIEW) refreshReview()
-        if (p == Page.TREE) refreshTree()
+        if (p == Page.TREE) refreshTaskPage()
         if (p == Page.NOTE) refreshNotes()
     }
 
@@ -938,11 +943,12 @@ class MainActivity : AppCompatActivity() {
     internal fun refresh() {
         // 起始时间被改过、或 day 是旧起点算出来的，这里拉回「同一自然日 + 当前起点」
         runCatching { day = T.dayStartOf(T.dateOf(day)) }
+        runCatching { migrateMemosToTasks() }
         runCatching { ensureCycles() }
         refreshTodo()
         if (page == Page.REVIEW) refreshReview()
         if (page == Page.SETTINGS) safeBuildSettings()
-        if (page == Page.TREE) refreshTree()
+        if (page == Page.TREE) refreshTaskPage()
         if (page == Page.NOTE) refreshNotes()
         runCatching { FloatNow.sync(this, store) }
         runCatching { NowNotify.update(this, store) }
@@ -1256,7 +1262,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("在哪个象限新建")
             .setItems(
                 arrayOf("分级任务（可拆子任务）", "周期任务（每天 / 每周 / 每 N 天）", "临时任务", "紧急任务")
-            ) { _, i -> newBody(i + 1) }
+            ) { _, _ -> showTaskEditor(null) }
             .show()
     }
 
@@ -1395,8 +1401,8 @@ class MainActivity : AppCompatActivity() {
                 quad = t.quad, cycle = t.cycle, cycleDays = t.cycleDays,
                 cycleN = t.cycleN, bodyTime = t.bodyTime, tag = t.tag
             )
-            pushUndo("已复制一条") { store.deleteBody(store.getTask(newId) ?: t) }
-            refreshTree()
+            pushUndo("已复制一条") { store.deleteBody(store.getTask(newId) ?: t, false) }
+            refreshTaskPage()
             syncChanged()
             Toast.makeText(this, "已复制「${t.title}」", Toast.LENGTH_SHORT).show()
             return
@@ -1452,6 +1458,12 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "「${t.title}」已放回待办区", Toast.LENGTH_SHORT).show()
     }
 
+    /** 待办页时间轴当前视图：0 日 / 1 周 / 2 月 */
+    internal var dayView = 0
+
+    /** 待办页左下卡片：0 已安排 / 1 今日待办 */
+    internal var planScope = 0
+
     internal var lastGoDayAt = 0L
 
     internal var swDownX = 0f
@@ -1461,16 +1473,11 @@ class MainActivity : AppCompatActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         lastTouchX = ev.rawX
         lastTouchY = ev.rawY
-        if (bodyDragActive) {
+        if (taskDrag != null) {
             when (ev.actionMasked) {
-                android.view.MotionEvent.ACTION_MOVE -> {
-                    bodyMove(ev.rawX, ev.rawY)
-                }
-                android.view.MotionEvent.ACTION_UP -> {
-                    lastZone = dropZoneAt(ev.rawX, ev.rawY)
-                    bodyDrop()
-                }
-                android.view.MotionEvent.ACTION_CANCEL -> endBodyDrag()
+                android.view.MotionEvent.ACTION_MOVE -> moveTaskDrag(ev.rawX, ev.rawY)
+                android.view.MotionEvent.ACTION_UP -> endTaskDrag(ev.rawX, ev.rawY)
+                android.view.MotionEvent.ACTION_CANCEL -> cancelTaskDrag()
             }
             return true
         }
@@ -1480,20 +1487,18 @@ class MainActivity : AppCompatActivity() {
                 pendingBody = null
                 handler.removeCallbacks(bodyLp)
                 if (page == Page.TREE) {
-                    val hit = bodyRowAt(ev.rawX, ev.rawY)
+                    val hit = taskRowAt(ev.rawX, ev.rawY)
                     if (hit != null) {
                         pendingBody = hit
                         bodyDownX = ev.rawX
                         bodyDownY = ev.rawY
-                        // 先抢手势，别让 ScrollView 把长按吃掉
-                        findViewById<android.view.ViewGroup>(R.id.svQuad).requestDisallowInterceptTouchEvent(true)
-                        handler.postDelayed(bodyLp, 300)
+                        handler.postDelayed(bodyLp, 320)
                     }
                 }
             }
             android.view.MotionEvent.ACTION_MOVE -> {
                 val p = pendingBody
-                if (p != null && !bodyDragActive) {
+                if (p != null && taskDrag == null) {
                     val d = Math.hypot((ev.rawX - bodyDownX).toDouble(), (ev.rawY - bodyDownY).toDouble())
                     if (d > dp(10)) {
                         pendingBody = null
@@ -1504,9 +1509,6 @@ class MainActivity : AppCompatActivity() {
             android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(bodyLp)
                 pendingBody = null
-                runCatching {
-                    findViewById<android.view.ViewGroup>(R.id.svQuad).requestDisallowInterceptTouchEvent(false)
-                }
             }
         }
 
