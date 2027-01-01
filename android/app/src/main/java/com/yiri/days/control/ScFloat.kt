@@ -25,7 +25,7 @@ object ScFloat {
         val dow = ScTime.dow(now)
         val sleep = cfg.sleepTasks.firstOrNull { it.running(minute, dow) }
         if (sleep != null) {
-            return Line("睡眠时段 · " + ScTime.countdown(sleep.until(now) - now), true)
+            return Line("睡眠 " + mins(sleep.until(now) - now), true)
         }
 
         val rt = ScStore.displayRuntime(now)
@@ -33,8 +33,31 @@ object ScFloat {
             if (cfg.ballOnlyActive) return null
             return Line("今日已用 " + ScTime.duration(ScUsage.totalSec()), false)
         }
-        val full = ScText.of(rt, now, cfg.ballMode().name)
-        return Line(full, rt.lockUntil > now || full.contains("锁"))
+        val locked = rt.lockUntil > now
+        if (locked) return Line("锁机 " + mins(rt.lockUntil - now), true)
+        return when (cfg.ballMode().name) {
+            "TIMES" -> {
+                val task = rt.task
+                if (task.timesOn) Line("可用 " + (task.timesLimit - rt.opens).coerceAtLeast(0) + "次", false)
+                else Line("今日已用 " + ScTime.duration(rt.playSec), false)
+            }
+            "USED" -> Line("今日已用 " + ScTime.duration(rt.playSec), false)
+            else -> {
+                var left = Long.MAX_VALUE
+                if (rt.task.consecutiveOn) {
+                    left = minOf(left, if (rt.balanceSec > 0) rt.balanceSec else rt.task.consecutiveMin * 60L)
+                }
+                if (rt.task.totalOn) left = minOf(left, rt.task.totalMin * 60L - rt.playSec)
+                if (left == Long.MAX_VALUE) Line("今日已用 " + ScTime.duration(rt.playSec), false)
+                else Line("可用 " + mins(left * 1000), false)
+            }
+        }
+    }
+
+    /** 毫秒 → 「N分钟」（向上取整，至少 1 分钟） */
+    private fun mins(ms: Long): String {
+        val m = ((ms.coerceAtLeast(0) + 59_999) / 60_000).coerceAtLeast(1)
+        return m.toString() + "分钟"
     }
 
     /** 当前应用若开了「每次打开先选时长」，优先显示它的余额 */
@@ -48,9 +71,9 @@ object ScFloat {
             task.perApp[pkg] ?: return@forEach
             val rt = ScStore.appRuntime(task.id, pkg)
             val name = ScApps.label(ctx, pkg)
-            if (rt.lockUntil > now) return Line("「" + name + "」锁 " + ScTime.countdown(rt.lockUntil - now), true)
+            if (rt.lockUntil > now) return Line("「" + name + "」锁机 " + mins(rt.lockUntil - now), true)
             if (rt.balanceSec <= 0) return null
-            return Line("「" + name + "」剩 " + ScTime.duration(rt.balanceSec), rt.balanceSec <= 60)
+            return Line("「" + name + "」可用 " + mins(rt.balanceSec * 1000), rt.balanceSec <= 60)
         }
         return null
     }

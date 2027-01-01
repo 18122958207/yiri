@@ -377,13 +377,14 @@ object FloatNow {
         ))
     }
 
+    /** 胶囊宽度（dp）：固定宽度，文字再长也只在里面省略号，不再把胶囊撑宽 */
+    private val PILL_W_DP = 164f
+
     private fun buildPill(c: Context, d: Float) {
-        val maxW = (c.resources.displayMetrics.widthPixels - (32 * d).toInt()).coerceAtLeast((120 * d).toInt())
         pillMain = TextView(c).apply {
             textSize = 11f
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = maxW
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(c, R.color.primary))
         }
@@ -391,7 +392,6 @@ object FloatNow {
             textSize = 10f
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = maxW
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(c, R.color.primary))
             setPadding(0, (2 * d).toInt(), 0, 0)
@@ -403,16 +403,16 @@ object FloatNow {
             setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
             visibility = View.GONE
             addView(pillMain, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
             addView(pillSc, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
         }
         root!!.addView(pill, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
+            (PILL_W_DP * d).toInt(),
             FrameLayout.LayoutParams.WRAP_CONTENT
         ))
     }
@@ -1241,5 +1241,9 @@ object FloatNow {
             (12 * d * scale).toInt(), (6 * d * scale).toInt()
         )
         pill?.background = roundBg(ContextCompat.getColor(c, R.color.panel), 14f * d * scale)
+        pill?.layoutParams?.let { lp ->
+            lp.width = (PILL_W_DP * d * scale).toInt()
+            runCatching { pill?.requestLayout() }
+        }
     }
 }
