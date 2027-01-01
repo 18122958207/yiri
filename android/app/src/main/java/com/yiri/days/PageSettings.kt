@@ -1,0 +1,601 @@
+package com.yiri.days
+
+import com.yiri.days.MainActivity.Page
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import java.io.File
+import kotlin.math.max
+
+internal fun MainActivity.about() {
+        AlertDialog.Builder(this)
+            .setTitle("一日 · 使用说明")
+            .setMessage(
+                "上：时间轴（整天 24 小时）；下：待办区。\n\n" +
+                    "· 按住待办行拖到时间轴即排程，松手处就是开始时间\n" +
+                    "· 时间轴右下角「编辑」：进入编辑模式后可长按拖动、拉上下边缘改时长，拖回待办区\n" +
+                    "· 时间轴右下角「回到现在」：不管在哪一天，一下就跳回今天并定位到当前时刻\n" +
+                    "· 平时点块：看时间段 / 时长 / 状态，并可计时、完成、修改\n" +
+                    "· 页面左右滑动可切到昨天 / 明天\n" +
+                    "· 到计划时间会提醒；过点还没完成会在待办区自动生成红色同名项\n" +
+                    "· 底部「一日」看当天做了什么（计时段与完成项都在时间轴上），记录可改可删\n" +
+                    "· 底部「设置」换主题色、深浅色、提醒开关、导出导入\n" +
+                    "· 设置里可开「通知栏常驻」，通知栏会一直显示现在该做的任务\n" +
+                    "· 两台手机把配对码设成一样，靠近就会自动同步，不用点按钮\n\n" +
+                    "数据在 yiri.db，退出时自动备份；换机用导出 JSON 再导入即可。"
+            )
+            .setPositiveButton("知道了", null)
+            .show()
+    }
+
+    // ---------------- 设置页 ----------------
+
+internal fun MainActivity.confirmImport() {
+        AlertDialog.Builder(this)
+            .setTitle("导入备份")
+            .setMessage("导入会用备份内容覆盖当前全部任务、日程和计时记录，确定继续？")
+            .setPositiveButton("选择文件") { _, _ -> importLauncher.launch(arrayOf("*/*")) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+internal fun MainActivity.confirmMerge() {
+        AlertDialog.Builder(this)
+            .setTitle("合并另一台的数据")
+            .setMessage("会按每条记录的编号合并：两边都有的取较新的，只有一边的补进来。现有数据不会被覆盖掉。")
+            .setPositiveButton("选择文件") { _, _ -> mergeLauncher.launch(arrayOf("*/*")) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+internal fun MainActivity.dp(v: Int): Int = Ui.dp(this, v.toFloat()).toInt()
+
+    /** 兜底：设置页哪怕某一项出错，也只提示，不让整个 App 闪退 */
+
+internal fun MainActivity.safeBuildSettings() {
+    val act: MainActivity = this
+        try {
+            buildSettings()
+        } catch (e: Throwable) {
+            runCatching {
+                settingsBox.addView(TextView(this).apply {
+                    text = "设置页加载出错：" + (e.message ?: e.javaClass.simpleName)
+                    textSize = 12f
+                    setTextColor(ContextCompat.getColor(act, R.color.warn))
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                })
+            }
+            Toast.makeText(this, "设置页出错：" + (e.message ?: ""), Toast.LENGTH_LONG).show()
+        }
+    }
+
+internal fun MainActivity.buildSettings() {
+    val act: MainActivity = this
+        // 重建后要把滚动位置放回去，否则点完开关页面会跳回顶部，看着像“没反应”
+        val keepY = (pageSettings as? ScrollView)?.scrollY ?: 0
+        settingsBox.removeAllViews()
+        val accent = Prefs.accentColor(this)
+
+        addSection("主题色")
+        val card = addCard()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        row.addView(TextView(this).apply {
+            text = "主色"
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(act, R.color.text))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        for (i in 0..3) {
+            val c = Prefs.accentColor(this, i)
+            val dot = TextView(this).apply {
+                text = "●"
+                textSize = 24f
+                gravity = Gravity.CENTER
+                setTextColor(c)
+                setPadding(dp(4), dp(2), dp(4), dp(2))
+                background = if (i == Prefs.accentIndex(act)) ringDrawable(c) else null
+                setOnClickListener {
+                    Prefs.setAccent(act, i)
+                    applyAccent()
+                }
+            }
+            row.addView(dot)
+        }
+        card.addView(row)
+        settingsBox.addView(card)
+
+        addSection("悬浮窗（现在做什么 + 计时；点一下放大，× 收成贴边胶囊）")
+        addCard().let { c ->
+            addRow(
+                c, "显示悬浮窗",
+                if (Prefs.floatOn(this)) "开" else "关", "float_on"
+            ) {
+                if (Prefs.floatOn(this)) {
+                    Prefs.setFloatOn(this, false)
+                    FloatNow.hide()
+                    syncTimerFloat()
+                    safeBuildSettings()
+                } else {
+                    Prefs.setFloatOn(this, true)
+                    if (!FloatNow.canDraw(this)) {
+                        AlertDialog.Builder(this)
+                            .setTitle("需要「显示在其他应用上层」权限")
+                            .setMessage("安卓要求先手动授权一次，悬浮窗才能浮在别的 App 上面。点「去授权」，打开「一日」后面的开关，返回即可。")
+                            .setPositiveButton("去授权") { _, _ -> FloatNow.askPermission(this) }
+                            .setNegativeButton("算了", null)
+                            .show()
+                    } else {
+                        FloatNow.sync(this, store)
+                        syncTimerFloat()
+                        safeBuildSettings()
+                    }
+                }
+            }
+            val a = Prefs.floatAlpha(this)
+            addRow(c, "透明度", "$a%", "float_alpha") {
+                val next = when {
+                    a <= 40 -> 70
+                    a <= 70 -> 100
+                    else -> 40
+                }
+                Prefs.setFloatAlpha(this, next)
+                FloatNow.styled()
+                safeBuildSettings()
+            }
+            addRow(c, "大小", when (Prefs.floatSize(this)) { 0 -> "小"; 2 -> "大"; else -> "中" }, "float_size") {
+                val next = (Prefs.floatSize(this) + 1) % 3
+                Prefs.setFloatSize(this, next)
+                FloatNow.styled()
+                safeBuildSettings()
+            }
+            addRow(c, "回到右上角", "›", "float_pos") {
+                FloatNow.resetPosition(this)
+                Toast.makeText(this, "已放回右上角", Toast.LENGTH_SHORT).show()
+            }
+            c.addView(TextView(this).apply {
+                text = "实时显示现在该做什么；没有正在做的就显示接下来那一项。" +
+                    "点右上角 × 收成一条小胶囊，点胶囊展开；长按拖动换位置；点卡片回到 App。"
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(act, R.color.textDim))
+                setPadding(dp(14), 0, dp(14), dp(10))
+            })
+            c
+        }.let { settingsBox.addView(it) }
+
+        addSection("同步（蓝牙，不需要联网）")
+        addCard().also { c ->
+            addRow(c, "蓝牙状态", BtSync.stateText(this), "bt") { askEnableBt() }
+            addRow(c, "本机配对码", Prefs.pairCode(this), "code") { editPairCode() }
+            addRow(c, "自动同步", if (Prefs.autoSync(this)) "开" else "关", "auto") {
+                val on = !Prefs.autoSync(this)
+                Prefs.setAutoSync(this, on)
+                if (on) startAutoSync() else BtSync.stopAuto()
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "自动同步已开：两台配对码一致就会自动同步" else "自动同步已关",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            val last = Prefs.lastSyncAt(this)
+            addRow(c, "上次同步", if (last == 0L) "还没同步过" else T.fmtTime(last) + " · " + T.dateOf(last).toString(), "last") {}
+            addRow(c, "首次配对：等待另一台来连", "", "srv") { startBtServer() }
+            addRow(c, "首次配对：搜索附近的设备", "", "cli") { startBtScan() }
+            if (Prefs.peerAddr(this).isNotEmpty()) {
+                addRow(c, "忘记已记住的设备", "", "forget") {
+                    Prefs.setPeerAddr(this, "")
+                    BtSync.stop()
+                    safeBuildSettings()
+                    Toast.makeText(this, "已忘记，重新配对一次即可", Toast.LENGTH_SHORT).show()
+                }
+            }
+            c.addView(TextView(this).apply {
+                text = "两台都装了这个 App，把「本机配对码」改成一样的 4 位数字，再配对一次。" +
+                    "之后只要两台都开着蓝牙、靠近，改动会自动同步过去，不用点任何按钮。" +
+                    "配对码不同的设备就算在附近也连不上，不会误合并。"
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(act, R.color.textDim))
+                setPadding(dp(14), 0, dp(14), dp(10))
+            })
+        }.let { settingsBox.addView(it) }
+
+        val st = TextView(this).apply {
+            text = "还没有同步过"
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(act, R.color.textDim))
+            setPadding(dp(16), dp(2), dp(16), dp(8))
+        }
+        btStatusView = st
+        settingsBox.addView(st)
+
+        addSection("同步（同一 WiFi，自动）")
+        addCard().also { c ->
+            lanStatusView = addRow(c, "局域网状态", WifiSync.statusText(this), "lan_state") {
+                lanSyncMenu()
+            }
+            addRow(c, "自动同步（WiFi）", if (Prefs.lanSync(this)) "开" else "关", "lan") {
+                val on = !Prefs.lanSync(this)
+                Prefs.setLanSync(this, on)
+                if (on) {
+                    startLanSync()
+                    WifiSync.nudge()
+                } else {
+                    WifiSync.stop()
+                }
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "已开：两台连同一个 WiFi（或手机热点）就会自动同步" else "已关",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            c.addView(TextView(this).apply {
+                text = "手机和平板连同一个 WiFi 就行，不用配对、不用点按钮；" +
+                    "改动 2 秒内推到对方，没有改动也会每 25 秒对齐一次。" +
+                    "外出没 WiFi 时，可以一台开热点、另一台连上，效果一样。配对码不同不会互传。"
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(act, R.color.textDim))
+                setPadding(dp(14), 0, dp(14), dp(10))
+            })
+        }.let { settingsBox.addView(it) }
+
+        addSection("布局")
+        addCard().also { c ->
+            addRow(c, "两区比例", Prefs.ratioLabel(this), "ratio") { pickRatio() }
+            addRow(c, "两区位置", Prefs.positionLabel(this), "pos") { pickPosition() }
+            addRow(
+                c, "已安排区显示",
+                if (Prefs.planGrouped(this)) "按标签分类" else "按时间",
+                "plan_grouped"
+            ) {
+                Prefs.setPlanGrouped(this, !Prefs.planGrouped(this))
+                planModeApplied = null
+                refresh()
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (Prefs.planGrouped(this)) "已安排区按标签分类" else "已安排区按时间排序",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }.let { settingsBox.addView(it) }
+
+        addSection("外观")
+        addCard().also { c ->
+            addRow(c, "深浅色", Prefs.nightLabel(this), R.id.btnAdd.hashCode()) { pickNight() }
+            addRow(
+                c, "复制时加「（副本）」",
+                if (Prefs.copySuffix(this)) "开" else "关",
+                "copy_suffix"
+            ) {
+                val on = !Prefs.copySuffix(this)
+                Prefs.setCopySuffix(this, on)
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "复制会加「（副本）」" else "复制保持原名称",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }.let { settingsBox.addView(it) }
+
+        addSection("提醒")
+        addCard().also { c ->
+            addRow(
+                c, "任务到点提醒",
+                if (Prefs.remindOn(this)) "开" else "关",
+                "remind"
+            ) {
+                val on = !Prefs.remindOn(this)
+                Prefs.setRemindOn(this, on)
+                if (on) Remind.scheduleAll(this, store) else Remind.cancelAll(this)
+                if (on && Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9)
+                }
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "任务到点提醒：已开（到点会发通知）" else "任务到点提醒：已关（不会再提醒）",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            addRow(
+                c, "逾期自动进待办",
+                if (Prefs.overdueAuto(this)) "开" else "关",
+                "overdue"
+            ) {
+                val on = !Prefs.overdueAuto(this)
+                Prefs.setOverdueAuto(this, on)
+                if (on) checkOverdue()
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "逾期自动进待办：已开" else "逾期自动进待办：已关",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            addRow(
+                c, "通知栏常驻「现在该做什么」",
+                if (Prefs.nowBar(this)) "开" else "关",
+                "nowbar"
+            ) {
+                val on = !Prefs.nowBar(this)
+                Prefs.setNowBar(this, on)
+                if (on) {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9)
+                    }
+                    NowNotify.update(this, store)
+                } else {
+                    NowNotify.cancel(this)
+                }
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "通知栏会一直显示当前该做的任务" else "已关闭通知栏常驻",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            addRow(c, "提醒提前量", Prefs.leadLabel(this), "remind_lead") {
+                val labels = arrayOf("关", "提前 3 分钟", "提前 5 分钟", "提前 10 分钟", "提前 15 分钟")
+                val vals = intArrayOf(0, 3, 5, 10, 15)
+                AlertDialog.Builder(this)
+                    .setTitle("到点前多久提醒")
+                    .setItems(labels) { _, which ->
+                        Prefs.setRemindLead(this, vals[which])
+                        runCatching { Remind.scheduleAll(this, store) }
+                        safeBuildSettings()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            addRow(c, "一天的起始时间", Prefs.dayStartLabel(this), "day_start") {
+                val labels = (0..12).map { String.format(java.util.Locale.US, "%02d:00", it) }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("一天从几点开始")
+                    .setItems(labels) { _, which ->
+                        Prefs.setDayStartHour(this, which)
+                        T.startHour = which
+                        // 起点变了，「这一天」的 0 分钟也跟着变；不重算会让拖动落点按旧起点算
+                        day = T.dayStartOf(T.dateOf(day))
+                        refresh()
+                        safeBuildSettings()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }.let { settingsBox.addView(it) }
+
+        addSection("数据")
+        addCard().also { c ->
+            addRow(c, "本机自动备份", "每天一份 · 留 7 天", "auto_bak") { showBackups() }
+            addRow(c, "立刻备份一份", "", "bak_now") {
+                Thread {
+                    runCatching {
+                        val f = java.io.File(store.backupDir(), "yiri-manual-" + System.currentTimeMillis() + ".json")
+                        java.io.FileOutputStream(f).use { out -> store.exportJson(out); out.flush() }
+                    }
+                    runOnUiThread { Toast.makeText(this, "已备份到本机", Toast.LENGTH_SHORT).show() }
+                }.start()
+            }
+            addRow(c, "导出备份（JSON）", "", "export") {
+                exportLauncher.launch("yiri-backup-${T.dateOf(System.currentTimeMillis())}.json")
+            }
+            addRow(c, "导入备份（JSON）", "", "import") { confirmImport() }
+            addRow(c, "合并另一台的数据（JSON）", "", "merge") { confirmMerge() }
+            addRow(c, "数据在哪里", "", "where") { whereData() }
+        }.let { settingsBox.addView(it) }
+
+        addSection("关于")
+        addCard().also { c ->
+            addRow(c, "版本", "3.11.0", "ver") { about() }
+            addRow(c, "使用说明", "", "help") { about() }
+        }.let { settingsBox.addView(it) }
+
+        navInds.forEach { it.setBackgroundColor(accent) }
+
+        if (keepY > 0) {
+            (pageSettings as? ScrollView)?.post { (pageSettings as ScrollView).scrollTo(0, keepY) }
+        }
+    }
+
+internal fun MainActivity.ringDrawable(c: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.TRANSPARENT)
+        setStroke(dp(2), c)
+    }
+
+internal fun MainActivity.addSection(title: String) {
+    val act: MainActivity = this
+        settingsBox.addView(TextView(this).apply {
+            text = title
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(act, R.color.textDim))
+            setPadding(dp(6), dp(10), dp(6), dp(6))
+        })
+    }
+
+internal fun MainActivity.addCard(): LinearLayout {
+    val act: MainActivity = this
+    return LinearLayout(act).apply {
+        orientation = LinearLayout.VERTICAL
+        background = ContextCompat.getDrawable(act, R.drawable.bg_card)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+}
+
+internal fun MainActivity.addRow(
+        parent: LinearLayout,
+        label: String,
+        value: String,
+        key: Any,
+        onClick: () -> Unit
+    ): TextView {
+    val act: MainActivity = this
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+        row.addView(TextView(this).apply {
+            text = label
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(act, R.color.text))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val valView = TextView(this).apply {
+            text = if (value.isEmpty()) "›" else value
+            textSize = 13f
+            setTextColor(
+                if (value.isEmpty()) ContextCompat.getColor(act, R.color.textDim)
+                else Prefs.accentColor(act)
+            )
+        }
+        row.addView(valView)
+        parent.addView(row)
+        return valView
+    }
+
+internal fun MainActivity.showBackups() {
+        val list = store.backups()
+        if (list.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("本机备份")
+                .setMessage("还没有备份。每次打开 App 会自动备份一份，最多留 7 天。")
+                .setPositiveButton("知道了", null)
+                .show()
+            return
+        }
+        val names = list.map { f ->
+            val kb = (f.length() / 1024).coerceAtLeast(1)
+            f.name.replace(".json", "") + "  ·  $kb KB"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("从本机备份恢复")
+            .setItems(names) { _, which ->
+                val f = list[which]
+                AlertDialog.Builder(this)
+                    .setTitle("恢复 " + f.name)
+                    .setMessage("会用这份备份覆盖当前全部数据，确定继续？")
+                    .setPositiveButton("恢复") { _, _ ->
+                        val r = runCatching { store.restoreBackup(f) }.getOrNull()
+                        refresh(); safeBuildSettings()
+                        Toast.makeText(this, r ?: "恢复失败", Toast.LENGTH_LONG).show()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 首次打开（或大改动后第一次）给一次手势说明，只弹一次 */
+
+internal fun MainActivity.maybeGuide() {
+        if (Prefs.flag(this, "seen_guide")) return
+        Prefs.setFlag(this, "seen_guide", true)
+        val msg = "\n待办：长按任务条最左端拖动，拖到右方圈圈上松手\n" +
+            "　· 上＝删除　右＝复制　下＝放回待办　左＝取消\n\n" +
+            "时间轴：拖动任务改时间；已完成的任务可长按拖动复制到待办\n\n" +
+            "悬浮窗（卡片态）：按住 0.75 秒后卡片锁住，上滑＝完成、下滑＝开始/结束计时\n" +
+            "　滑太远＝不操作；拖到屏幕中间松手＝打开 App 并定位当前任务\n\n" +
+            "所有「完成」都要再确认一次，误触不会把任务结掉"
+        AlertDialog.Builder(this)
+            .setTitle("几处手势")
+            .setMessage(msg)
+            .setPositiveButton("开始用", null)
+            .show()
+    }
+
+internal fun MainActivity.whereData() {
+        AlertDialog.Builder(this)
+            .setTitle("数据位置")
+            .setMessage(
+                "任务/日程/计时/记录都在本机 SQLite：\n" +
+                    "/data/data/com.yiri.days/databases/yiri.db\n\n" +
+                    "每次退出应用会自动备份一份 JSON 到：\n" +
+                    "/data/data/com.yiri.days/files/auto_backup.json\n\n" +
+                    "换机或大版本升级前，用「导出备份」拿到 JSON，到新机器「导入备份」即可完整同步。"
+            )
+            .setPositiveButton("知道了", null)
+            .show()
+    }
+
+    // ---------------- 生命周期 ----------------
+
+internal fun MainActivity.pickRatio() {
+        val labels = arrayOf("时间轴 1 : 待办 1（默认）", "时间轴 2 : 待办 1", "时间轴 1 : 待办 2")
+        AlertDialog.Builder(this)
+            .setTitle("两区比例")
+            .setItems(labels) { _, which ->
+                Prefs.setRatioIndex(this, which)
+                applySplit()
+                safeBuildSettings()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+internal fun MainActivity.pickPosition() {
+        val labels = arrayOf("时间轴在前（上／左）", "待办区在前（上／左）")
+        AlertDialog.Builder(this)
+            .setTitle("两区位置")
+            .setItems(labels) { _, which ->
+                Prefs.setBottomOnTop(this, which == 1)
+                applySplit()
+                safeBuildSettings()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+internal fun MainActivity.pickNight() {
+        val labels = arrayOf("跟随系统", "浅色", "深色")
+        AlertDialog.Builder(this)
+            .setTitle("深浅色")
+            .setItems(labels) { _, which ->
+                Prefs.setNightMode(this, which)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 从本机备份恢复：列出最近几份，点哪份覆盖恢复哪份 */
