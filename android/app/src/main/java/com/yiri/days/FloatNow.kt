@@ -122,25 +122,62 @@ object FloatNow {
     /** 从浮窗跳进 App 后，先按住几秒别再弹出来，避免刚收起又出现 */
     private var muteUntil = 0L
 
-    /** App 自己在前台时浮窗没意义：收起；退到后台（onPause 里 sync）再自动回来 */
+    /** App 自己在前台时浮窗不消失，只收成贴在边上的胶囊；进 App 前的形态记下来，退出时还原 */
     var appForeground = false
+    private var modeBeforeApp = MODE_CARD
 
     fun mute(ms: Long) {
         muteUntil = System.currentTimeMillis() + ms
     }
 
-    fun sync(c: Context, s: Store) {
+    /** 进入 App：浮窗一直存在，形态收成胶囊 */
+    fun enterApp(c: Context, s: Store) {
         appCtx = c.applicationContext
         store = s
-        if (appForeground) {
+        appForeground = true
+        if (!Prefs.floatOn(c) || !canDraw(c)) {
             hide()
             return
         }
+        if (!shown) show(c)
+        if (mode != MODE_PILL) {
+            modeBeforeApp = mode
+            toPill()
+        } else {
+            modeBeforeApp = MODE_PILL
+        }
+    }
+
+    /** 离开 App：回到卡片（进 App 前本来就是胶囊的，就保持胶囊） */
+    fun leaveApp(c: Context, s: Store) {
+        appCtx = c.applicationContext
+        store = s
+        appForeground = false
+        if (!Prefs.floatOn(c) || !canDraw(c)) {
+            hide()
+            return
+        }
+        if (!shown) show(c)
+        if (mode == MODE_PILL && modeBeforeApp != MODE_PILL) toCard()
+        modeBeforeApp = MODE_CARD
+    }
+
+    fun sync(c: Context, s: Store) {
+        appCtx = c.applicationContext
+        store = s
         if (System.currentTimeMillis() < muteUntil) {
             hide()
             return
         }
-        if (Prefs.floatOn(c) && canDraw(c)) show(c) else hide()
+        if (Prefs.floatOn(c) && canDraw(c)) {
+            // App 在前台时也要有浮窗，只是收成胶囊
+            if (!shown) {
+                show(c)
+                if (appForeground) toPill()
+            }
+        } else {
+            hide()
+        }
     }
 
     // ---------- 创建 ----------
@@ -302,15 +339,6 @@ object FloatNow {
         card!!.addView(titleView)
         card!!.addView(subView)
 
-        val hint = TextView(c).apply {
-            text = "点一下放大 · 拖到屏幕边缘收成胶囊"
-            textSize = 9f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            alpha = 0.7f
-            setPadding(0, (4 * d).toInt(), 0, 0)
-        }
-        card!!.addView(hint)
-
         root!!.addView(card, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
@@ -467,16 +495,6 @@ object FloatNow {
         btns.addView(b2, lp((6 * d).toInt()))
         btns.addView(b3, lp((6 * d).toInt()))
         big!!.addView(btns)
-
-        // 底部小提示：从面板底部往上滑就收起
-        big!!.addView(TextView(c).apply {
-            text = "↑ 从底部上滑收起"
-            textSize = 9.5f
-            gravity = Gravity.CENTER
-            alpha = 0.6f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            setPadding(0, (7 * d).toInt(), 0, 0)
-        })
 
         root!!.addView(big, FrameLayout.LayoutParams(
             boxW, FrameLayout.LayoutParams.WRAP_CONTENT
@@ -723,8 +741,11 @@ object FloatNow {
                 putExtra(MainActivity.EXTRA_FOCUS_NOW, true)
             })
         }
-        // 进 App 就自动收起来，不挡着看
-        hide()
+        // 进 App 后不隐藏，收成胶囊留在边上
+        if (mode != MODE_PILL) {
+            modeBeforeApp = mode
+            toPill()
+        }
     }
 
     // ---------- 计时 ----------

@@ -3475,7 +3475,6 @@ class MainActivity : AppCompatActivity() {
                         FloatNow.sync(this, store)
                         syncTimerFloat()
                         safeBuildSettings()
-                        Toast.makeText(this, "已开启，回到桌面就能看到悬浮窗", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -3719,7 +3718,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.8", "ver") { about() }
+            addRow(c, "版本", "3.8.1", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -4089,9 +4088,8 @@ class MainActivity : AppCompatActivity() {
         runCatching { NowNotify.update(this, store) }
         runCatching { startAutoSync() }
         runCatching { startLanSync() }
-        // 从「授权悬浮窗」返回时这里会把窗口补上；App 在前台时浮窗本身就收起
-        FloatNow.appForeground = true
-        runCatching { FloatNow.sync(this, store) }
+        // 从「授权悬浮窗」返回时这里会把窗口补上；App 在前台时浮窗不消失，只收成胶囊
+        runCatching { FloatNow.enterApp(this, store) }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         handler.removeCallbacks(fastTick)
@@ -4102,9 +4100,8 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(fastTick)
-        // 退到后台，把浮窗放回来
-        FloatNow.appForeground = false
-        runCatching { FloatNow.sync(this, store) }
+        // 退到后台，把浮窗还原成进 App 前的形态
+        runCatching { FloatNow.leaveApp(this, store) }
         runCatching {
             val f = File(filesDir, "auto_backup.json")
             f.outputStream().use { store.exportJson(it) }
