@@ -45,13 +45,14 @@ internal var taskDragTargetId = -1L
 internal var taskDragInsertIndex = -1
 internal var taskDragLevel = 0
 
-// 从左到右滑任务条 = 完成 / 取消完成
+// 滑任务条：从左到右 = 完成 / 取消完成；从右到左 = 移到今日待办
 internal var taskSwipe: Task? = null
 internal var taskSwipeView: View? = null
 internal var taskSwipeStartX = 0f
 internal var taskSwipeStartY = 0f
 internal var taskSwipeDx = 0f
 internal var taskSwipeActive = false
+internal var taskSwipeHint: TextView? = null
 
 /** 任务条：卡片白底由外层分组提供；这里只负责按子任务完成比例从左到右铺一层淡绿 */
 internal class TaskRowView(ctx: Context) : LinearLayout(ctx) {
@@ -175,7 +176,7 @@ internal fun MainActivity.refreshTaskPage() {
         if (bodies.isEmpty()) View.VISIBLE else View.GONE
     findViewById<TextView>(R.id.tvTreeSub).text =
         if (bodies.isEmpty()) "点右下角 ＋ 新建；任务条右侧 ＋ 加子任务"
-        else "${bodies.count { !it.done }} 项未完成 · 共 ${bodies.size} 项 · 长按拖动 · 右滑完成"
+        else "${bodies.count { !it.done }} 项未完成 · 共 ${bodies.size} 项 · 右滑完成 · 左滑待办 · 长按拖动"
 }
 
 /** 子任务完成比例：有子任务按叶子算（完成的叶子 / 全部叶子），叶子任务自己完成算 1 */
@@ -245,11 +246,7 @@ private fun MainActivity.taskRow(t: Task, level: Int, hasKids: Boolean): View {
         return tv
     }
 
-    // 右侧只剩「待」和「+」（完成/取消完成改为从左到右滑任务条）
-    val btnTodo = sideBtn("待", 11f, ContextCompat.getColor(this, R.color.primary), "todo")
-    btnTodo.setOnClickListener { pushBodyToToday(t) }
-    row.addView(btnTodo)
-
+    // 右侧只剩「+」：完成 = 从左到右滑，待办 = 从右到左滑
     val btnAddSub = sideBtn("+", 16f, accent, "plus")
     btnAddSub.typeface = Typeface.DEFAULT_BOLD
     btnAddSub.setOnClickListener {
@@ -734,6 +731,7 @@ private fun MainActivity.clearTaskDrag() {
     taskDragLine?.visibility = View.GONE
     taskDragHi?.background = null
     taskDragHi = null
+    taskSwipeHint?.visibility = View.GONE
     runCatching { findViewById<ViewGroup>(R.id.svTask).requestDisallowInterceptTouchEvent(false) }
 }
 
@@ -805,7 +803,23 @@ internal fun Store.flattenBodies(all: List<Task>): List<Pair<Task, Int>> {
     return out
 }
 
-// ---------------------------------------------------------------- 滑动勾选（从左到右滑任务条）
+// ---------------------------------------------------------------- 滑动操作（右滑完成 / 左滑待办）
+
+private fun MainActivity.ensureTaskSwipeHint(): TextView {
+    taskSwipeHint?.let { return it }
+    val root = findViewById<ViewGroup>(R.id.root)
+    val tv = TextView(this).apply {
+        textSize = 11.5f
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(p(12), p(6), p(12), p(6))
+        background = ContextCompat.getDrawable(this@ensureTaskSwipeHint, R.drawable.bg_float)
+        elevation = p(14).toFloat()
+        visibility = View.GONE
+    }
+    root.addView(tv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    taskSwipeHint = tv
+    return tv
+}
 
 internal fun MainActivity.taskSwipeStart(t: Task, x: Float, y: Float) {
     taskSwipe = t
@@ -814,15 +828,16 @@ internal fun MainActivity.taskSwipeStart(t: Task, x: Float, y: Float) {
     taskSwipeStartY = y
     taskSwipeDx = 0f
     taskSwipeActive = false
+    taskSwipeHint?.visibility = View.GONE
 }
 
-/** 返回 true = 这一下手势归滑动勾选，不再传给下面的列表/点击 */
+/** 返回 true = 这一下手势归滑动操作，不再传给下面的列表/点击 */
 internal fun MainActivity.taskSwipeMove(x: Float, y: Float): Boolean {
     val t = taskSwipe ?: return false
     val dx = x - taskSwipeStartX
     val dy = y - taskSwipeStartY
     if (!taskSwipeActive) {
-        if (dx > p(10) && abs(dx) > abs(dy) * 1.2f) {
+        if (abs(dx) > p(10) && abs(dx) > abs(dy) * 1.2f) {
             taskSwipeActive = true
             pendingBody = null
             handler.removeCallbacks(bodyLp)
@@ -832,11 +847,52 @@ internal fun MainActivity.taskSwipeMove(x: Float, y: Float): Boolean {
     }
     taskSwipeDx = dx
     val v = taskSwipeView
+    val maxRight = ((v?.width ?: p(300)) * 0.42f).coerceAtLeast(p(60).toFloat())
+    val maxLeft = p(26).toFloat()
     if (v != null) {
-        val max = (v.width * 0.42f).coerceAtLeast(p(60).toFloat())
-        v.translationX = dx.coerceIn(0f, max)
-        v.alpha = 1f - 0.12f * (v.translationX / max)
+        // 右滑整条跟手；左滑只轻轻左移一点，不把右侧的 + 拖到行中间
+        v.translationX = dx.coerceIn(-maxLeft, maxRight)
+        v.alpha = 1f - 0.10f * (abs(v.translationX) / maxRight)
     }
+    // 滑动提示气泡：跟手贴在任务条上方（贴顶时放下面），过阈值变色 → 松手即生效
+    val hint = ensureTaskSwipeHint()
+    val th = p(64).toFloat()
+    val past = abs(dx) > th
+    val latest = store.getTask(t.id) ?: t
+    val doneNow = if (latest.cycle > 0) bodyDoneInPeriod(latest) else latest.done
+    val label: String
+    val color: Int
+    if (dx < 0f) {
+        val toFree = latest.bodyTime < 0 && latest.cycInto == 2
+        val dst = if (toFree) "待办" else "今日待办"
+        label = if (past) "← 松手 · 移到$dst" else "← 继续左滑 · 移到$dst"
+        color = if (past) 0xFF8AB4FF.toInt() else ContextCompat.getColor(this, R.color.floatText)
+    } else if (doneNow) {
+        label = if (past) "→ 松手 · 取消完成" else "→ 继续右滑 · 取消完成"
+        color = if (past) 0xFFFFB4AB.toInt() else ContextCompat.getColor(this, R.color.floatText)
+    } else {
+        label = if (past) "→ 松手 · 完成" else "→ 继续右滑 · 完成"
+        color = if (past) 0xFF5BD08C.toInt() else ContextCompat.getColor(this, R.color.floatText)
+    }
+    hint.text = label
+    hint.setTextColor(color)
+    hint.measure(
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+    )
+    val hw = hint.measuredWidth
+    val hh = hint.measuredHeight
+    val loc = IntArray(2)
+    if (v != null) v.getLocationOnScreen(loc)
+    val o = rootOffset()
+    val rootW = findViewById<View>(R.id.root).width
+    val rootH = findViewById<View>(R.id.root).height
+    val maxTx = (rootW - hw - p(6)).toFloat().coerceAtLeast(p(6).toFloat())
+    hint.translationX = (loc[0] + (v?.width ?: 0) / 2f - hw / 2f - o[0]).coerceIn(p(6).toFloat(), maxTx)
+    val above = (loc[1] - hh - p(4) - o[1]).toFloat()
+    hint.translationY = if (above >= p(4).toFloat()) above
+    else (loc[1] + (v?.height ?: 0) + p(4) - o[1]).toFloat().coerceAtMost((rootH - hh - p(4)).toFloat())
+    hint.visibility = View.VISIBLE
     return true
 }
 
@@ -847,12 +903,22 @@ internal fun MainActivity.taskSwipeEnd(commit: Boolean) {
         it.translationX = 0f
         it.alpha = 1f
     }
-    val active = taskSwipeActive && commit && dx > p(64)
+    taskSwipeHint?.visibility = View.GONE
+    val th = p(64).toFloat()
+    val complete = taskSwipeActive && commit && dx > th
+    val toTodo = taskSwipeActive && commit && dx < -th
     taskSwipe = null
     taskSwipeView = null
     taskSwipeActive = false
     taskSwipeDx = 0f
-    if (active) toggleBodyDone(t)
+    when {
+        complete -> toggleBodyDone(t)
+        toTodo -> {
+            val toFree = t.bodyTime < 0 && t.cycInto == 2
+            pushBodyToToday(t)
+            Toast.makeText(this, "「${t.title}」已移到" + (if (toFree) "待办" else "今日待办"), Toast.LENGTH_SHORT).show()
+        }
+    }
 }
 
 // ---------------------------------------------------------------- 新建 / 修改弹窗

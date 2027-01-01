@@ -24,7 +24,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.19.0")
+    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.21.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -230,7 +230,7 @@ class ShotTest {
         }.onFailure { println("COLS FAIL $it") }
         shotScreen(act.window.decorView, "4-任务页-两列新任务条")
 
-        // 任务条里：箭头 28×36dp 的可点区域、右侧顺序是 待 / +、没有那行状态小字
+        // 任务条里：箭头 28×36dp 的可点区域、右侧只剩 +、没有那行状态小字
         runCatching {
             val r0 = rows.values.first() as LinearLayout
             val arrow = r0.findViewWithTag<View>("arrow")
@@ -238,31 +238,27 @@ class ShotTest {
             println("ROW arrowW=${arrow?.width} arrowH=${arrow?.height} childTags=$tags")
         }.onFailure { println("ROW FAIL $it") }
 
-        // ---- 右滑完成 / 再右滑取消 ----
+        // ---- 右滑完成（带提示）→ 再右滑取消 ----
         runCatching {
-            fun swipeRow(title: String) {
-                val tk = taskRowTasks.values.first { it.title.contains(title) }
-                val v = taskRowViews[tk.id]!!
-                val loc = IntArray(2)
-                v.getLocationOnScreen(loc)
-                val x0 = loc[0] + v.width / 4f
-                val y0 = loc[1] + v.height / 2f
-                val t0 = android.os.SystemClock.uptimeMillis()
-                act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x0, y0, 0))
-                act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 30, android.view.MotionEvent.ACTION_MOVE, x0 + 140, y0, 0))
-                println("SWIPE mid translationX=${v.translationX}")
-                act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_MOVE, x0 + 280, y0, 0))
-                act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 90, android.view.MotionEvent.ACTION_UP, x0 + 280, y0, 0))
-                idle(1)
-            }
             val target = taskRowTasks.values.first { it.title.contains("高数") }
+            val v = taskRowViews[target.id]!!
+            val loc = IntArray(2); v.getLocationOnScreen(loc)
+            val x0 = loc[0] + v.width / 4f; val y0 = loc[1] + v.height / 2f
+            val t0 = android.os.SystemClock.uptimeMillis()
             val before = Store.of(ctx).getTask(target.id)?.done
-            swipeRow("高数")
-            val mid = Store.of(ctx).getTask(target.id)?.done
-            println("SWIPE done before=$before afterFirst=$mid")
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x0, y0, 0))
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 30, android.view.MotionEvent.ACTION_MOVE, x0 + 140, y0, 0))
+            idle(1)
+            println("SWIPE mid translationX=${v.translationX} hint=${taskSwipeHint?.text} vis=${taskSwipeHint?.visibility}")
+            shotScreen(act.window.decorView, "5-任务页-右滑完成提示")
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_MOVE, x0 + 280, y0, 0))
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 90, android.view.MotionEvent.ACTION_UP, x0 + 280, y0, 0))
+            idle(1)
+            println("SWIPE done before=$before after=${Store.of(ctx).getTask(target.id)?.done}")
         }.onFailure { println("SWIPE FAIL $it") }
-        idle(1)
-        shotScreen(act.window.decorView, "5-任务页-右滑完成与绿色进度")
+        shotScreen(act.window.decorView, "5b-任务页-右滑完成后")
+
+        // 再右滑一次 = 取消完成
         runCatching {
             val target = taskRowTasks.values.first { it.title.contains("高数") }
             val v = taskRowViews[target.id]!!
@@ -270,11 +266,34 @@ class ShotTest {
             val x0 = loc[0] + v.width / 4f; val y0 = loc[1] + v.height / 2f
             val t0 = android.os.SystemClock.uptimeMillis()
             act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x0, y0, 0))
-            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 40, android.view.MotionEvent.ACTION_MOVE, x0 + 280, y0, 0))
-            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 80, android.view.MotionEvent.ACTION_UP, x0 + 280, y0, 0))
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 30, android.view.MotionEvent.ACTION_MOVE, x0 + 140, y0, 0))
+            idle(1)
+            println("SWIPE undo hint=${taskSwipeHint?.text}")
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_MOVE, x0 + 280, y0, 0))
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 90, android.view.MotionEvent.ACTION_UP, x0 + 280, y0, 0))
             idle(1)
             println("SWIPE2 undo done=${Store.of(ctx).getTask(target.id)?.done}")
         }.onFailure { println("SWIPE2 FAIL $it") }
+
+        // ---- 左滑 = 待：给这条任务排一张今天的待办（带提示） ----
+        runCatching {
+            val target = taskRowTasks.values.first { it.title.contains("二次型") }
+            val v = taskRowViews[target.id]!!
+            val loc = IntArray(2); v.getLocationOnScreen(loc)
+            val x0 = loc[0] + v.width * 3 / 4f; val y0 = loc[1] + v.height / 2f
+            val t0 = android.os.SystemClock.uptimeMillis()
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x0, y0, 0))
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 30, android.view.MotionEvent.ACTION_MOVE, x0 - 140, y0, 0))
+            idle(1)
+            println("TODOSWIPE mid translationX=${v.translationX} hint=${taskSwipeHint?.text} vis=${taskSwipeHint?.visibility}")
+            shotScreen(act.window.decorView, "5c-任务页-左滑待办提示")
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_MOVE, x0 - 280, y0, 0))
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 90, android.view.MotionEvent.ACTION_UP, x0 - 280, y0, 0))
+            idle(1)
+            val inst = Store.of(ctx).instanceOfDay(target.id, T.dayStart(System.currentTimeMillis()))
+            println("TODOSWIPE inst=${inst?.title} forDay=${inst?.forDay} start=${inst?.startMs} inTodo=${inst?.inTodo}")
+        }.onFailure { println("TODOSWIPE FAIL $it") }
+        shotScreen(act.window.decorView, "5d-任务页-左滑后已加入今日待办")
 
         // ---- 长按拖动：拖进另一条任务里 = 变成它的子任务 ----
         runCatching {
