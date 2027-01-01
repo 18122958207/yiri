@@ -50,7 +50,8 @@ class TimelineView @JvmOverloads constructor(
         val endMin: Int,
         val label: String,
         val color: Int,
-        val marked: Boolean = false
+        val marked: Boolean = false,
+        val tag: Any? = null
     )
 
     var track: List<Track> = emptyList()
@@ -58,6 +59,11 @@ class TimelineView @JvmOverloads constructor(
             field = v
             invalidate()
         }
+
+    /** 点右轨某条记录（专注条 / 完成标记） */
+    var onTrackClick: ((Track) -> Unit)? = null
+    /** 点右轨空白：参数是落点的「当天第几分钟」，用来「在这一点加一条记录」 */
+    var onTrackEmptyClick: ((Int) -> Unit)? = null
 
     /** 左右分栏：左边计划任务块，右边实际专注 / 完成 */
     var splitTracks: Boolean = false
@@ -69,6 +75,11 @@ class TimelineView @JvmOverloads constructor(
         }
 
     private class Lay(val block: Block, val rect: RectF)
+
+    /** 右栏每条记录在屏上的矩形，供点击命中 */
+    private val trackHits = ArrayList<Pair<RectF, Track>>()
+    private var contentRx = 0f
+    private var pressedTrack: Track? = null
 
     var blocks: List<Block> = emptyList()
         set(v) {
@@ -398,6 +409,7 @@ class TimelineView @JvmOverloads constructor(
         }
 
         val contentR = if (splitTracks) left + (right - left) * 0.54f else right
+        contentRx = contentR
         if (splitTracks) {
             // 中缝：浅色分隔线
             halfPaint.color = ContextCompat.getColor(context, R.color.line)
@@ -448,12 +460,14 @@ class TimelineView @JvmOverloads constructor(
 
     /** 右栏：专注时段（半透明色条 + 左竖条）与完成时间（圆点 + 文字） */
     private fun drawTrack(canvas: Canvas, l: Float, r: Float) {
+        trackHits.clear()
         if (track.isEmpty()) return
         val w = (r - l) * 0.92f
         track.forEach { t ->
             val top = yOf(t.startMin.coerceIn(0, 1440)) + dp(1.5f)
             val bottom = max(yOf(t.endMin.coerceIn(0, 1440)), top + dp(14f)) - dp(1.5f)
             val rect = RectF(l, top, l + w, bottom)
+            trackHits.add(rect to t)
             blockPaint.color = t.color
             blockPaint.alpha = if (t.marked) 0 else 46
             canvas.drawRoundRect(rect, dp(4f), dp(4f), blockPaint)
@@ -595,6 +609,12 @@ class TimelineView @JvmOverloads constructor(
                 val hit = hitAt(e.x, e.y)
                 pressed = hit?.second
                 pressedRect = hit?.first
+                pressedTrack = if (splitTracks && e.x >= contentRx) {
+                    trackHits.firstOrNull { it.first.contains(e.x, e.y) }?.second
+                } else null
+                if (pressedTrack != null || (splitTracks && e.x >= contentRx)) {
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                }
                 mode = 0
                 pendingResize = 0
                 active = null
@@ -660,8 +680,14 @@ class TimelineView @JvmOverloads constructor(
                 val moved = hypot((e.x - downX).toDouble(), (e.y - downY).toDouble())
                 if (moved < dp(12f) && System.currentTimeMillis() - downTime < 700) {
                     val b = pressed
+                    val tr = pressedTrack
                     if (b != null) {
                         onBlockClick?.invoke(b)
+                    } else if (tr != null) {
+                        onTrackClick?.invoke(tr)
+                    } else if (splitTracks && e.x >= contentRx && onTrackEmptyClick != null) {
+                        // 点右栏空白 = 在这一点加一条记录
+                        onTrackEmptyClick?.invoke(minuteAt(e.y))
                     } else {
                         val m = minuteAt(e.y)
                         if (pastLimitMin < 0 || m >= pastLimitMin) onEmptyLongPress?.invoke(m)
@@ -670,6 +696,7 @@ class TimelineView @JvmOverloads constructor(
                 }
                 pressed = null
                 pressedRect = null
+                pressedTrack = null
                 pendingResize = 0
                 parent?.requestDisallowInterceptTouchEvent(false)
                 return true
@@ -677,6 +704,7 @@ class TimelineView @JvmOverloads constructor(
 
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPress)
+                pressedTrack = null
                 resetDrag()
                 return true
             }

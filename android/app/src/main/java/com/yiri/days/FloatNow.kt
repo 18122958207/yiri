@@ -253,9 +253,11 @@ object FloatNow {
         }
         val close = TextView(c).apply {
             text = "×"
-            textSize = 13f
+            textSize = 18f
+            gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            setPadding((14 * d).toInt(), 0, (2 * d).toInt(), 0)
+            background = roundBg(0xFFEDEFF3.toInt(), 20f * d)
+            layoutParams = LinearLayout.LayoutParams((36 * d).toInt(), (36 * d).toInt())
             setOnClickListener { toPill() }
         }
         topRow.addView(tagView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -346,18 +348,22 @@ object FloatNow {
         }
         val shrink = TextView(c).apply {
             text = "⌄"
-            textSize = 18f
+            textSize = 20f
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            setPadding((12 * d).toInt(), 0, (8 * d).toInt(), 0)
+            background = roundBg(0xFFEDEFF3.toInt(), 21f * d)
+            layoutParams = LinearLayout.LayoutParams((38 * d).toInt(), (38 * d).toInt()).apply {
+                marginEnd = (6 * d).toInt()
+            }
             setOnClickListener { toCard() }
         }
         val close = TextView(c).apply {
             text = "×"
-            textSize = 14f
+            textSize = 20f
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            setPadding((8 * d).toInt(), 0, (2 * d).toInt(), 0)
+            background = roundBg(0xFFEDEFF3.toInt(), 21f * d)
+            layoutParams = LinearLayout.LayoutParams((38 * d).toInt(), (38 * d).toInt())
             setOnClickListener { toPill() }
         }
         header.addView(bigTag, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))

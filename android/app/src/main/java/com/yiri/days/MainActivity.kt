@@ -325,10 +325,18 @@ class MainActivity : AppCompatActivity() {
         timelineR.splitTracks = true
         timelineR.onBlockClick = { b ->
             when (val tag = b.tag) {
-                is Session -> editSession(tag)
+                is Session -> sessionMenu(tag)
                 is Task -> reviewBlockMenu(tag)
             }
         }
+        // 右栏：点记录条 → 调整 / 删除；点空白 → 在这一点加一条
+        timelineR.onTrackClick = { tr ->
+            when (val tag = tr.tag) {
+                is Session -> sessionMenu(tag)
+                is Task -> reviewBlockMenu(tag)
+            }
+        }
+        timelineR.onTrackEmptyClick = { min -> backfillTimerDialog(min) }
         findViewById<View>(R.id.btnBackfillTimer).setOnClickListener { backfillTimerDialog() }
         findViewById<View>(R.id.btnStatMetric).setOnClickListener {
             statMetric = if (statMetric == 0) 1 else 0
@@ -1724,7 +1732,8 @@ class MainActivity : AppCompatActivity() {
                 TimelineView.Track(
                     a, T.minutesOf(end).coerceAtLeast(a + 6),
                     (if (s.endMs == null) "⏱ " else "") + s.title + " · " + T.fmtMinutes(min),
-                    Prefs.accentColor(this)
+                    Prefs.accentColor(this),
+                    tag = s
                 )
             )
         }
@@ -1736,7 +1745,8 @@ class MainActivity : AppCompatActivity() {
                     m, m + 10,
                     "✓ " + T.fmtTime(at) + " " + pathTitle(t),
                     ContextCompat.getColor(this, R.color.doneGreen),
-                    marked = true
+                    marked = true,
+                    tag = t
                 )
             )
         }
@@ -1851,106 +1861,166 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 一日页右下角「补录计时」：挑今天已排的任务，填开始时间与时长，手工记一条 */
-    private fun backfillTimerDialog() {
+    /** 一日页「补录 / 添加记录」：左边今天已排任务一点就填，右边正常填任务名、开始时间、时长 */
+    private fun backfillTimerDialog(defaultStartMin: Int? = null) {
         val c = this
         val planned = runCatching { store.tasksOfDay(day) }.getOrDefault(emptyList())
-        if (planned.isEmpty()) {
-            Toast.makeText(c, "这一天还没有排任务", Toast.LENGTH_SHORT).show()
-            return
-        }
-        var pick = 0
-        var startMin = planned[0].startMs?.let { T.minutesOf(it) } ?: T.minOfClock(9, 0)
-        var durMin = planned[0].durMin.coerceAtLeast(5)
 
-        fun clockText(m: Int): String {
+        var picked: Task? = planned.firstOrNull()
+        var startMin = defaultStartMin?.coerceIn(0, 1439)
+            ?: picked?.startMs?.let { T.minutesOf(it) }
+            ?: T.minutesOf(System.currentTimeMillis())
+        var durMin = picked?.durMin?.coerceAtLeast(5) ?: 30
+
+        fun clock(m: Int): String {
             val cm = T.clockOfMin(m)
             return String.format(java.util.Locale.US, "%02d:%02d", cm / 60, cm % 60)
         }
 
-        val box = LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(2), dp(18), 0)
-        }
-        fun label(txt: String): TextView = TextView(c).apply {
+        fun small(txt: String): TextView = TextView(c).apply {
             text = txt
             textSize = 10f
             setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            setPadding(0, dp(8), 0, 0)
-        }
-        fun value(txt: String): TextView = TextView(c).apply {
-            text = txt
-            textSize = 13.5f
-            setTextColor(ContextCompat.getColor(c, R.color.text))
-            setPadding(0, dp(2), 0, dp(6))
+            setPadding(0, dp(6), 0, dp(2))
         }
 
-        val tvTask = value(pathTitle(planned[0]))
-        val tvStart = value("开始  " + clockText(startMin))
-        val etDur = EditText(c).apply {
-            setText(durMin.toString())
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            textSize = 13.5f
+        // ---------- 右半边：任务名 / 开始时间 / 时长 ----------
+        val rightBox = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, 0, 0)
+        }
+        val etTitle = EditText(c).apply {
+            hint = "任务名（可手填）"
+            textSize = 13f
             setSingleLine(true)
             setTextColor(ContextCompat.getColor(c, R.color.text))
+            setHintTextColor(ContextCompat.getColor(c, R.color.textDim))
         }
-        box.addView(label("任务（点一下换）"))
-        box.addView(tvTask)
-        box.addView(label("开始时间"))
-        box.addView(tvStart)
-        box.addView(label("时长（分钟）"))
-        box.addView(etDur, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
+        val tvStart = chipText().apply { textSize = 12.5f }
+        val etDur = EditText(c).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            textSize = 13f
+            setSingleLine(true)
+            setTextColor(ContextCompat.getColor(c, R.color.text))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val durRow = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        durRow.addView(etDur)
+        durRow.addView(TextView(c).apply {
+            text = " 分钟"
+            textSize = 11.5f
+            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+        })
 
-        tvTask.setOnClickListener {
-            val names = planned.map { t ->
-                val whenTxt = t.startMs?.let { T.fmtTime(it) } ?: "未排"
-                pathTitle(t) + "  ·  " + whenTxt
-            }.toTypedArray()
-            androidx.appcompat.app.AlertDialog.Builder(c)
-                .setTitle("选今天排过的任务")
-                .setItems(names) { _, w ->
-                    pick = w
-                    tvTask.text = pathTitle(planned[w])
-                    planned[w].startMs?.let {
-                        startMin = T.minutesOf(it)
-                        tvStart.text = "开始  " + clockText(startMin)
-                    }
-                    durMin = planned[w].durMin.coerceAtLeast(5)
-                    etDur.setText(durMin.toString())
-                }
-                .show()
+        rightBox.addView(small("任务"))
+        rightBox.addView(etTitle)
+        rightBox.addView(small("开始时间"))
+        rightBox.addView(tvStart)
+        rightBox.addView(small("时长"))
+        rightBox.addView(durRow)
+        val tvHint = small("点左边已排的任务会直接填进来；也能自己起个名字，记一条独立记录").apply {
+            setPadding(0, dp(10), 0, 0)
         }
+        rightBox.addView(tvHint)
+
+        // ---------- 左半边：今天已排，点一下填到右边 ----------
+        val leftList = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        val leftScroll = ScrollView(c).apply { addView(leftList) }
+
+        lateinit var render: () -> Unit
+        lateinit var rebuildLeft: () -> Unit
+
+        render = {
+            val cur = etTitle.text?.toString()?.trim().orEmpty()
+            if (cur.isEmpty() && picked != null) etTitle.setText(picked!!.title)
+            tvStart.text = "开始  " + clock(startMin)
+            etDur.setText(durMin.toString())
+        }
+
+        rebuildLeft = {
+            leftList.removeAllViews()
+            if (planned.isEmpty()) {
+                leftList.addView(small("今天还没有排任务").apply { setPadding(dp(2), dp(4), dp(2), dp(4)) })
+            }
+            planned.forEach { t ->
+                val on = picked?.id == t.id
+                leftList.addView(TextView(c).apply {
+                    text = (t.startMs?.let { T.fmtTime(it) } ?: "--:--") + " " + pathTitle(t)
+                    textSize = 10.5f
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(ContextCompat.getColor(c, if (on) R.color.primary else R.color.text))
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    setBackgroundResource(if (on) R.drawable.bg_chip_sel else R.drawable.bg_chip)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(4) }
+                    setOnClickListener {
+                        picked = t
+                        etTitle.setText(t.title)
+                        t.startMs?.let { startMin = T.minutesOf(it) }
+                        durMin = t.durMin.coerceAtLeast(5)
+                        render()
+                        rebuildLeft()
+                    }
+                })
+            }
+        }
+
         tvStart.setOnClickListener {
             val cm = T.clockOfMin(startMin)
-            android.app.TimePickerDialog(
-                c,
-                { _, h, m ->
-                    startMin = T.minOfClock(h, m)
-                    tvStart.text = "开始  " + clockText(startMin)
-                },
-                cm / 60, cm % 60, true
-            ).show()
+            android.app.TimePickerDialog(c, { _, h, m ->
+                startMin = T.minOfClock(h, m)
+                tvStart.text = "开始  " + clock(startMin)
+            }, cm / 60, cm % 60, true).show()
         }
 
-        androidx.appcompat.app.AlertDialog.Builder(c)
-            .setTitle("补录计时")
-            .setView(box)
-            .setPositiveButton("保存") { _, _ ->
-                val t = planned[pick]
+        render()
+        rebuildLeft()
+
+        val rowWrap = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), dp(4), dp(16), 0)
+        }
+        rowWrap.addView(leftScroll, LinearLayout.LayoutParams(0, dp(212), 0.46f))
+        rowWrap.addView(rightBox, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.54f))
+
+        val dlg = androidx.appcompat.app.AlertDialog.Builder(c)
+            .setTitle("补录 / 添加记录")
+            .setView(rowWrap)
+            .setPositiveButton("保存", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val title = etTitle.text?.toString()?.trim().orEmpty()
+                if (title.isEmpty()) {
+                    Toast.makeText(c, "先写个任务名", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 val d = etDur.text?.toString()?.toIntOrNull()?.coerceIn(1, 1440) ?: 30
                 val st = T.at(day, startMin)
                 val en = st + d * 60000L
-                val id = store.addManualSession(t.id, t.title, st, en)
+                // 名字没被改过才算挂在那个任务上，否则记一条独立记录
+                val taskId = picked?.takeIf { it.title == title }?.id ?: 0L
+                val id = store.addManualSession(taskId, title, st, en)
                 if (id > 0) {
-                    Toast.makeText(c, "已补录：" + t.title + " " + T.fmtMinutes(d), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(c, "已记一条：" + title + " " + T.fmtMinutes(d), Toast.LENGTH_SHORT).show()
+                    dlg.dismiss()
                     onDataChanged()
                 } else {
-                    Toast.makeText(c, "补录失败", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(c, "保存失败", Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNegativeButton("取消", null)
-            .show()
+            runCatching {
+                dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+            }
+        }
+        dlg.show()
     }
 
     /** 一日页时间轴点计划块：直接编辑 / 改完成 / 删除 */
@@ -3013,44 +3083,127 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun editSession(s: Session) {
-        var start = s.startMs
-        var end = s.endMs ?: (s.startMs + 60_000L)
-        val ll = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(2))
-        }
-        lateinit var render: () -> Unit
-        val tvStart = chipText().apply {
-            setOnClickListener { Pickers.dateTime(this@MainActivity, start) { start = it; render() } }
-        }
-        val tvEnd = chipText().apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-            setOnClickListener { Pickers.dateTime(this@MainActivity, end) { end = it; render() } }
-        }
-        render = {
-            tvStart.text = "开始：${T.fmtDate(start)} ${T.fmtTime(start)}"
-            tvEnd.text = "结束：${T.fmtDate(end)} ${T.fmtTime(end)}"
-        }
-        render()
-        ll.addView(tvStart)
-        ll.addView(tvEnd)
-        AlertDialog.Builder(this)
-            .setTitle("调整计时 · ${s.title}")
-            .setView(ll)
-            .setPositiveButton("保存") { _, _ ->
-                if (end <= start) {
-                    Toast.makeText(this, "结束时间必须晚于开始时间", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
+    /** 一日页右栏点一条记录：调整 / 删除 / 在这一点再加一条 */
+    private fun sessionMenu(s: Session) {
+        val c = this
+        val end = s.endMs ?: System.currentTimeMillis()
+        val min = ((end - s.startMs - s.pausedMs) / 60000).toInt().coerceAtLeast(0)
+        val head = s.title + "  " + T.fmtTime(s.startMs) + "–" +
+            (if (s.endMs == null) "进行中" else T.fmtTime(end)) + "  ·  " + T.fmtMinutes(min)
+        val items = arrayOf("调整这条记录", "在同一点再加一条", "删除这条记录")
+        AlertDialog.Builder(c)
+            .setTitle(head)
+            .setItems(items) { _, w ->
+                when (w) {
+                    0 -> editSession(s)
+                    1 -> backfillTimerDialog(T.minutesOf(s.startMs))
+                    2 -> AlertDialog.Builder(c)
+                        .setTitle("删除这条记录？")
+                        .setMessage(s.title + " · " + T.fmtMinutes(min) + "\n删掉后专注时长与统计会一起减掉，可以马上撤销。")
+                        .setPositiveButton("删除") { _, _ ->
+                            store.deleteSession(s.id)
+                            pushUndo("已删除记录") { store.restoreSession(s) }
+                            onDataChanged()
+                            Toast.makeText(c, "已删除记录", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
                 }
-                store.updateSession(s.id, start, end)
-                refreshReview()
             }
-            .setNegativeButton("取消", null)
             .show()
+    }
+
+    /** 调整一条记录：改名字、改开始时间、改时长（分钟） */
+    private fun editSession(s: Session) {
+        val c = this
+        var start = s.startMs
+        var durMin = (((s.endMs ?: System.currentTimeMillis()) - s.startMs - s.pausedMs) / 60000)
+            .toInt().coerceIn(1, 1440)
+
+        fun clock(ms: Long): String = T.fmtDate(ms) + " " + T.fmtTime(ms)
+
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(4), dp(18), 0)
+        }
+        fun label(txt: String): TextView = TextView(c).apply {
+            text = txt
+            textSize = 10f
+            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setPadding(0, dp(8), 0, dp(2))
+        }
+
+        val etTitle = EditText(c).apply {
+            setText(s.title)
+            textSize = 13f
+            setSingleLine(true)
+            setTextColor(ContextCompat.getColor(c, R.color.text))
+        }
+        val tvStart = chipText().apply { textSize = 12.5f }
+        val etDur = EditText(c).apply {
+            setText(durMin.toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            textSize = 13f
+            setSingleLine(true)
+            setTextColor(ContextCompat.getColor(c, R.color.text))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val durRow = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        durRow.addView(etDur)
+        durRow.addView(TextView(c).apply {
+            text = " 分钟"
+            textSize = 11.5f
+            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+        })
+
+        fun renderStart() {
+            tvStart.text = "开始  " + clock(start)
+        }
+        renderStart()
+
+        tvStart.setOnClickListener {
+            Pickers.dateTime(c, start) { start = it; renderStart() }
+        }
+
+        box.addView(label("任务"))
+        box.addView(etTitle)
+        box.addView(label("开始时间"))
+        box.addView(tvStart)
+        box.addView(label("时长"))
+        box.addView(durRow)
+
+        val dlg = AlertDialog.Builder(c)
+            .setTitle("调整记录")
+            .setView(box)
+            .setPositiveButton("保存", null)
+            .setNeutralButton("删除", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val title = etTitle.text?.toString()?.trim().orEmpty()
+                if (title.isEmpty()) {
+                    Toast.makeText(c, "先写个任务名", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val d = etDur.text?.toString()?.toIntOrNull()?.coerceIn(1, 1440) ?: durMin
+                store.updateSessionFull(s.id, title, start, start + d * 60000L)
+                dlg.dismiss()
+                refreshReview()
+                Toast.makeText(c, "已保存", Toast.LENGTH_SHORT).show()
+            }
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dlg.dismiss()
+                store.deleteSession(s.id)
+                pushUndo("已删除记录") { store.restoreSession(s) }
+                onDataChanged()
+                Toast.makeText(c, "已删除记录", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dlg.show()
     }
 
     private fun chipText(): TextView = TextView(this).apply {
@@ -3519,7 +3672,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.6", "ver") { about() }
+            addRow(c, "版本", "3.7", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 

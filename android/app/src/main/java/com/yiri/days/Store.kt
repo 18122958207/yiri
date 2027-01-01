@@ -661,7 +661,7 @@ class Store private constructor(appCtx: Context) {
     }
 
     /** 收尾一条计时，返回净计时毫秒 */
-    /** 手动补录一条已结束的计时（一日页「补录计时」用） */
+    /** 手动补录一条已结束的计时（一日页「补录计时」用）；taskId=0 表示不对应任何任务 */
     fun addManualSession(taskId: Long, title: String, startMs: Long, endMs: Long): Long {
         val v = ContentValues().apply {
             put("task_id", taskId)
@@ -670,6 +670,30 @@ class Store private constructor(appCtx: Context) {
             put("end_ms", endMs)
             put("paused_ms", 0)
             put("paused_at", 0)
+            put("uuid", java.util.UUID.randomUUID().toString())
+        }
+        return runCatching { write.insert("sessions", null, v) }.getOrDefault(0L)
+    }
+
+    /** 一日页右栏「调整记录」：标题、开始、结束一起改 */
+    fun updateSessionFull(id: Long, title: String, startMs: Long, endMs: Long?) {
+        val cv = ContentValues().apply {
+            put("title", title)
+            put("start_ms", startMs)
+            if (endMs == null) putNull("end_ms") else put("end_ms", endMs)
+        }
+        runCatching { write.update("sessions", cv, "_id = ?", arrayOf(id.toString())) }
+    }
+
+    /** 撤销删除记录：连 uuid 一起塞回去，同步时才不会被当成新记录 */
+    fun restoreSession(s: Session): Long {
+        val v = ContentValues().apply {
+            put("task_id", s.taskId)
+            put("title", s.title)
+            put("start_ms", s.startMs)
+            if (s.endMs == null) putNull("end_ms") else put("end_ms", s.endMs)
+            put("paused_ms", s.pausedMs)
+            put("paused_at", s.pausedAt)
             put("uuid", java.util.UUID.randomUUID().toString())
         }
         return runCatching { write.insert("sessions", null, v) }.getOrDefault(0L)
