@@ -15,4 +15,6 @@ object DropKind {
     const val PENDING = 3
     /** 分级任务拖动专用：取消，不安排也不进待办 */
     const val CANCEL = 4
+    /** 待办页：拖到「今日待办」卡片上 → 把这条自由待办挪进今日待办 */
+    const val TODAY_TODO = 5
 }

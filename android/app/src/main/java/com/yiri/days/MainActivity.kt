@@ -651,6 +651,7 @@ class MainActivity : AppCompatActivity() {
             tv.typeface = if (i == p.ordinal) android.graphics.Typeface.DEFAULT_BOLD else null
         }
         if (p == Page.SETTINGS) safeBuildSettings()
+        if (p == Page.TODO) refreshTodo()
         if (p == Page.REVIEW) refreshReview()
         if (p == Page.TREE) refreshTaskPage()
         if (p == Page.NOTE) refreshNotes()
@@ -888,7 +889,6 @@ class MainActivity : AppCompatActivity() {
         onDone = { t -> completeTask(t) },
         dragHandler = object : DragHandler {
             override fun onDown(v: View, t: Task, rawX: Float, rawY: Float) {
-                showDropUi(true)
                 showRing(rawX, rawY)
                 todoDrag.begin(t, rawX, rawY)
             }
@@ -1107,12 +1107,14 @@ class MainActivity : AppCompatActivity() {
         if (on) {
             // 三框与左侧复制框已被「按住位置的一圈菜单」取代，这里只负责时间轴铺满
 
-            if (page == Page.TODO &&
+            // 拖待办行时不收起下方两张卡片：「今日待办」要留着当投放目标；
+            // 只有拖时间轴色块（todoDrag 没在拖）才把待办区收起、让时间轴铺满
+            if (page == Page.TODO && !todoDrag.isActive() &&
                 (boxTimeline.layoutParams as LinearLayout.LayoutParams).weight != 1f
             ) {
                 // 等这一帧触摸处理完再改布局，避免在事件分发里重排整棵树
                 splitBox.post {
-                    if (page == Page.TODO &&
+                    if (page == Page.TODO && !todoDrag.isActive() &&
                         (boxTimeline.layoutParams as LinearLayout.LayoutParams).weight != 1f
                     ) {
                         boxBottom.visibility = View.GONE
@@ -1131,8 +1133,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 待办页：拖自由区的待办时，手指落在「今日待办」卡片范围内 = 投放进去 */
+    internal fun planDropAt(rawX: Float, rawY: Float): Int {
+        if (page != Page.TODO || !todoDrag.isActive()) return DropKind.NONE
+        val dragged = todoDrag.draggingTask ?: return DropKind.NONE
+        if (dragged.forDay == day) return DropKind.NONE // 本来就是今日待办，不用再投
+        val card = findViewById<View>(R.id.cardPlan) ?: return DropKind.NONE
+        if (card.visibility != View.VISIBLE || card.width <= 0 || card.height <= 0) return DropKind.NONE
+        val loc = IntArray(2)
+        card.getLocationOnScreen(loc)
+        val pad = Ui.dp(this, 4f).toInt()
+        return if (rawX >= loc[0] - pad && rawX <= loc[0] + card.width + pad &&
+            rawY >= loc[1] - pad && rawY <= loc[1] + card.height + pad
+        ) DropKind.TODAY_TODO else DropKind.NONE
+    }
+
     /** 手指现在落在环菜单的哪个相位；圈外 = NONE（交回排程逻辑） */
     internal fun dropZoneAt(rawX: Float, rawY: Float): Int {
+        // 「今日待办」卡片优先：拖进卡片 = 移进今日待办
+        val plan = planDropAt(rawX, rawY)
+        if (plan != DropKind.NONE) return plan
         val r = ring ?: return DropKind.NONE
         if (r.visibility != View.VISIBLE) return DropKind.NONE
         val dx = rawX - ringCx
@@ -1281,6 +1301,18 @@ class MainActivity : AppCompatActivity() {
         ring?.hover = kind
         if (kind == hoverZone) return
         hoverZone = kind
+        // 拖到「今日待办」卡片上：卡片描边高亮，标题变成投放提示
+        val planCard = findViewById<View>(R.id.cardPlan)
+        if (planCard != null) {
+            planCard.background = ContextCompat.getDrawable(
+                this, if (kind == DropKind.TODAY_TODO) R.drawable.bg_chip_sel else R.drawable.bg_card
+            )
+            val tp = findViewById<TextView>(R.id.tvPlanTitle)
+            if (tp != null) {
+                tp.text = if (kind == DropKind.TODAY_TODO) "松手 → 移到今日待办"
+                else if (page == Page.TODO) "今日待办 ${store.todayTodo(day).size}" else tp.text
+            }
+        }
         dropDelete.setBackgroundResource(
             if (kind == DropKind.DELETE) R.drawable.bg_drop_del_on else R.drawable.bg_drop_del
         )
@@ -1381,7 +1413,26 @@ class MainActivity : AppCompatActivity() {
             DropKind.COPY -> copyTask(t)
             DropKind.PENDING -> toPendingUndo(t)
             DropKind.CANCEL -> Toast.makeText(this, "已取消", Toast.LENGTH_SHORT).show()
+            DropKind.TODAY_TODO -> moveTodoToToday(t)
         }
+    }
+
+    /** 待办页：把一条自由待办挪进「今日待办」（for_day = 当前这一天），可撤销 */
+    internal fun moveTodoToToday(t: Task) {
+        if (t.forDay == day) {
+            Toast.makeText(this, "「${t.title}」已经在今日待办里了", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val oldForDay = t.forDay
+        store.setForDay(t.id, day, t.title)
+        pushUndo("已移到今日待办") {
+            store.setForDay(t.id, oldForDay, t.title)
+            refresh()
+            syncChanged()
+        }
+        refresh()
+        syncChanged()
+        Toast.makeText(this, "「${t.title}」已移到今日待办", Toast.LENGTH_SHORT).show()
     }
 
     internal fun handleBlockZone(b: TimelineView.Block, kind: Int) {

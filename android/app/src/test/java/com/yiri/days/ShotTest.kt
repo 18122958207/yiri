@@ -184,6 +184,39 @@ class ShotTest {
         idle(1)
         shotScreen(act.window.decorView, "3-一日页-周视图")
 
+        // ---- 待办页：自由区待办拖到今日待办区 ----
+        act.reviewWeek = false
+        act.switchPage(MainActivity.Page.TODO)
+        act.dayView = 0
+        act.refresh()
+        idle(2)
+        shotScreen(act.window.decorView, "10-待办页-拖动前自由区与今日待办")
+        runCatching {
+            val free = Store.of(ctx).pendingTasks(day).first { it.title.contains("整理错题本") }
+            val planCard = act.findViewById<View>(R.id.cardPlan)
+            val freeCard = act.findViewById<View>(R.id.cardFree)
+            val boxBottom = act.findViewById<View>(R.id.boxBottom)
+            val pl = IntArray(2); planCard.getLocationOnScreen(pl)
+            val fl = IntArray(2); freeCard.getLocationOnScreen(fl)
+            val tx = pl[0] + planCard.width / 2f
+            val ty = pl[1] + planCard.height / 2f
+            val sx = fl[0] + freeCard.width / 2f
+            val sy = fl[1] + freeCard.height / 3f
+            act.todoDrag.begin(free, sx, sy)
+            idle(1)
+            println("TODODRAG start active=${act.todoDrag.isActive()} boxBottomVis=${boxBottom.visibility} planCardVis=${planCard.visibility} size=${planCard.width}x${planCard.height} free=${freeCard.width}x${freeCard.height}")
+            act.todoDrag.move(tx, ty)
+            idle(1)
+            println("TODODRAG hover=${act.hoverZone} expect=${DropKind.TODAY_TODO} title=${act.findViewById<android.widget.TextView>(R.id.tvPlanTitle).text}")
+            shotScreen(act.window.decorView, "11-待办页-拖到今日待办高亮")
+            act.todoDrag.end(tx, ty)
+            idle(2)
+            val nt = Store.of(ctx).getTask(free.id)
+            println("TODODRAG done forDay=${nt?.forDay} expected=$day inPending=${Store.of(ctx).pendingTasks(day).any { it.id == free.id }} inToday=${Store.of(ctx).todayTodo(day).any { it.id == free.id }} title=${act.findViewById<android.widget.TextView>(R.id.tvPlanTitle).text}")
+        }.onFailure { println("TODODRAG FAIL $it") }
+        idle(1)
+        shotScreen(act.window.decorView, "12-待办页-移入今日待办后")
+
         // ---- 任务页：两列 + 新任务条 ----
         act.reviewWeek = false
         act.switchPage(MainActivity.Page.TREE)

@@ -667,6 +667,16 @@ class Store private constructor(appCtx: Context) {
         )
     }
 
+    /** 待办页：把一条待办指定到某一天（「今日待办」），forDay = 0 表示回自由区 */
+    fun setForDay(id: Long, forDay: Long, title: String) {
+        write.execSQL(
+            "UPDATE tasks SET for_day = ?, start_ms = NULL, updated_ms = ? WHERE _id = ?",
+            arrayOf<Any>(forDay, System.currentTimeMillis(), id)
+        )
+        addRecord("schedule", id, title, System.currentTimeMillis(),
+            if (forDay != 0L) "移到今日待办（${T.fmtDateOnly(forDay)}）" else "移回自由区")
+    }
+
     fun moveToPending(id: Long, title: String) {
         // 从时间轴挪回待办的，默认落自由区（for_day 清零）；
         // 周期任务生成的实例保留 for_day，免得当天再被补生成一张重复的

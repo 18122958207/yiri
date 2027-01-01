@@ -163,6 +163,10 @@ class TodoDrag(
 
     fun isActive(): Boolean = active
 
+    /** 当前被拖动的那条待办（没在拖时为 null） */
+    val draggingTask: Task?
+        get() = if (active) task else null
+
     fun cancel() {
         cleanup()
     }
