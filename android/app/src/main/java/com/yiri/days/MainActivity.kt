@@ -48,6 +48,8 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var boxRList: View   // 一日页下半：统计卡
     internal lateinit var gapMid: View
     internal var lanStatusView: TextView? = null
+    /** 「我的」页里是否已进入「设置」子页 */
+    internal var settingsSub = false
     internal var lastSyncBlockMsg: String = ""
     internal var lastSyncBlockAt: Long = 0L
     internal lateinit var adapter: TodoAdapter
@@ -626,7 +628,17 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.navTree).setOnClickListener { switchPage(Page.TREE) }
         findViewById<View>(R.id.navNotes).setOnClickListener { switchPage(Page.NOTE) }
         findViewById<View>(R.id.navReview).setOnClickListener { switchPage(Page.REVIEW) }
-        findViewById<View>(R.id.navSettings).setOnClickListener { switchPage(Page.SETTINGS) }
+        findViewById<View>(R.id.navSettings).setOnClickListener {
+            if (page == Page.SETTINGS) {
+                if (settingsSub) {
+                    settingsSub = false
+                    (pageSettings as? ScrollView)?.scrollTo(0, 0)
+                    safeBuildSettings()
+                }
+            } else {
+                switchPage(Page.SETTINGS)
+            }
+        }
 
         setupQuickAdd()
     }
@@ -635,6 +647,7 @@ class MainActivity : AppCompatActivity() {
 
     internal fun switchPage(p: Page) {
         if (page != p) hideUndo()
+        if (p == Page.SETTINGS && page != Page.SETTINGS) settingsSub = false
         page = p
         pageTodo.visibility = if (p == Page.TODO) View.VISIBLE else View.GONE
         pageReview.visibility = if (p == Page.REVIEW) View.VISIBLE else View.GONE
@@ -1677,6 +1690,18 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (page == Page.SETTINGS && settingsSub) {
+            settingsSub = false
+            (pageSettings as? ScrollView)?.scrollTo(0, 0)
+            safeBuildSettings()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onDestroy() {

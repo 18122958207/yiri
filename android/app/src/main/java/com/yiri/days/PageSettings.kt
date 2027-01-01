@@ -66,22 +66,79 @@ internal fun MainActivity.safeBuildSettings() {
         } catch (e: Throwable) {
             runCatching {
                 settingsBox.addView(TextView(this).apply {
-                    text = "设置页加载出错：" + (e.message ?: e.javaClass.simpleName)
+                    text = "页面加载出错：" + (e.message ?: e.javaClass.simpleName)
                     textSize = 12f
                     setTextColor(ContextCompat.getColor(act, R.color.warn))
                     setPadding(dp(16), dp(12), dp(16), dp(12))
                 })
             }
-            Toast.makeText(this, "设置页出错：" + (e.message ?: ""), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "页面出错：" + (e.message ?: ""), Toast.LENGTH_LONG).show()
         }
     }
 
 internal fun MainActivity.buildSettings() {
+    val keepY = (pageSettings as? ScrollView)?.scrollY ?: 0
+    settingsBox.removeAllViews()
+    val accent = Prefs.accentColor(this)
+    if (settingsSub) buildSettingsSub() else buildMyHome()
+    navInds.forEach { it.setBackgroundColor(accent) }
+    if (keepY > 0) {
+        (pageSettings as? ScrollView)?.post { (pageSettings as ScrollView).scrollTo(0, keepY) }
+    }
+}
+
+/** 我的：屏幕控制、日记、设置、版本 */
+internal fun MainActivity.buildMyHome() {
+    val act: MainActivity = this
+    addSection("我的")
+    addCard().also { c ->
+        runCatching { com.yiri.days.control.ScStore.init(this) }
+        val scSummary = runCatching { com.yiri.days.control.ScFloat.summary(this) }.getOrDefault("已关闭")
+        addRow(c, "屏幕控制", scSummary, "screen_control") {
+            startActivity(Intent(this, com.yiri.days.control.ScShell::class.java))
+        }
+        addRow(
+            c, "日记",
+            if (DiaryLock.isSetUp(this)) "已锁定" else "未设置",
+            "diary"
+        ) {
+            startActivity(Intent(this, DiaryActivity::class.java))
+        }
+        addRow(c, "设置", "›", "settings_menu") {
+            settingsSub = true
+            (pageSettings as? ScrollView)?.scrollTo(0, 0)
+            safeBuildSettings()
+        }
+    }.let { settingsBox.addView(it) }
+
+    addSection("关于")
+    addCard().also { c ->
+        val ver = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "3.36.0"
+        }.getOrDefault("3.36.0")
+        addRow(c, "版本", ver, "ver") {}
+    }.let { settingsBox.addView(it) }
+}
+
+internal fun MainActivity.buildSettingsSub() {
     val act: MainActivity = this
         // 重建后要把滚动位置放回去，否则点完开关页面会跳回顶部，看着像“没反应”
         val keepY = (pageSettings as? ScrollView)?.scrollY ?: 0
         settingsBox.removeAllViews()
         val accent = Prefs.accentColor(this)
+        settingsBox.addView(TextView(this).apply {
+            text = "‹ 设置"
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(accent)
+            setPadding(dp(6), dp(4), dp(6), dp(2))
+            isClickable = true
+            setOnClickListener {
+                settingsSub = false
+                (pageSettings as? ScrollView)?.scrollTo(0, 0)
+                safeBuildSettings()
+            }
+        })
 
         addSection("主题色")
         val card = addCard()
@@ -114,15 +171,6 @@ internal fun MainActivity.buildSettings() {
         }
         card.addView(row)
         settingsBox.addView(card)
-
-        addSection("屏幕控制")
-        addCard().also { c ->
-            runCatching { com.yiri.days.control.ScStore.init(this) }
-            val scSummary = runCatching { com.yiri.days.control.ScFloat.summary(this) }.getOrDefault("已关闭")
-            addRow(c, "屏幕控制", scSummary, "screen_control") {
-                startActivity(Intent(this, com.yiri.days.control.ScShell::class.java))
-            }
-        }.let { settingsBox.addView(it) }
 
         addSection("悬浮窗")
         addCard().let { c ->
@@ -487,14 +535,6 @@ internal fun MainActivity.buildSettings() {
             }
             addRow(c, "导入备份（JSON）", "", "import") { confirmImport() }
             addRow(c, "合并另一台的数据（JSON）", "", "merge") { confirmMerge() }
-        }.let { settingsBox.addView(it) }
-
-        addSection("关于")
-        addCard().also { c ->
-            val ver = runCatching {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "3.32.0"
-            }.getOrDefault("3.32.0")
-            addRow(c, "版本", ver, "ver") {}
         }.let { settingsBox.addView(it) }
 
         navInds.forEach { it.setBackgroundColor(accent) }

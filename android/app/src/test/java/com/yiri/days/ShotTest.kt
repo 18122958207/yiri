@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.35.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.36.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -756,10 +756,21 @@ class ShotTest {
             act.dismissNoteEditor(); idle(1)
         }.onFailure { println("NOTES FAIL $it") }
 
-        // ---- 设置页：自启动与保活分区 ----
+        // ---- 我的首页 + 设置子页：自启动与保活分区 ----
+        var myUiOk = false
         var keepUiOk = false
         runCatching {
             act.switchPage(MainActivity.Page.SETTINGS)
+            act.settingsSub = false
+            act.refresh()
+            idle(1)
+            val myTexts = allTexts(act.settingsBox)
+            val myTop = listOf("屏幕控制", "日记", "设置", "版本")
+            myUiOk = myTop.all { myTexts.contains(it) } && myTexts.contains("›") && !myTexts.contains("后台保活")
+            shotScreen(act.window.decorView, "17-我的-首页")
+            println("MYUI top=${myTop.associateWith { myTexts.contains(it) }} ok=$myUiOk")
+            act.settingsSub = true
+            act.safeBuildSettings()
             act.refresh()
             idle(1)
             val sv = act.pageSettings as android.widget.ScrollView
@@ -776,6 +787,33 @@ class ShotTest {
             println("KEEPUI items=${items.associateWith { texts.contains(it) }} keep=${Prefs.keepAlive(ctx)} auto=${Prefs.autoStart(ctx)} ok=$keepUiOk")
             shotScreen(act.window.decorView, "18-设置页-自启动与保活")
         }.onFailure { println("KEEPUI FAIL $it") }
+
+        // ---- 日记：密码 / 存储 / 锁屏 ----
+        var diaryOk = false
+        runCatching {
+            ctx.getSharedPreferences("yiri_diary_lock", 0).edit().clear().commit()
+            val setup0 = !DiaryLock.isSetUp(ctx)
+            DiaryLock.setPassword(ctx, "1234")
+            val setOk = DiaryLock.isSetUp(ctx)
+            val wrong = !DiaryLock.verify(ctx, "0000")
+            val right = DiaryLock.verify(ctx, "1234")
+            val ds = DiaryStore(ctx)
+            val id = ds.add("标题一", "正文一")
+            val added = ds.list().any { it.id == id && it.title == "标题一" && it.content == "正文一" }
+            val upd = ds.update(id, "标题二", "正文二")
+            val updated = ds.list().any { it.id == id && it.title == "标题二" && it.content == "正文二" && it.updatedMs >= it.createdMs }
+            val del = ds.delete(id)
+            val deleted = ds.list().none { it.id == id }
+            ds.close()
+            val da = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
+            idle(1)
+            val lockTexts = allTexts(da.window.decorView)
+            val lockOk = lockTexts.contains("日记已锁定") && lockTexts.contains("解锁") && lockTexts.contains("‹ 我的")
+            shotScreen(da.window.decorView, "21-日记-锁屏")
+            da.finish()
+            diaryOk = setup0 && setOk && wrong && right && added && upd && updated && del && deleted && lockOk
+            println("DIARY setup=$setup0 set=$setOk wrong=$wrong right=$right add=$added upd=$updated del=$deleted lock=$lockOk ok=$diaryOk")
+        }.onFailure { println("DIARY FAIL $it") }
 
         // ---- 悬浮窗：同一时间多个任务都显示（纯逻辑 + 实渲染卡片） ----
         var tempCloseOk = false
@@ -943,6 +981,7 @@ class ShotTest {
             SyncDevices.touch(ctx, "dev:222222", "电脑", "WiFi", now1 - 1800_000L, "已同步")
             val pcTimeText = SyncDevices.timeText(now1 - 1800_000L)
             SyncRouter.setEnabled(ctx, false)
+            act.settingsSub = true
             act.refresh()
             idle(1)
             val sv2 = act.pageSettings as android.widget.ScrollView
@@ -972,14 +1011,16 @@ class ShotTest {
             println("SYNCUI wifi=${texts.contains("当前方式")} noBt=${!texts.contains("蓝牙")} devices=${devTexts.contains("小江的手机 · WiFi")} ok=$syncUiOk")
         }.onFailure { println("SYNCUI FAIL $it") }
 
-        println("SUMMARY tempClose=$tempCloseOk collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk keepUi=$keepUiOk syncUi=$syncUiOk usageLabel=$usageLabelOk")
+        println("SUMMARY tempClose=$tempCloseOk collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk myUi=$myUiOk keepUi=$keepUiOk syncUi=$syncUiOk diary=$diaryOk usageLabel=$usageLabelOk")
         org.junit.Assert.assertTrue("任务页默认收起", collapseOk)
         org.junit.Assert.assertTrue("信息框里完成 + 周期信息", menuDoneOk && cycleInfoOk)
         org.junit.Assert.assertTrue("已完成子任务折成一行", doneGroupOk)
         org.junit.Assert.assertTrue("新建任务自动选中标题并弹输入法", taskAddFocusOk)
         org.junit.Assert.assertTrue("专注记录同名统计", sessionStatOk)
+        org.junit.Assert.assertTrue("我的首页入口", myUiOk)
         org.junit.Assert.assertTrue("设置页自启动与保活分区", keepUiOk)
         org.junit.Assert.assertTrue("设置页仅保留 WiFi 同步与我的设备", syncUiOk)
         org.junit.Assert.assertTrue("悬浮窗大面板临时关闭", tempCloseOk)
+        org.junit.Assert.assertTrue("日记密码与锁屏", diaryOk)
     }
 }
