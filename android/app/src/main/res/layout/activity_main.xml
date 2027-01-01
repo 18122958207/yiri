@@ -501,8 +501,8 @@
                                 android:layout_height="26dp"
                                 android:gravity="center"
                                 android:background="@drawable/bg_chip"
-                                android:text="@string/add"
-                                android:textSize="15sp"
+                                android:text="⋯"
+                                android:textSize="16sp"
                                 android:textStyle="bold"
                                 android:textColor="@color/primary" />
                         </LinearLayout>
@@ -516,7 +516,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="match_parent"
                                 android:clipToPadding="false"
-                                android:paddingBottom="6dp"
+                                android:paddingBottom="58dp"
                                 android:scrollbars="vertical" />
 
                             <TextView
@@ -529,6 +529,20 @@
                                 android:text="没有空闲任务"
                                 android:textSize="11sp"
                                 android:textColor="@color/textDim" />
+
+                            <TextView
+                                android:id="@+id/btnFab"
+                                android:layout_width="44dp"
+                                android:layout_height="44dp"
+                                android:layout_gravity="bottom|end"
+                                android:layout_margin="10dp"
+                                android:gravity="center"
+                                android:background="@drawable/bg_fab"
+                                android:elevation="4dp"
+                                android:text="+"
+                                android:textSize="24sp"
+                                android:textStyle="bold"
+                                android:textColor="#FFFFFFFF" />
                         </FrameLayout>
                     </LinearLayout>
                 </LinearLayout>

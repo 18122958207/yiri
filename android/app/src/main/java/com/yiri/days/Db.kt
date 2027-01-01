@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 10
+        const val VERSION = 11
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -54,6 +54,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "start_ms INTEGER," +
                 "end_ms INTEGER," +
                 "paused_ms INTEGER DEFAULT 0," +
+                "paused_at INTEGER DEFAULT 0," +
                 "uuid TEXT)"
         )
         db.execSQL(
@@ -124,7 +125,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
         ensure(db, "sessions", mapOf(
             "task_id" to "INTEGER DEFAULT 0", "title" to "TEXT",
             "start_ms" to "INTEGER", "end_ms" to "INTEGER", "paused_ms" to "INTEGER DEFAULT 0",
-            "uuid" to "TEXT"
+            "paused_at" to "INTEGER DEFAULT 0", "uuid" to "TEXT"
         ))
         ensure(db, "records", mapOf(
             "kind" to "TEXT", "task_id" to "INTEGER DEFAULT 0",

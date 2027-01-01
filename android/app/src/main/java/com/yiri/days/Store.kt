@@ -596,6 +596,7 @@ class Store private constructor(appCtx: Context) {
             put("start_ms", startMs)
             putNull("end_ms")
             put("paused_ms", 0)
+            put("paused_at", 0)
             put("uuid", T.uuid())
         }
         return write.insert("sessions", null, cv)
@@ -608,6 +609,105 @@ class Store private constructor(appCtx: Context) {
             put("paused_ms", pausedMs)
         }
         write.update("sessions", cv, "_id = ?", arrayOf(id.toString()))
+    }
+
+    /** 所有还没收尾的计时（可以同时有多条：不同任务并行、或同一任务分多段） */
+    fun openSessions(sinceMs: Long = 0L): List<Session> {
+        val list = ArrayList<Session>()
+        val where = if (sinceMs > 0) " AND start_ms >= ?" else ""
+        val args = if (sinceMs > 0) arrayOf(sinceMs.toString()) else null
+        read.rawQuery(
+            "SELECT * FROM sessions WHERE (end_ms IS NULL OR end_ms <= 0)$where ORDER BY start_ms ASC",
+            args
+        ).use { c ->
+            while (c.moveToNext()) list.add(sessionOf(c))
+        }
+        return list
+    }
+
+    /** 某任务正在跑的计时（可能不止一条，取最新的一条给 UI 用） */
+    fun openSessionOfTask(taskId: Long): Session? =
+        openSessions().lastOrNull { it.taskId == taskId }
+
+    fun sessionElapsed(id: Long, now: Long = System.currentTimeMillis()): Long {
+        read.rawQuery("SELECT * FROM sessions WHERE _id = ?", arrayOf(id.toString())).use { c ->
+            if (c.moveToFirst()) return sessionOf(c).elapsed(now)
+        }
+        return 0L
+    }
+
+    fun pauseSession(id: Long) {
+        val s = sessionById(id) ?: return
+        if (!s.running || s.pausedAt > 0) return
+        write.update(
+            "sessions",
+            ContentValues().apply { put("paused_at", System.currentTimeMillis()) },
+            "_id = ?", arrayOf(id.toString())
+        )
+    }
+
+    fun resumeSession(id: Long) {
+        val s = sessionById(id) ?: return
+        if (!s.running || s.pausedAt <= 0) return
+        val add = (System.currentTimeMillis() - s.pausedAt).coerceAtLeast(0L)
+        write.update(
+            "sessions",
+            ContentValues().apply {
+                put("paused_ms", s.pausedMs + add)
+                put("paused_at", 0)
+            },
+            "_id = ?", arrayOf(id.toString())
+        )
+    }
+
+    /** 收尾一条计时，返回净计时毫秒 */
+    fun closeSession(id: Long): Long {
+        val s = sessionById(id) ?: return 0L
+        if (!s.running) return s.elapsed()
+        val now = System.currentTimeMillis()
+        val paused = s.pausedMs + if (s.pausedAt > 0) (now - s.pausedAt).coerceAtLeast(0L) else 0L
+        val net = (now - s.startMs - paused).coerceAtLeast(0L)
+        write.update(
+            "sessions",
+            ContentValues().apply {
+                put("end_ms", now)
+                put("paused_ms", paused)
+                put("paused_at", 0)
+            },
+            "_id = ?", arrayOf(id.toString())
+        )
+        return net
+    }
+
+    fun sessionById(id: Long): Session? {
+        read.rawQuery("SELECT * FROM sessions WHERE _id = ?", arrayOf(id.toString())).use { c ->
+            if (c.moveToFirst()) return sessionOf(c)
+        }
+        return null
+    }
+
+    /** 某任务累计专注（只算已收尾的） */
+    fun focusOfTask(taskId: Long): Long {
+        read.rawQuery(
+            "SELECT IFNULL(SUM(end_ms - start_ms - paused_ms),0) FROM sessions " +
+                "WHERE task_id = ? AND end_ms > start_ms",
+            arrayOf(taskId.toString())
+        ).use { c -> if (c.moveToFirst()) return c.getLong(0).coerceAtLeast(0L) }
+        return 0L
+    }
+
+    private fun sessionOf(c: android.database.Cursor): Session {
+        val endIdx = c.getColumnIndexOrThrow("end_ms")
+        val endV = if (c.isNull(endIdx)) 0L else c.getLong(endIdx)
+        return Session(
+            id = c.getLong(c.getColumnIndexOrThrow("_id")),
+            taskId = c.getLong(c.getColumnIndexOrThrow("task_id")),
+            title = c.getString(c.getColumnIndexOrThrow("title")) ?: "",
+            startMs = c.getLong(c.getColumnIndexOrThrow("start_ms")),
+            endMs = if (endV <= 0L) null else endV,
+            pausedMs = c.getLong(c.getColumnIndexOrThrow("paused_ms")),
+            pausedAt = c.getColumnIndex("paused_at").let { if (it >= 0) c.getLong(it) else 0L }
+        )
     }
 
     /** 这条计时是否已经收尾（进程被杀时用来清理残留在 SharedPreferences 的状态） */
@@ -636,19 +736,7 @@ class Store private constructor(appCtx: Context) {
             "SELECT * FROM sessions WHERE start_ms >= ? AND start_ms < ? ORDER BY start_ms ASC",
             arrayOf(dayStart.toString(), (dayStart + T.DAY).toString())
         ).use { c ->
-            while (c.moveToNext()) {
-                val endIdx = c.getColumnIndexOrThrow("end_ms")
-                list.add(
-                    Session(
-                        id = c.getLong(c.getColumnIndexOrThrow("_id")),
-                        taskId = c.getLong(c.getColumnIndexOrThrow("task_id")),
-                        title = c.getString(c.getColumnIndexOrThrow("title")) ?: "",
-                        startMs = c.getLong(c.getColumnIndexOrThrow("start_ms")),
-                        endMs = if (c.isNull(endIdx) || c.getLong(endIdx) <= 0L) null else c.getLong(endIdx),
-                        pausedMs = c.getLong(c.getColumnIndexOrThrow("paused_ms"))
-                    )
-                )
-            }
+            while (c.moveToNext()) list.add(sessionOf(c))
         }
         return list
     }
@@ -883,6 +971,7 @@ class Store private constructor(appCtx: Context) {
                     put("start_ms", c.getLong(c.getColumnIndexOrThrow("start_ms")))
                     if (c.isNull(ei)) put("end_ms", JSONObject.NULL) else put("end_ms", c.getLong(ei))
                     put("paused_ms", c.getLong(c.getColumnIndexOrThrow("paused_ms")))
+                    put("paused_at", c.getColumnIndex("paused_at").let { if (it >= 0) c.getLong(it) else 0L })
                     put("uuid", c.getString(c.getColumnIndexOrThrow("uuid")) ?: "")
                     put("task_uuid", uuidMap[c.getLong(c.getColumnIndexOrThrow("task_id"))] ?: "")
                 })
@@ -1138,33 +1227,69 @@ class Store private constructor(appCtx: Context) {
                 val tid = uuidToId[o.optString("task_uuid", "")] ?: 0L
                 var exists = false
                 var localEnd: Long? = null
-                read.rawQuery("SELECT end_ms FROM sessions WHERE uuid = ?", arrayOf(uuid)).use { c ->
+                var localPausedAt = 0L
+                var localPausedMs = 0L
+                var localStart = 0L
+                read.rawQuery(
+                    "SELECT end_ms, IFNULL(paused_at,0), IFNULL(paused_ms,0), IFNULL(start_ms,0) FROM sessions WHERE uuid = ?",
+                    arrayOf(uuid)
+                ).use { c ->
                     if (c.moveToFirst()) {
                         exists = true
-                        if (!c.isNull(0)) localEnd = c.getLong(0)
+                        if (!c.isNull(0)) localEnd = c.getLong(0).takeIf { it > 0L }
+                        localPausedAt = c.getLong(1)
+                        localPausedMs = c.getLong(2)
+                        localStart = c.getLong(3)
                     }
                 }
                 // 0 不是合法时间戳：老版本导出的进行中计时会写成 0，这里一并当「未结束」
                 val incEnd = if (o.isNull("end_ms")) null else o.optLong("end_ms", 0L).takeIf { it > 0L }
+                val incPausedAt = o.optLong("paused_at", 0)
+                val incPausedMs = o.optLong("paused_ms", 0)
+                val incStart = o.optLong("start_ms", 0)
                 if (!exists) {
                     val cv = ContentValues().apply {
                         put("task_id", tid)
                         put("title", o.optString("title", ""))
-                        put("start_ms", o.optLong("start_ms", 0))
+                        put("start_ms", incStart)
                         if (incEnd == null) putNull("end_ms") else put("end_ms", incEnd)
-                        put("paused_ms", o.optLong("paused_ms", 0))
+                        put("paused_ms", incPausedMs)
+                        put("paused_at", incPausedAt)
                         put("uuid", uuid)
                     }
                     write.insert("sessions", null, cv)
                     added++
                 } else if (localEnd == null && incEnd != null) {
+                    // 对方已经收尾：跟着关掉，暂停时间以对方的为准
                     val cv = ContentValues().apply {
                         put("task_id", tid)
                         put("end_ms", incEnd)
-                        put("paused_ms", o.optLong("paused_ms", 0))
+                        put("paused_ms", incPausedMs)
+                        put("paused_at", 0)
                     }
                     write.update("sessions", cv, "uuid = ?", arrayOf(uuid))
                     updated++
+                } else if (localEnd == null && incEnd == null) {
+                    // 两边都还在跑：谁最近「暂停/继续」过就以谁为准（暂停状态要跨设备一致）
+                    if (incPausedAt != localPausedAt && incPausedAt > 0L && incPausedAt > localPausedAt) {
+                        write.update(
+                            "sessions",
+                            ContentValues().apply {
+                                put("paused_at", incPausedAt)
+                                put("paused_ms", incPausedMs)
+                            },
+                            "uuid = ?", arrayOf(uuid)
+                        )
+                        updated++
+                    } else if (incPausedAt == 0L && localPausedAt > 0L && incPausedMs == 0L) {
+                        // 对方那侧没有暂停记录，说明它一直在跑：清掉本地的暂停
+                        write.update(
+                            "sessions",
+                            ContentValues().apply { put("paused_at", 0); put("paused_ms", incPausedMs) },
+                            "uuid = ?", arrayOf(uuid)
+                        )
+                        updated++
+                    }
                 }
             }
 
@@ -1243,6 +1368,7 @@ class Store private constructor(appCtx: Context) {
                     put("start_ms", o.optLong("start_ms", 0))
                     if (o.isNull("end_ms")) putNull("end_ms") else put("end_ms", o.getLong("end_ms"))
                     put("paused_ms", o.optLong("paused_ms", 0))
+                    put("paused_at", o.optLong("paused_at", 0))
                     put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
                 }
                 db.insert("sessions", null, cv)
@@ -1272,9 +1398,10 @@ class Store private constructor(appCtx: Context) {
     fun statsOfDay(dayStart: Long): Triple<Int, Int, Long> {
         val tasks = tasksOfDay(dayStart)
         val done = tasks.count { it.done }
+        val now = System.currentTimeMillis()
         val focus = sessionsOfDay(dayStart).sumOf { s ->
-            val end = s.endMs ?: (s.startMs + 0)
-            (end - s.startMs)
+            val end = s.endMs ?: now
+            (end - s.startMs - s.pausedMs).coerceAtLeast(0L)
         }
         return Triple(tasks.size, done, focus)
     }

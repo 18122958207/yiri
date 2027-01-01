@@ -14,7 +14,8 @@ import androidx.appcompat.app.AppCompatActivity
 import kotlin.math.abs
 
 /**
- * 计时悬浮窗：小方块浮在界面上，可拖动，点一下弹出暂停/停止/完成。
+ * App 内的计时条（没有悬浮窗权限时的回退）。
+ * v3.5：支持多条计时同时显示，点一下选一条来暂停 / 停止 / 停止并完成。
  */
 class FloatingTimer(
     private val act: AppCompatActivity,
@@ -31,17 +32,15 @@ class FloatingTimer(
     }
 
     fun sync() {
-        if (TimerMan.isActive(act)) show() else hide()
+        if (TimerMan.isAnyRunning(act)) show() else hide()
     }
 
     fun show() {
-        if (TimerMan.sessionId(act) == 0L) {
+        if (!TimerMan.isAnyRunning(act)) {
             hide()
             return
         }
-        if (view == null) {
-            view = build()
-        }
+        if (view == null) view = build()
         update()
         handler.removeCallbacks(ticker)
         handler.post(ticker)
@@ -53,17 +52,21 @@ class FloatingTimer(
         view = null
     }
 
-    fun drop() {
-        hide()
-    }
+    fun drop() = hide()
 
     private fun update() {
         val v = view ?: return
         val text = v.findViewById<TextView>(R.id.tvFloatText)
         val dot = v.findViewById<TextView>(R.id.tvFloatDot)
-        val paused = TimerMan.isPaused(act)
-        val t = TimerMan.title(act)
-        text.text = (if (paused) "⏸ " else "") + T.fmtDur(TimerMan.elapsed(act)) + " · " + t
+        val list = TimerMan.list(act)
+        if (list.isEmpty()) {
+            hide()
+            return
+        }
+        val first = list.first()
+        val paused = list.any { it.pausedAt > 0L } && list.all { it.pausedAt > 0L }
+        text.text = (if (paused) "⏸ " else "⏱ ") + T.fmtDur(first.elapsed()) + " · " +
+            first.title + if (list.size > 1) "  +${list.size - 1}" else ""
         dot.alpha = if (paused) 0.35f else 1f
     }
 
@@ -115,40 +118,46 @@ class FloatingTimer(
     }
 
     private fun options() {
-        val paused = TimerMan.isPaused(act)
-        val items = if (paused) {
-            arrayOf("继续计时", "停止计时", "停止并完成")
-        } else {
-            arrayOf("暂停计时", "停止计时", "停止并完成")
+        val list = TimerMan.list(act)
+        if (list.isEmpty()) {
+            hide()
+            return
         }
+        if (list.size == 1) {
+            askAction(list.first())
+            return
+        }
+        val names = list.map { "${T.fmtDur(it.elapsed())}  ${it.title}" }.toTypedArray()
         AlertDialog.Builder(act)
-            .setTitle(TimerMan.title(act))
-            .setItems(items) { _, which ->
-                when {
-                    paused && which == 0 -> {
-                        TimerMan.resume(act)
-                        update()
-                    }
-                    !paused && which == 0 -> {
-                        TimerMan.pause(act)
-                        update()
-                    }
-                    which == 1 -> stopAndFinish(false)
-                    which == 2 -> stopAndFinish(true)
-                }
-            }
-            .setNegativeButton("收起悬浮窗") { _, _ -> hide() }
+            .setTitle("正在计时 ${list.size} 条")
+            .setItems(names) { _, which -> askAction(list[which]) }
+            .setNegativeButton("取消", null)
             .show()
     }
 
-    private fun stopAndFinish(complete: Boolean) {
-        val taskId = TimerMan.taskId(act)
-        val title = TimerMan.title(act)
-        val ms = TimerMan.stop(act)
-        hide()
-        if (complete && taskId > 0) {
-            Store.of(act).setDone(taskId, true, title)
-        }
+    private fun askAction(s: Session) {
+        val paused = s.pausedAt > 0L
+        val items = arrayOf(if (paused) "继续计时" else "暂停计时", "停止计时", "停止并完成")
+        AlertDialog.Builder(act)
+            .setTitle(s.title.ifBlank { "计时" })
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        if (paused) TimerMan.resume(act, s.taskId) else TimerMan.pause(act, s.taskId)
+                        update()
+                    }
+                    1 -> stopAndFinish(s, false)
+                    2 -> stopAndFinish(s, true)
+                }
+            }
+            .setNegativeButton("收起", null)
+            .show()
+    }
+
+    private fun stopAndFinish(s: Session, complete: Boolean) {
+        val ms = TimerMan.stop(act, s.taskId)
+        if (TimerMan.list(act).isEmpty()) hide() else update()
+        if (complete && s.taskId > 0) Store.of(act).setDone(s.taskId, true, s.title)
         onChange()
         android.widget.Toast.makeText(
             act,

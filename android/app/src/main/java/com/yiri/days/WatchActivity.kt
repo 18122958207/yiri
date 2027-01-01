@@ -281,6 +281,10 @@ class WatchActivity : AppCompatActivity() {
         if (page == 2) renderList(pageTodo, store.pendingTasks(day), "待办区是空的")
     }
 
+    private fun firstTimingTaskId(): Long = TimerMan.list(this).firstOrNull()?.taskId ?: 0L
+    private fun firstTimingTitle(): String = TimerMan.list(this).firstOrNull()?.title ?: ""
+    private fun firstTimingElapsed(): Long = TimerMan.list(this).firstOrNull()?.elapsed() ?: 0L
+
     private fun refreshNowText() {
         val t = curTask
         if (t == null) return
@@ -288,14 +292,14 @@ class WatchActivity : AppCompatActivity() {
         val s = t.startMs
         if (s == null) {
             // 只有计时、没排时间段的任务
-            tvTip?.text = fmtDur(TimerMan.elapsed(this))
+            tvTip?.text = fmtDur(firstTimingElapsed())
             return
         }
         val e = s + t.durMin * 60_000L
-        val active = TimerMan.isActive(this) && TimerMan.taskId(this) == t.id
+        val active = TimerMan.isRunning(this, t.id)
         val left = ((e - now) / 60_000L).toInt()
         tvTip?.text = when {
-            active -> "计时中 " + fmtDur(TimerMan.elapsed(this))
+            active -> "计时中 " + fmtDur(firstTimingElapsed())
             left > 0 -> "还剩 $left 分钟"
             else -> "已超时 ${-left} 分钟"
         }
@@ -307,8 +311,8 @@ class WatchActivity : AppCompatActivity() {
             }
         )
         btnTimer?.text = if (active) "■ 停止" else "▶ 计时"
-        if (TimerMan.isActive(this) && TimerMan.taskId(this) != t.id) {
-            tvRunning?.text = "⏱ " + TimerMan.title(this) + "  " + fmtDur(TimerMan.elapsed(this))
+        if (TimerMan.list(this).any { it.taskId != t.id }) {
+            tvRunning?.text = "⏱ " + firstTimingTitle() + "  " + fmtDur(firstTimingElapsed())
         }
     }
 
@@ -333,9 +337,9 @@ class WatchActivity : AppCompatActivity() {
             pageNow.addView(label("接下来", 0xFF7C838F.toInt()))
             pageNow.addView(card(next, now, false), tall())
             pageNow.addView(buttons(next), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        } else if (TimerMan.isActive(this)) {
+        } else if (TimerMan.isAnyRunning(this)) {
             // 没排时间段但正在计时：也要能看见、能停
-            val ct = store.getTask(TimerMan.taskId(this))
+            val ct = store.getTask(firstTimingTaskId())
             curTask = ct
             pageNow.addView(label("计时中", 0xFF3D7BFF.toInt()))
             val box = LinearLayout(this).apply {
@@ -345,14 +349,14 @@ class WatchActivity : AppCompatActivity() {
                 background = round(0xFF131A24.toInt(), 14)
             }
             box.addView(TextView(this).apply {
-                text = TimerMan.title(this@WatchActivity)
+                text = firstTimingTitle()
                 setTextColor(0xFFF2F5F9.toInt())
                 textSize = 17f
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 2
             }, LinearLayout.LayoutParams(-1, -2))
             tvTip = TextView(this).apply {
-                text = fmtDur(TimerMan.elapsed(this@WatchActivity))
+                text = fmtDur(firstTimingElapsed())
                 setTextColor(0xFF3D7BFF.toInt())
                 textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
@@ -365,12 +369,12 @@ class WatchActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
             }
             row.addView(bigButton("■ 停止", 0xFF3D7BFF.toInt()) {
-                TimerMan.stop(this)
+                TimerMan.stop(this, firstTimingTaskId())
                 toast("计时已停止")
                 render()
             }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
             row.addView(bigButton("✓ 完成", 0xFF28A06A.toInt()) {
-                if (ct != null) finishTask(ct) else { TimerMan.stop(this); render() }
+                if (ct != null) finishTask(ct) else { TimerMan.stop(this, firstTimingTaskId()); render() }
                 toast("已完成")
             }, LinearLayout.LayoutParams(0, dp(42), 1f))
             pageNow.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
@@ -392,11 +396,11 @@ class WatchActivity : AppCompatActivity() {
 
     /** 时间轴上没排但正在计时的任务，给一条小提示，点一下能停 */
     private fun addRunningHint() {
-        if (!TimerMan.isActive(this)) return
-        val tid = TimerMan.taskId(this)
+        if (!TimerMan.isAnyRunning(this)) return
+        val tid = firstTimingTaskId()
         if (curTask?.id == tid) return
         val tv = TextView(this).apply {
-            text = "⏱ " + TimerMan.title(this@WatchActivity) + "  " + fmtDur(TimerMan.elapsed(this@WatchActivity))
+            text = "⏱ " + firstTimingTitle() + "  " + fmtDur(firstTimingElapsed())
             setTextColor(0xFF3D7BFF.toInt())
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
@@ -443,11 +447,11 @@ class WatchActivity : AppCompatActivity() {
             textSize = 12f
         })
 
-        val active = TimerMan.isActive(this) && TimerMan.taskId(this) == t.id
+        val active = TimerMan.isRunning(this, t.id)
         val left = ((e - now) / 60_000L).toInt()
         val tip = TextView(this).apply {
             text = when {
-                active -> "计时中 " + fmtDur(TimerMan.elapsed(this@WatchActivity))
+                active -> "计时中 " + fmtDur(firstTimingElapsed())
                 left > 0 -> "还剩 $left 分钟"
                 else -> "已超时 " + (-left) + " 分钟"
             }
@@ -474,17 +478,17 @@ class WatchActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val active = TimerMan.isActive(this) && TimerMan.taskId(this) == t.id
+        val active = TimerMan.isRunning(this, t.id)
         val done = bigButton("✓ 完成", 0xFF28A06A.toInt()) {
             finishTask(t)
             toast("已完成")
         }
         val timer = bigButton(if (active) "■ 停止" else "▶ 计时", 0xFF3D7BFF.toInt()) {
-            if (TimerMan.isActive(this) && TimerMan.taskId(this) == t.id) {
-                TimerMan.stop(this)
+            if (TimerMan.isRunning(this, t.id)) {
+                TimerMan.stop(this, firstTimingTaskId())
                 toast("计时已停止")
             } else {
-                if (TimerMan.isActive(this)) TimerMan.stop(this)
+                if (TimerMan.isAnyRunning(this)) TimerMan.stop(this, firstTimingTaskId())
                 TimerMan.start(this, t.id, t.title)
                 toast("开始计时")
             }
@@ -530,7 +534,7 @@ class WatchActivity : AppCompatActivity() {
                 background = round(0xFF131A24.toInt(), 12)
                 setOnClickListener { menu(t) }
             }
-            val timing = TimerMan.isActive(this) && TimerMan.taskId(this) == t.id
+            val timing = TimerMan.isRunning(this, t.id)
             val mark = TextView(this).apply {
                 text = if (timing) "▶" else if (t.done) "●" else "○"
                 setTextColor(
@@ -593,7 +597,7 @@ class WatchActivity : AppCompatActivity() {
         }
         sheet.addView(name, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
-        val playing = TimerMan.isActive(this) && TimerMan.taskId(this) == t.id
+        val playing = TimerMan.isRunning(this, t.id)
         sheet.addView(
             row(if (t.done) "撤销完成" else "✓ 标记完成", if (t.done) 0xFF7C838F.toInt() else 0xFF28A06A.toInt()) {
                 overlay.let { root.removeView(it) }
@@ -605,11 +609,11 @@ class WatchActivity : AppCompatActivity() {
         sheet.addView(
             row(if (playing) "■ 停止计时" else "▶ 开始计时", 0xFF3D7BFF.toInt()) {
                 root.removeView(overlay)
-                if (TimerMan.isActive(this) && TimerMan.taskId(this) == t.id) {
-                    TimerMan.stop(this)
+                if (TimerMan.isRunning(this, t.id)) {
+                    TimerMan.stop(this, firstTimingTaskId())
                     toast("计时已停止")
                 } else {
-                    if (TimerMan.isActive(this)) TimerMan.stop(this)
+                    if (TimerMan.isAnyRunning(this)) TimerMan.stop(this, firstTimingTaskId())
                     TimerMan.start(this, t.id, t.title)
                     toast("开始计时")
                 }
@@ -651,7 +655,7 @@ class WatchActivity : AppCompatActivity() {
                 store.setDoneCascade(b.id, true, false)
             }
         }
-        if (TimerMan.isActive(this) && TimerMan.taskId(this) == t.id) TimerMan.stop(this)
+        if (TimerMan.isRunning(this, t.id)) TimerMan.stop(this, firstTimingTaskId())
         render()
     }
 

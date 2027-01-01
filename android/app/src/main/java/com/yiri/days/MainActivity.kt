@@ -163,6 +163,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 每秒只重建时间轴块，保证 ⏱ 实时刷新（不触发整页刷新） */
+    private val fastTick = object : Runnable {
+        override fun run() {
+            runCatching {
+                if (page == Page.TODO && TimerMan.isAnyRunning(this@MainActivity)) {
+                    timeline.blocks = buildTimelineBlocks()
+                }
+            }
+            handler.postDelayed(this, 1000)
+        }
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
             runCatching { checkOverdue() }
@@ -398,7 +410,8 @@ class MainActivity : AppCompatActivity() {
         tvDate.setOnClickListener { Pickers.date(this, day) { day = T.dayStart(it); refresh() } }
         tvDateR.setOnClickListener { Pickers.date(this, day) { day = T.dayStart(it); refresh() } }
 
-        findViewById<View>(R.id.btnAdd).setOnClickListener {
+        findViewById<View>(R.id.btnAdd).setOnClickListener { todoMenuSheet() }
+        findViewById<View>(R.id.btnFab).setOnClickListener {
             TaskDialog.show(
                 this, store, null, day, ::onDataChanged,
                 onSaved = { old, newId -> registerCreateUndo(old, newId) }
@@ -524,6 +537,36 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnSelDel).setOnClickListener { selDelete() }
     }
 
+    /** 待办区右上角的菜单：快速添加、批量粘贴、批量打标签、新建任务 */
+    private fun todoMenuSheet() {
+        val items = arrayOf("快速添加（回车连续录入）", "批量粘贴多行", "批量打标签（多选）", "新建任务")
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("待办")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> focusQuickInput()
+                    1 -> quickBatchDialog()
+                    2 -> setSelMode(true)
+                    3 -> TaskDialog.show(
+                        this, store, null, day, ::onDataChanged,
+                        onSaved = { old, newId -> registerCreateUndo(old, newId) }
+                    )
+                }
+            }
+            .show()
+    }
+
+    private fun focusQuickInput() {
+        etQuick.requestFocus()
+        etQuick.postDelayed({
+            runCatching {
+                val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                    as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(etQuick, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+        }, 150)
+    }
+
     /** 行首的 - / 空格 决定层级：`- 一条` 是一级子任务，`-- ` 二级 */
     private fun splitLevel(line: String): Pair<Int, String> {
         var i = 0
@@ -548,7 +591,7 @@ class MainActivity : AppCompatActivity() {
         val lv = rawLv.coerceIn(0, quickChain.size)
         val parent = if (lv > 0) quickChain.getOrNull(lv - 1) ?: 0L else 0L
         val id = runCatching {
-            store.addTask(title, null, 2, null, 60, parentId = parent)
+            store.addTask(title, null, 1, null, 60, parentId = parent)
         }.getOrNull()
         if (id == null || id <= 0) return "添加失败：$title"
         while (quickChain.size > lv) quickChain.removeAt(quickChain.size - 1)
@@ -566,7 +609,7 @@ class MainActivity : AppCompatActivity() {
             if (title.isBlank()) return@forEach
             val lv = rawLv.coerceAtMost(stack.size)
             val parent = if (lv > 0) stack.getOrNull(lv - 1) ?: 0L else 0L
-            val id = runCatching { store.addTask(title, null, 2, null, 60, parentId = parent) }
+            val id = runCatching { store.addTask(title, null, 1, null, 60, parentId = parent) }
                 .getOrDefault(0L)
             if (id > 0) {
                 while (stack.size > lv) stack.removeAt(stack.size - 1)
@@ -911,8 +954,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun completeTask(t: Task) {
         // 正在计时这一项时，点完成要先把计时收尾，别让秒表在后台继续跑
-        if (TimerMan.isActive(this) && TimerMan.taskId(this) == t.id) {
-            TimerMan.stop(this)
+        if (TimerMan.isRunning(this, t.id)) {
+            TimerMan.stop(this, t.id)
             timer.hide()
             runCatching { FloatNow.refresh() }
         }
@@ -989,6 +1032,8 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 setLanStatus(msg)
                 refresh()
+                // 另一台设备的计时状态（开始/暂停/停止）跟着刷新到本机浮窗与时间轴
+                syncTimerFloat()
                 // 对方新排的任务也要在本机排上到点提醒，不然「同步过来了但不响」
                 runCatching { Remind.scheduleAll(this, store) }
             }
@@ -1011,6 +1056,30 @@ class MainActivity : AppCompatActivity() {
         runCatching { FloatNow.sync(this, store) }
         runCatching { NowNotify.update(this, store) }
     }
+
+    /** 时间轴块：计时中的任务 sub 里带实时 ⏱，由 fastTick 每秒重建 */
+    private fun buildTimelineBlocks(tasks: List<Task> = store.tasksOfDay(day)): List<TimelineView.Block> =
+        tasks.map { t ->
+            val s = T.minutesOf(t.startMs!!)
+            TimelineView.Block(
+                id = t.id,
+                title = pathTitle(t),
+                startMin = s,
+                endMin = (s + t.durMin).coerceAtMost(24 * 60),
+                color = Ui.prioColor(this, t.prio),
+                done = t.done,
+                sub = (t.tag?.trim()?.takeIf { it.isNotEmpty() }?.let { "#$it · " } ?: "") +
+                    "${T.fmtTime(t.startMs)}–${T.fmtTime(t.startMs + t.durMin.toLong() * 60000)}" +
+                    when {
+                        t.done -> " · 已完成"
+                        t.resched == 1 -> " · 逾期·已重排"
+                        else -> ""
+                    } +
+                    (runCatching { TimerMan.activeFor(this, t.id) }.getOrNull()
+                        ?.let { " · ⏱ " + T.fmtDur(it.elapsed()) } ?: ""),
+                tag = t
+            )
+        }
 
     /** 分级任务显示成「总任务-子任务-…」，普通任务原样 */
     private fun pathTitle(t: Task): String {
@@ -1037,25 +1106,7 @@ class MainActivity : AppCompatActivity() {
         findTodayButton()
 
         timeline.showNow = T.isToday(day)
-        timeline.blocks = tasks.map { t ->
-            val s = T.minutesOf(t.startMs!!)
-            TimelineView.Block(
-                id = t.id,
-                title = pathTitle(t),
-                startMin = s,
-                endMin = (s + t.durMin).coerceAtMost(24 * 60),
-                color = Ui.prioColor(this, t.prio),
-                done = t.done,
-                sub = (t.tag?.trim()?.takeIf { it.isNotEmpty() }?.let { "#$it · " } ?: "") +
-                    "${T.fmtTime(t.startMs)}–${T.fmtTime(t.startMs + t.durMin.toLong() * 60000)}" +
-                    when {
-                        t.done -> " · 已完成"
-                        t.resched == 1 -> " · 逾期·已重排"
-                        else -> ""
-                    },
-                tag = t
-            )
-        }
+        timeline.blocks = buildTimelineBlocks(tasks)
 
         val pending = store.pendingTasks(day)
         adapter.submit(pending)
@@ -1570,18 +1621,20 @@ class MainActivity : AppCompatActivity() {
         val done = store.doneTasksOfDay(day)
 
         tvDateR.text = T.fmtDate(day)
-        val focus = sessions.sumOf { s -> ((s.endMs ?: s.startMs) - s.startMs).coerceAtLeast(0L) }
+        val nowMs = System.currentTimeMillis()
+        val focus = sessions.sumOf { s -> ((s.endMs ?: nowMs) - s.startMs - s.pausedMs).coerceAtLeast(0L) }
         tvSubR.text = "记录回看 · 计时 ${focus / 60000} 分 · 完成 ${done.size} 项"
 
         val blocks = ArrayList<TimelineView.Block>()
         sessions.forEach { s ->
-            val end = s.endMs ?: (s.startMs + 60_000L)
+            val end = s.endMs ?: nowMs
             val sMin = T.minutesOf(s.startMs)
             val eMin = T.minutesOf(end).coerceAtLeast(sMin + 8)
             blocks.add(
                 TimelineView.Block(
                     id = s.id,
-                    title = "计时 ${T.fmtMinutes(((end - s.startMs) / 60000).toInt())} · ${s.title}",
+                    title = (if (s.endMs == null) "⏱ 计时中 " else "计时 ") +
+                        T.fmtMinutes(((end - s.startMs - s.pausedMs) / 60000).toInt()) + " · " + s.title,
                     startMin = sMin,
                     endMin = eMin,
                     color = Prefs.accentColor(this),
@@ -1610,11 +1663,12 @@ class MainActivity : AppCompatActivity() {
 
         val entries = ArrayList<ReviewEntry>()
         sessions.forEach { s ->
-            val end = s.endMs ?: (s.startMs + 60_000L)
+            val end = s.endMs ?: nowMs
             entries.add(
                 ReviewEntry(
                     "timer", s.id, s.title, s.startMs, s.endMs,
-                    "计时 · 专注 ${T.fmtMinutes(((end - s.startMs) / 60000).toInt())}（可修改时间）"
+                    (if (s.endMs == null) "计时中 · 已专注 " else "计时 · 专注 ") +
+                        T.fmtMinutes(((end - s.startMs - s.pausedMs) / 60000).toInt()) + "（可修改时间）"
                 )
             )
         }
@@ -2906,7 +2960,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(row)
         settingsBox.addView(card)
 
-        addSection("悬浮窗（现在做什么 + 计时，浮在别的 App 上面）")
+        addSection("悬浮窗（现在做什么 + 计时；点一下放大，× 收成贴边胶囊）")
         addCard().let { c ->
             addRow(
                 c, "显示悬浮窗",
@@ -3173,7 +3227,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.4", "ver") { about() }
+            addRow(c, "版本", "3.5", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -3391,6 +3445,7 @@ class MainActivity : AppCompatActivity() {
             onDone = { msg ->
                 setBtStatus(msg)
                 refresh()
+                syncTimerFloat()
                 if (page == Page.SETTINGS) safeBuildSettings()
             })
     }
@@ -3546,11 +3601,14 @@ class MainActivity : AppCompatActivity() {
         runCatching { FloatNow.sync(this, store) }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
+        handler.removeCallbacks(fastTick)
+        handler.post(fastTick)
     }
 
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(fastTick)
         runCatching {
             val f = File(filesDir, "auto_backup.json")
             f.outputStream().use { store.exportJson(it) }

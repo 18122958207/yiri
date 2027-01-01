@@ -69,8 +69,20 @@ data class Session(
     val title: String,
     val startMs: Long,
     val endMs: Long?,
-    val pausedMs: Long
-)
+    val pausedMs: Long,
+    /** >0 表示这条计时正暂停在这一刻 */
+    val pausedAt: Long = 0L
+) {
+    /** 到 now 为止的净计时（不含暂停时间） */
+    fun elapsed(now: Long = System.currentTimeMillis()): Long {
+        // 暂停中就把读数停在暂停那一刻，避免暂停后时长还在涨
+        val stop = endMs ?: (if (pausedAt > 0L) pausedAt else now)
+        val raw = (stop - startMs) - pausedMs
+        return raw.coerceAtLeast(0L)
+    }
+
+    val running: Boolean get() = endMs == null
+}
 
 data class Rec(
     val id: Long,
