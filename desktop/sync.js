@@ -27,6 +27,110 @@ const SYNC_SLACK = 5 * 60 * 1000;
 const FULL_GAP = 10 * 60 * 1000;
 const MAX_FILE = 64 * 1024 * 1024;
 const SCHEMA = 18;
+const APP_VERSION = require('./package.json').version;
+const SYNC_VERSION = 1;
+const SYNC_MIN = 1;
+const SYNC_FEATURES = ['base', 'app_usage', 'note_files', 'tombstones'];
+const SYNC_REQUIRES = [];
+
+/** 本机同步版本 / 能力（与手机端 SyncCompat.kt 字段一致） */
+function localSyncMeta() {
+  return {
+    app: '一日',
+    app_version: APP_VERSION,
+    sync_version: SYNC_VERSION,
+    sync_min: SYNC_MIN,
+    sync_features: SYNC_FEATURES.slice(),
+    sync_requires: SYNC_REQUIRES.slice(),
+    schema: SCHEMA
+  };
+}
+function _csvSet(v) {
+  return new Set(String(v == null ? '' : v).split(/[\s,;]+/).map(x => x.trim()).filter(Boolean));
+}
+function peerMetaFromJson(root) {
+  const o = root && typeof root === 'object' ? root : {};
+  const hasAny = Object.prototype.hasOwnProperty.call(o, 'sync_version') || Object.prototype.hasOwnProperty.call(o, 'sync_min') ||
+    Object.prototype.hasOwnProperty.call(o, 'sync_features') || Object.prototype.hasOwnProperty.call(o, 'sync_requires') ||
+    Object.prototype.hasOwnProperty.call(o, 'app_version');
+  return {
+    appVersion: String(o.app_version || ''),
+    syncVersion: Number.isFinite(Number(o.sync_version)) && o.sync_version != null ? Number(o.sync_version) : 1,
+    syncMin: Number.isFinite(Number(o.sync_min)) && o.sync_min != null ? Number(o.sync_min) : 1,
+    features: _csvSet(Array.isArray(o.sync_features) ? o.sync_features.join(',') : o.sync_features),
+    requires: _csvSet(Array.isArray(o.sync_requires) ? o.sync_requires.join(',') : o.sync_requires),
+    legacy: !hasAny
+  };
+}
+function peerMetaFromHeaders(headers) {
+  const h = headers || {};
+  const hasAny = h['x-yiri-sync-version'] !== undefined || h['x-yiri-sync-min'] !== undefined ||
+    h['x-yiri-sync-features'] !== undefined || h['x-yiri-sync-requires'] !== undefined ||
+    h['x-yiri-app-version'] !== undefined;
+  if (!hasAny) return { appVersion: '', syncVersion: 1, syncMin: 1, features: new Set(), requires: new Set(), legacy: true };
+  const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+  return {
+    appVersion: String(h['x-yiri-app-version'] || ''),
+    syncVersion: num(h['x-yiri-sync-version'], 1),
+    syncMin: num(h['x-yiri-sync-min'], 1),
+    features: _csvSet(h['x-yiri-sync-features']),
+    requires: _csvSet(h['x-yiri-sync-requires']),
+    legacy: false
+  };
+}
+function checkSyncCompat(peer) {
+  const p = peer || { appVersion: '', syncVersion: 1, syncMin: 1, features: new Set(), requires: new Set(), legacy: true };
+  const label = p.appVersion ? 'v' + p.appVersion : '旧版本（3.29.0 之前）';
+  const version = Number(p.syncVersion) || 0;
+  const min = Number(p.syncMin) || 0;
+  const features = p.features instanceof Set ? p.features : _csvSet(p.features);
+  const requires = p.requires instanceof Set ? p.requires : _csvSet(p.requires);
+  if (version < SYNC_MIN || min < SYNC_MIN) {
+    return {
+      ok: false, needUpdate: 'other',
+      message: '版本不兼容：对方' + label + '较旧，本机 v' + APP_VERSION + ' 的新同步功能需要对方更新后才能同步。请先更新对方的一日 App，再重新同步。'
+    };
+  }
+  if (min > SYNC_VERSION) {
+    return {
+      ok: false, needUpdate: 'self',
+      message: '版本不兼容：对方' + label + '较新，包含本机还不支持的同步功能，不能同步以免数据混乱。请先更新本机的一日电脑版到最新版，再重新同步。'
+    };
+  }
+  const missingByMe = [...requires].filter(x => !SYNC_FEATURES.includes(x));
+  if (missingByMe.length) {
+    return {
+      ok: false, needUpdate: 'self',
+      message: '版本不兼容：对方' + label + '使用的新同步功能（' + missingByMe.join('、') + '）本机还不支持，不能同步。请先更新本机的一日电脑版到最新版，再重新同步。'
+    };
+  }
+  const missingByPeer = SYNC_REQUIRES.filter(x => !features.has(x));
+  if (missingByPeer.length) {
+    return {
+      ok: false, needUpdate: 'other',
+      message: '版本不兼容：本机 v' + APP_VERSION + ' 的同步功能需要对方' + label + '也支持（' + missingByPeer.join('、') + '），对方版本过旧，不能同步。请先更新对方的一日 App，再重新同步。'
+    };
+  }
+  return { ok: true, needUpdate: '', message: '' };
+}
+function syncErrorJson(res) {
+  return JSON.stringify({
+    app: '一日',
+    sync_error: 'update_required',
+    message: res.message || '版本不兼容，请先更新后再同步',
+    recipient_message: '版本不兼容：双方的一日 App 版本不一致，不能同步以免数据混乱。请先把两台设备都更新到最新版后再同步。',
+    need_update: res.needUpdate || '',
+    local_app_version: APP_VERSION,
+    local_sync_version: SYNC_VERSION
+  });
+}
+function syncErrorMessageOf(text) {
+  if (!text || !String(text).trim().startsWith('{')) return null;
+  let o;
+  try { o = JSON.parse(text); } catch (_) { return null; }
+  if (!o || !o.sync_error) return null;
+  return String(o.recipient_message || o.message || '版本不兼容，请先更新后再同步');
+}
 
 function genUuid() {
   return crypto.randomUUID();
@@ -342,6 +446,11 @@ function exportSyncJson(data, since = 0) {
   return {
     app: '一日',
     schema: SCHEMA,
+    app_version: APP_VERSION,
+    sync_version: SYNC_VERSION,
+    sync_min: SYNC_MIN,
+    sync_features: SYNC_FEATURES.slice(),
+    sync_requires: SYNC_REQUIRES.slice(),
     exported_at: now,
     since: s,
     tasks,
@@ -357,6 +466,13 @@ function exportSyncJson(data, since = 0) {
 
 /** 合并手机版（或另一台电脑版）发来的同步 JSON 到电脑版数据；返回 {added, updated, removed, message} */
 function mergeSyncJson(data, inc, opts = {}) {
+  const compat = checkSyncCompat(peerMetaFromJson(inc));
+  if (!compat.ok) {
+    const e = new Error(compat.message);
+    e.code = 'SYNC_UPDATE_REQUIRED';
+    e.compat = compat;
+    throw e;
+  }
   const now = opts.now || Date.now();
   const attachDir = opts.attachDir || '';
   const pathFor = opts.pathForAttachment || ((uuid, name, mime) => path.join(attachDir || '.', String(uuid) + safeExt(name)));
@@ -878,6 +994,7 @@ class SyncEngine {
     this.lastSync = jnum(this.state.lastSyncAt, 0);
     this.lastMessage = '';
     this.lastMessageAt = 0;
+    this.blockedMessage = '';
     this.queue = Promise.resolve();
     this.peers = new Map();
     this.fullThisRound = false;
@@ -1024,6 +1141,7 @@ class SyncEngine {
     if (!this.config.enabled) return '未开启';
     if (!this.running) return '未开启';
     if (this.portBusy) return '端口被占用（' + HTTP_PORT + '）';
+    if (this.blockedMessage) return '版本不兼容 · 需先更新后再同步';
     const n = this.peers.size;
     const when = this.lastSync ? fmtHM(this.lastSync) : '还没同步过';
     if (n === 0) return '未发现对方 · 点「立即同步」扫描（' + when + '）';
@@ -1034,6 +1152,7 @@ class SyncEngine {
     const list = [...this.peers.keys()];
     const lines = [];
     lines.push('本机地址：' + ip + ':' + HTTP_PORT);
+    lines.push('本机版本：v' + APP_VERSION + ' · 同步协议 v' + SYNC_VERSION);
     lines.push('配对码：' + (this.config.pairCode || '—'));
     lines.push('已发现：' + (list.length ? list.join('、') : '（还没有）'));
     if (this.config.manualPeer && this.config.manualPeer.trim()) lines.push('手动地址：' + this.config.manualPeer.trim());
@@ -1055,7 +1174,10 @@ class SyncEngine {
       busy: this.busy,
       statusText: this.statusText(),
       detailText: this.detailText(),
-      message: (Date.now() - this.lastMessageAt < 8000) ? this.lastMessage : ''
+      appVersion: APP_VERSION,
+      syncVersion: SYNC_VERSION,
+      warning: this.blockedMessage || '',
+      message: this.blockedMessage ? '' : ((Date.now() - this.lastMessageAt < 8000) ? this.lastMessage : '')
     };
   }
 
@@ -1121,6 +1243,9 @@ class SyncEngine {
     if (p.startsWith('/ping')) {
       return this.respond(res, 200, 'ok');
     }
+    if (p.startsWith('/version')) {
+      return this.respond(res, 200, JSON.stringify(localSyncMeta()));
+    }
     if (p.startsWith('/file')) {
       const id = u.searchParams.get('u') || '';
       const data = this.loadData();
@@ -1138,11 +1263,24 @@ class SyncEngine {
       try { body = await this.readBody(req); } catch (_) { return this.respond(res, 413, 'too large'); }
       const text = body.toString('utf8');
       let inc = null;
+      let parsedAny = null;
       if (text.trim().startsWith('{')) {
         try {
-          const parsed = JSON.parse(text);
-          if (parsed && Array.isArray(parsed.tasks)) inc = parsed;
+          parsedAny = JSON.parse(text);
+          if (parsedAny && Array.isArray(parsedAny.tasks)) inc = parsedAny;
         } catch (_) {}
+      }
+      // 合并前先核对版本 / 能力：不兼容就不写库、不回传数据
+      const headMeta = peerMetaFromHeaders(req.headers);
+      const bodyMeta = parsedAny ? peerMetaFromJson(parsedAny) : null;
+      const peer = !headMeta.legacy ? headMeta : (bodyMeta || peerMetaFromJson(null));
+      const compat = checkSyncCompat(peer);
+      if (!compat.ok) {
+        this.blockedMessage = compat.message;
+        this.lastMessage = compat.message;
+        this.lastMessageAt = Date.now();
+        this.emit();
+        return this.respond(res, 409, syncErrorJson(compat));
       }
       const sinceHead = req.headers['x-yiri-since'];
       let reqSince = null;
@@ -1162,6 +1300,7 @@ class SyncEngine {
               deleteFile: (p) => { try { if (p && fs.existsSync(p)) fs.unlinkSync(p); } catch (_) {} }
             });
             data = this.saveMergedData(data);
+            this.blockedMessage = '';
           }
           const since = reqSince != null ? reqSince : (this.state.syncMark > 0 ? Math.max(0, this.state.syncMark - SYNC_SLACK) : 0);
           const out = exportSyncJson(data, since);
@@ -1185,6 +1324,13 @@ class SyncEngine {
         this.emit();
         return;
       } catch (e) {
+        if (e && e.code === 'SYNC_UPDATE_REQUIRED') {
+          this.blockedMessage = e.message;
+          this.lastMessage = e.message;
+          this.lastMessageAt = Date.now();
+          this.emit();
+          return this.respond(res, 409, syncErrorJson(e.compat || checkSyncCompat(null)));
+        }
         return this.respond(res, 500, 'err');
       }
     }
@@ -1478,19 +1624,33 @@ class SyncEngine {
       this.setMessage('还没发现对方，点一下「立即同步」扫描');
       return;
     }
-    let ok = 0, codeErr = false, failCount = 0;
+    let ok = 0, codeErr = false, failCount = 0, versionCount = 0, versionMsg = '';
     for (const t of targets) {
       if (!this.running) break;
       const r = await this.syncWithPeer(t.ip, t.port, forceFull);
       if (r.ok) ok++;
       else if (r.error === 'code') codeErr = true;
+      else if (r.error === 'version') { versionCount++; versionMsg = r.message || versionMsg; }
       else failCount++;
+    }
+    if (versionCount > 0 && versionMsg) {
+      this.blockedMessage = versionMsg;
+      this.lastMessage = versionMsg;
+      this.lastMessageAt = Date.now();
+      this.emit();
     }
     if (ok > 0) {
       this.lastSync = Date.now();
       this.state.lastSyncAt = this.lastSync;
       this.saveStateFile();
-      this.setMessage('已同步（' + ok + ' 台）');
+      if (versionCount > 0) {
+        this.setMessage('已同步（' + ok + ' 台）；另有 ' + versionCount + ' 台版本不兼容，需先更新后才能同步');
+      } else {
+        this.blockedMessage = '';
+        this.setMessage('已同步（' + ok + ' 台）');
+      }
+    } else if (versionCount > 0) {
+      this.setMessage(versionMsg || '版本不兼容，需先更新后再同步');
     } else if (codeErr) {
       this.setMessage('配对码不一致，请把两端配对码设成相同的 4 位数字');
     } else if (failCount > 0) {
@@ -1503,6 +1663,27 @@ class SyncEngine {
   async syncWithPeer(ip, port, forceFull) {
     let data0;
     try { data0 = this.loadData(); } catch (_) { return { ok: false, error: 'data' }; }
+    // 先握手看版本：对方太旧或太新都直接拦住，连数据都不发过去
+    let peerMeta = peerMetaFromJson(null);
+    try {
+      const vr = await httpRequest({
+        host: ip, port, path: '/version', method: 'GET',
+        headers: { 'X-Yiri-Code': this.config.pairCode, 'Connection': 'close' },
+        timeout: 4000
+      });
+      if (vr.statusCode === 403) return { ok: false, error: 'code' };
+      if (vr.statusCode === 200) {
+        let vj = null;
+        try { vj = JSON.parse(vr.body.toString('utf8')); } catch (_) {}
+        if (vj) peerMeta = peerMetaFromJson(vj);
+      } else if (vr.statusCode !== 404) {
+        return { ok: false, error: 'http' };
+      }
+    } catch (e) { return { ok: false, error: 'fail' }; }
+    const compat = checkSyncCompat(peerMeta);
+    if (!compat.ok) {
+      return { ok: false, error: 'version', message: compat.message, needUpdate: compat.needUpdate };
+    }
     const since = this.computeClientSince(data0, forceFull);
     const mineText = JSON.stringify(exportSyncJson(data0, since));
     let resp;
@@ -1514,15 +1695,26 @@ class SyncEngine {
           'Content-Length': Buffer.byteLength(mineText, 'utf8'),
           'X-Yiri-Code': this.config.pairCode,
           'X-Yiri-Since': String(since),
+          'X-Yiri-App-Version': APP_VERSION,
+          'X-Yiri-Sync-Version': String(SYNC_VERSION),
+          'X-Yiri-Sync-Min': String(SYNC_MIN),
+          'X-Yiri-Sync-Features': SYNC_FEATURES.join(','),
+          'X-Yiri-Sync-Requires': SYNC_REQUIRES.join(','),
           'Connection': 'close'
         },
         body: Buffer.from(mineText, 'utf8'), timeout: 12000
       });
     } catch (e) { return { ok: false, error: 'fail' }; }
     if (resp.statusCode === 403) return { ok: false, error: 'code' };
+    if (resp.statusCode === 409 || resp.statusCode === 426) {
+      return { ok: false, error: 'version', message: syncErrorMessageOf(resp.body.toString('utf8')) || '版本不兼容，需先更新后再同步' };
+    }
     if (resp.statusCode !== 200) return { ok: false, error: 'http' };
+    const respText = resp.body.toString('utf8');
+    const remoteErr = syncErrorMessageOf(respText);
+    if (remoteErr) return { ok: false, error: 'version', message: remoteErr };
     let inc;
-    try { inc = JSON.parse(resp.body.toString('utf8')); } catch (_) { return { ok: false, error: 'json' }; }
+    try { inc = JSON.parse(respText); } catch (_) { return { ok: false, error: 'json' }; }
     if (!inc || !Array.isArray(inc.tasks)) return { ok: false, error: 'json' };
     try {
       const result = await this.enqueue(() => {
@@ -1544,6 +1736,9 @@ class SyncEngine {
       await this.pullMissingFiles(ip, port).catch(() => {});
       return { ok: true, merge: result.m };
     } catch (e) {
+      if (e && e.code === 'SYNC_UPDATE_REQUIRED') {
+        return { ok: false, error: 'version', message: syncErrorMessageOf(JSON.stringify({ sync_error: 'update_required', message: e.message, recipient_message: '版本不兼容：双方的一日 App 版本不一致，不能同步以免数据混乱。请先把两台设备都更新到最新版后再同步。' })) };
+      }
       return { ok: false, error: 'merge' };
     }
   }
@@ -1610,6 +1805,8 @@ class SyncEngine {
 
 module.exports = {
   HTTP_PORT, UDP_PORT, GROUP, MAGIC, MAGIC2, SCHEMA, SYNC_SLACK, FULL_GAP,
+  APP_VERSION, SYNC_VERSION, SYNC_MIN, SYNC_FEATURES, SYNC_REQUIRES,
+  localSyncMeta, peerMetaFromJson, peerMetaFromHeaders, checkSyncCompat, syncErrorJson, syncErrorMessageOf,
   genUuid, genPairCode, genDeviceTag,
   ensureSyncData,
   exportSyncJson, mergeSyncJson, addDiffTombstones, maxUpdatedMs,

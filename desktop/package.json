@@ -1,7 +1,7 @@
 {
   "name": "yiri-desktop",
   "productName": "一日",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "一日 · 电脑版任务与时间管理",
   "main": "main.js",
   "author": "yiri",

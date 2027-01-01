@@ -574,7 +574,7 @@
       </button>
     </nav>
     <div class="side-foot">
-      <div class="row"><b>一日 · 电脑版</b><span id="verLabel">v1.4.0</span></div>
+      <div class="row"><b>一日 · 电脑版</b><span id="verLabel">v1.5.0</span></div>
       <div class="row"><span>数据保存在本机</span><span id="saveDot">●</span></div>
     </div>
   </aside>
@@ -2471,6 +2471,7 @@ function syncCardHtml() {
           <div class="lbl" id="syncStatusText">${esc(st.statusText || '未开启')}</div>
           <div class="sync-msg" id="syncMessageText">${esc(st.message || '')}</div>
           <div class="sync-detail" id="syncDetailText">${esc(st.detailText || '')}</div>
+          <div class="sync-warn" id="syncWarningText" style="display:${st.warning ? 'block' : 'none'};margin-top:6px;padding:8px 10px;border-radius:8px;background:rgba(255,138,128,.12);color:#ff8a80;font-size:12px;line-height:1.55;font-weight:600">${esc(st.warning || '')}</div>
         </div>
         <div class="set-ctrl"><button class="btn small primary" data-action="sync-now">立即同步</button></div>
       </div>
@@ -2483,16 +2484,18 @@ function updateSyncStatusDom() {
   const a = document.getElementById('syncStatusText');
   const b = document.getElementById('syncMessageText');
   const c = document.getElementById('syncDetailText');
+  const w = document.getElementById('syncWarningText');
   if (a) a.textContent = st.statusText || '';
   if (b) b.textContent = st.message || '';
   if (c) c.textContent = st.detailText || '';
+  if (w) { w.textContent = st.warning || ''; w.style.display = st.warning ? 'block' : 'none'; }
 }
 async function refreshSyncStatus() {
   try { const st = await window.yiri.syncStatus(); if (st) { syncStatusCache = st; updateSyncStatusDom(); } } catch (e) {}
 }
 
 function pageSettingsHtml() {
-  const info = window.__yiriInfo || { version: '1.4.0', dataDir: '' };
+  const info = window.__yiriInfo || { version: '1.5.0', dataDir: '' };
   const s = S.settings;
   return `
   <div class="page-head"><div><h1>设置</h1><div class="page-sub">一日 · 电脑版 v${esc(info.version)}</div></div></div>
