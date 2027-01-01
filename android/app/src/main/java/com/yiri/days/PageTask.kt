@@ -25,7 +25,11 @@ import kotlin.math.abs
  * - 周期、分级都是任务的可选功能，不再有「分组任务」这一层
  */
 
-internal val taskCollapsed = HashSet<Long>()
+/** 多级任务默认收起：只有被点开过的任务才展开（新增的子任务会自动展开父任务） */
+internal val taskExpanded = HashSet<Long>()
+/** 「已完成 N 项」折成一行；点开过的父任务记在这里 */
+internal val taskDoneExpanded = HashSet<Long>()
+internal fun taskIsExpanded(id: Long) = taskExpanded.contains(id)
 internal val taskRowViews = LinkedHashMap<Long, View>()
 internal val taskRowTasks = HashMap<Long, Task>()
 internal val taskRowLevels = HashMap<Long, Int>()
@@ -111,13 +115,21 @@ internal fun MainActivity.refreshTaskPage() {
     box.addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
     fun countRows(id: Long): Int {
-        if (taskCollapsed.contains(id)) return 1
-        return 1 + (byParent[id] ?: emptyList()).sumOf { countRows(it.id) }
+        if (!taskIsExpanded(id)) return 1
+        val kids = byParent[id] ?: emptyList()
+        if (kids.isEmpty()) return 1
+        var n = 1
+        kids.filter { !it.done }.forEach { n += countRows(it.id) }
+        val done = kids.filter { it.done }
+        n += if (done.size > 2 && !taskDoneExpanded.contains(id)) 1
+        else done.sumOf { countRows(it.id) } + if (done.size > 2) 1 else 0
+        return n
     }
 
     // 一棵树（根任务 + 展开的子任务）放在同一张卡片框里
     fun addRows(t: Task, level: Int, group: LinearLayout) {
-        val kids = byParent[t.id] ?: emptyList()
+        val all = byParent[t.id] ?: emptyList()
+        val kids = all.sortedWith(order)
         if (group.childCount > 0) {
             group.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { marginStart = p(10) }
@@ -129,8 +141,17 @@ internal fun MainActivity.refreshTaskPage() {
         taskRowViews[t.id] = row
         taskRowTasks[t.id] = t
         taskRowLevels[t.id] = level
-        if (kids.isNotEmpty() && !taskCollapsed.contains(t.id)) {
-            kids.sortedWith(order).forEach { addRows(it, level + 1, group) }
+        if (kids.isEmpty() || !taskIsExpanded(t.id)) return
+        // 未完成的子任务照常摊开；已完成的超过两条就先折成一行，点开再看
+        kids.filter { !it.done }.forEach { addRows(it, level + 1, group) }
+        val done = kids.filter { it.done }
+        if (done.isEmpty()) return
+        val open = taskDoneExpanded.contains(t.id)
+        if (done.size > 2 && !open) {
+            group.addView(doneGroupRow(t.id, done.size, false, level + 1))
+        } else {
+            done.forEach { addRows(it, level + 1, group) }
+            if (done.size > 2) group.addView(doneGroupRow(t.id, done.size, true, level + 1))
         }
     }
 
@@ -176,7 +197,50 @@ internal fun MainActivity.refreshTaskPage() {
         if (bodies.isEmpty()) View.VISIBLE else View.GONE
     findViewById<TextView>(R.id.tvTreeSub).text =
         if (bodies.isEmpty()) "点右下角 ＋ 新建；任务条右侧 ＋ 加子任务"
-        else "${bodies.count { !it.done }} 项未完成 · 已标记 ${bodies.count { it.marked }} 项 · 右滑标记/取消 · 左滑待办 · 长按拖动"
+        else "${bodies.count { !it.done }} 项未完成 · 已标记 ${bodies.count { it.marked }} 项 · 点任务看详情 · 右滑标记 · 左滑待办 · 长按拖动"
+}
+
+/** 「已完成 3 项」折成一行（层叠的小横线提示好几条收在一块），点一下展开 / 再点收起 */
+private fun MainActivity.doneGroupRow(parentId: Long, n: Int, open: Boolean, level: Int): View {
+    val dim = ContextCompat.getColor(this, R.color.textDim)
+    val green = ContextCompat.getColor(this, R.color.doneGreen)
+    val row = LinearLayout(this)
+    row.orientation = LinearLayout.HORIZONTAL
+    row.gravity = Gravity.CENTER_VERTICAL
+    row.setPadding(p(2) + p(8) * level.coerceAtMost(5) + p(28), p(5), p(10), p(5))
+
+    val stack = LinearLayout(this)
+    stack.orientation = LinearLayout.VERTICAL
+    stack.gravity = Gravity.CENTER
+    stack.layoutParams = LinearLayout.LayoutParams(p(16), ViewGroup.LayoutParams.WRAP_CONTENT)
+    listOf(11, 16, 11).forEachIndexed { i, w ->
+        stack.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(p(w), p(2)).apply { topMargin = if (i == 0) 0 else p(1) }
+            setBackgroundColor(if (i == 1) green else dim)
+            alpha = if (i == 1) 0.85f else 0.4f
+        })
+    }
+    row.addView(stack)
+
+    row.addView(TextView(this).apply {
+        text = if (open) "  收起这 $n 项" else "  已完成 $n 项"
+        textSize = 11.5f
+        setTextColor(if (open) dim else green)
+        maxLines = 1
+        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    })
+    row.addView(TextView(this).apply {
+        text = if (open) "▾" else "▸"
+        textSize = 12f
+        gravity = Gravity.CENTER
+        setTextColor(dim)
+        layoutParams = LinearLayout.LayoutParams(p(20), p(22))
+    })
+    row.setOnClickListener {
+        if (taskDoneExpanded.contains(parentId)) taskDoneExpanded.remove(parentId) else taskDoneExpanded.add(parentId)
+        refreshTaskPage()
+    }
+    return row
 }
 
 /** 子任务进度比例：有子任务按叶子算（已标记或已完成的叶子 / 全部叶子），叶子任务自己标记或完成算 1 */
@@ -212,10 +276,10 @@ private fun MainActivity.taskRow(t: Task, level: Int, hasKids: Boolean): View {
     arrow.textSize = 15f
     arrow.gravity = Gravity.CENTER
     arrow.setTextColor(if (hasKids) accent else dim)
-    arrow.text = if (!hasKids) "" else if (taskCollapsed.contains(t.id)) "▶" else "▼"
+    arrow.text = if (!hasKids) "" else if (taskIsExpanded(t.id)) "▼" else "▶"
     arrow.layoutParams = LinearLayout.LayoutParams(p(28), p(36))
     if (hasKids) arrow.setOnClickListener {
-        if (taskCollapsed.contains(t.id)) taskCollapsed.remove(t.id) else taskCollapsed.add(t.id)
+        if (taskIsExpanded(t.id)) taskExpanded.remove(t.id) else taskExpanded.add(t.id)
         refreshTaskPage()
     }
     row.addView(arrow)
@@ -256,7 +320,7 @@ private fun MainActivity.taskRow(t: Task, level: Int, hasKids: Boolean): View {
     val btnAddSub = sideBtn("+", 16f, accent, "plus")
     btnAddSub.typeface = Typeface.DEFAULT_BOLD
     btnAddSub.setOnClickListener {
-        taskCollapsed.remove(t.id)
+        taskExpanded.add(t.id)
         showTaskEditor(null, t.id)
     }
     row.addView(btnAddSub)
@@ -331,25 +395,202 @@ internal fun MainActivity.bodyDoneInPeriod(t: Task): Boolean {
 
 // ---------------------------------------------------------------- 行操作
 
+/** 周期任务下一次出现的日子（今天起算；本轮已完成就从明天算） */
+internal fun MainActivity.cycleNextDay(t: Task): Long? {
+    if (t.cycle <= 0) return null
+    val today = T.dayStart(System.currentTimeMillis())
+    var d = if (bodyDoneInPeriod(t)) T.addDays(today, 1) else today
+    var i = 0
+    while (i < 400) {
+        if (runCatching { store.cycleDue(t, d) }.getOrDefault(false)) return d
+        d = T.addDays(d, 1)
+        i++
+    }
+    return null
+}
+
+/** 「下一次」的说法：今天 / 明天 / N 天后（12月27日 周六） */
+internal fun MainActivity.cycleNextText(t: Task): String {
+    val d = cycleNextDay(t) ?: return "不再重复"
+    val diff = (d - T.dayStart(System.currentTimeMillis())) / T.DAY
+    val w = when (diff) {
+        0L -> "今天"
+        1L -> "明天"
+        2L -> "后天"
+        else -> "$diff 天后"
+    }
+    return "$w（${T.fmtDateOnly(d)} ${T.weekday(d)}）"
+}
+
+/**
+ * 点任务条弹出的信息框：和待办 / 一日时间轴点任务是同一种框（信息 + 一排按钮）。
+ * 周期任务在这里写清规则、下一次几天后、每次落在哪里。
+ */
 internal fun MainActivity.taskRowMenu(t: Task) {
-    val doneNow = if (t.cycle > 0) bodyDoneInPeriod(t) else t.done
-    val items = arrayListOf(
-        "修改任务", "加子任务", "安排到今天", "放到时间轴",
-        if (doneNow) "取消完成" else "完成", "删除"
-    )
-    AlertDialog.Builder(this)
-        .setTitle(t.title)
-        .setItems(items.toTypedArray()) { _, i ->
-            when (i) {
-                0 -> showTaskEditor(t)
-                1 -> showTaskEditor(null, t.id)
-                2 -> pushBodyToToday(t, silent = false)
-                3 -> pickTimeForBody(t)
-                4 -> toggleBodyDone(t)
-                5 -> deleteBodyAsk(t)
-            }
+    val latest = store.getTask(t.id) ?: t
+    val doneNow = if (latest.cycle > 0) bodyDoneInPeriod(latest) else latest.done
+    val today = T.dayStart(System.currentTimeMillis())
+    val dp = { v: Float -> Ui.dp(this, v).toInt() }
+    val dim = ContextCompat.getColor(this, R.color.textDim)
+    val accent = Prefs.accentColor(this)
+
+    val box = LinearLayout(this)
+    box.orientation = LinearLayout.VERTICAL
+    box.setPadding(dp(18f), dp(2f), dp(18f), 0)
+
+    fun info(value: String, color: Int = dim, bold: Boolean = false): TextView {
+        val tv = TextView(this)
+        tv.text = value
+        tv.textSize = 13f
+        tv.setTextColor(color)
+        if (bold) tv.typeface = Typeface.DEFAULT_BOLD
+        tv.setLineSpacing(dp(3f).toFloat(), 1f)
+        tv.setPadding(0, dp(3f), 0, 0)
+        box.addView(tv)
+        return tv
+    }
+
+    // 状态
+    val state = when {
+        latest.done -> "已完成"
+        latest.cycle > 0 && doneNow -> "本轮已完成（下一轮会自动恢复）"
+        latest.marked -> "已标记（标记不上时间轴、不算完成）"
+        else -> "未完成"
+    }
+    info("状态：$state" + if (latest.flag == 1 && !latest.done) " · 逾期未完成" else "")
+
+    // 层级（子任务才有）：只写上级，标题本身就是它自己
+    if (latest.parentId != 0L) {
+        val parent = store.getTask(latest.parentId)
+        info("所在层级：" + (parent?.let { runCatching { pathTitle(it) }.getOrDefault(it.title) } ?: "上级任务"))
+    }
+
+    // 周期：规则 + 下一次 + 落在哪
+    if (latest.cycle > 0) {
+        info("周期：${cycleLabel(latest)}", accent, true)
+        info("下一次：${cycleNextText(latest)}", accent, true)
+        val into = when {
+            latest.bodyTime >= 0 -> "时间轴 " + clockText(latest.bodyTime)
+            latest.cycInto == 2 -> "自由待办"
+            else -> "今日待办"
         }
-        .show()
+        val left = store.instancesOf(latest.id).count { !it.done }
+        info("每次出现在：$into" + if (left > 0) " · 现在还有 $left 条没做完" else "")
+        if (latest.lastDoneMs > 0) {
+            info("上一次完成：${T.fmtDate(latest.lastDoneMs)} ${T.fmtTime(latest.lastDoneMs)}")
+        }
+    } else {
+        val inst = store.instanceOfDay(latest.id, today)
+        val free = store.pendingTasks(today).any { it.originId == latest.id }
+        val where = when {
+            inst?.startMs != null -> "今天已排 " + T.fmtTime(inst.startMs) + "–" +
+                T.fmtTime(inst.startMs + latest.durMin.toLong() * 60000)
+            inst != null -> "今日待办"
+            free -> "自由区"
+            else -> "还没安排"
+        }
+        info("安排：$where")
+    }
+
+    // 子任务概况
+    val kids = store.childrenOf(latest.id)
+    if (kids.isNotEmpty()) {
+        var d = 0
+        var n = 0
+        fun stat(x: Task) {
+            val c = store.childrenOf(x.id)
+            if (c.isEmpty()) {
+                n++
+                if (x.done || x.marked) d++
+            } else c.forEach { stat(it) }
+        }
+        kids.forEach { stat(it) }
+        info("子任务：$n 条，完成 $d/$n")
+    }
+
+    info("优先级：" + Ui.prioLabel(latest.prio) +
+        (latest.tag?.trim()?.takeIf { it.isNotEmpty() }?.let { " · 标签 #$it" } ?: ""))
+    if (!latest.note.isNullOrBlank()) info("备注：" + latest.note)
+
+    // 按钮：跟时间轴那块一样，一排排圆角按钮
+    var dlgRef: AlertDialog? = null
+    fun btnRow(vararg defs: Triple<String, Boolean, Boolean>): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(0, dp(8f), 0, 0)
+        defs.forEach { (label, primary, danger) ->
+            val tv = TextView(this)
+            tv.text = label
+            tv.textSize = 12.5f
+            tv.gravity = Gravity.CENTER
+            tv.setPadding(0, dp(9f), 0, dp(9f))
+            tv.setTextColor(
+                when {
+                    primary -> Color.WHITE
+                    danger -> ContextCompat.getColor(this, R.color.warn)
+                    else -> accent
+                }
+            )
+            tv.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(10f).toFloat()
+                setColor(
+                    when {
+                        primary -> accent
+                        danger -> ContextCompat.getColor(this@taskRowMenu, R.color.warnSoft)
+                        else -> ContextCompat.getColor(this@taskRowMenu, R.color.primarySoft)
+                    }
+                )
+            }
+            tv.setOnClickListener {
+                dlgRef?.dismiss()
+                when (label) {
+                    "修改任务" -> showTaskEditor(latest)
+                    "加子任务" -> {
+                        taskExpanded.add(latest.id)
+                        showTaskEditor(null, latest.id)
+                    }
+                    "安排到今天" -> pushBodyToToday(latest, silent = false)
+                    "放到时间轴" -> pickTimeForBody(latest)
+                    "完成", "取消完成" -> {
+                        if (latest.cycle > 0 || latest.done) toggleBodyDone(latest)
+                        else AlertDialog.Builder(this)
+                            .setTitle("确认完成")
+                            .setMessage(pathTitle(latest) + "\n\n完成后可以马上撤销。")
+                            .setPositiveButton("完成") { _, _ -> toggleBodyDone(latest) }
+                            .setNegativeButton("取消", null)
+                            .show()
+                    }
+                    "统计" -> openTaskStats(latest.title)
+                    "删除" -> deleteBodyAsk(latest)
+                }
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.marginEnd = dp(6f)
+            row.addView(tv, lp)
+        }
+        box.addView(row)
+        return row
+    }
+
+    btnRow(
+        Triple("修改任务", false, false),
+        Triple("加子任务", false, false),
+        Triple("安排到今天", false, false),
+        Triple("放到时间轴", false, false)
+    )
+    btnRow(
+        Triple(if (doneNow) "取消完成" else "完成", true, false),
+        Triple("统计", false, false),
+        Triple("删除", false, true)
+    )
+
+    val dlg = AlertDialog.Builder(this)
+        .setTitle(latest.title)
+        .setView(box)
+        .setNegativeButton("关闭", null)
+        .create()
+    dlgRef = dlg
+    dlg.show()
 }
 
 /** 「待」：给它排一张今天的待办（有固定时间就落时间轴，否则进今日待办 / 自由待办） */
@@ -813,6 +1054,8 @@ private fun MainActivity.applyTaskMove(t: Task, insertIndex: Int, level: Int) {
         pairs.add(Triple(task.id, parent, n))
     }
     store.rewriteTree(pairs)
+    // 拖成子任务后把新父任务展开，不然松手看不到它落进去了
+    pairs.firstOrNull { it.first == t.id }?.second?.takeIf { it != 0L }?.let { taskExpanded.add(it) }
     refresh()
     syncChanged()
 }
@@ -1125,6 +1368,18 @@ internal fun MainActivity.showTaskEditor(src: Task?, parentId: Long = 0) {
         h.postDelayed(tick, 250)
     }
     dlg.show()
+    if (!edit) {
+        // 新建任务：标题直接选中并弹出输入法，省掉再点一下输入框
+        titleEt.requestFocus()
+        titleEt.setSelection(0, titleEt.text?.length ?: 0)
+        dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        titleEt.post {
+            runCatching {
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(titleEt, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+    }
 }
 
 /** 一行可选芯片；multi = true 时是多选（选中集合在 selected 里） */

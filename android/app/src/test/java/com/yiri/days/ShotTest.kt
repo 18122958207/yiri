@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.view.View
+import android.widget.TextView
 import android.widget.LinearLayout
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Test
@@ -24,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.26.0")
+    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.27.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -66,6 +67,16 @@ class ShotTest {
             "英语 · 二轮真题精读", null, 1, null, 0,
             inTodo = 0, treeRoot = 1, isBody = 1, quad = 2, cycle = 1, cycInto = 1, ord = 20
         )
+        // 一条周期任务下挂 4 个子任务，其中 3 条已完成：任务页会把这 3 条折成一行
+        val en = store.bodies().first { it.title == "英语 · 二轮真题精读" }
+        listOf("真题 2019 · Text 1", "真题 2020 · Text 2", "真题 2021 · Text 3", "真题 2022 · Text 4")
+            .forEachIndexed { i, name ->
+                val id = store.addTask(
+                    name, null, 1, null, 0,
+                    inTodo = 0, isBody = 1, quad = 2, ord = i * 10, parentId = en.id
+                )
+                if (i < 3) store.setDone(id, true, name)
+            }
         store.addTask(
             "专业课 · 802 真题刷题", null, 1, null, 0,
             inTodo = 0, treeRoot = 1, isBody = 1, quad = 3, cycle = 3, cycleN = 2, ord = 30
@@ -210,6 +221,37 @@ class ShotTest {
         idle(1)
         shotScreen(act.window.decorView, "3-一日页-周视图")
 
+        // ---- 一日页：点专注记录 → 菜单里有「同名统计」，点开把同名记录摊平 ----
+        var sessionStatOk = false
+        runCatching {
+            val st = Store.of(ctx)
+            st.addManualSession(0L, "英语阅读 · 真题精读", day + 19 * hour, day + 19 * hour + 40 * 60_000L)
+            st.addManualSession(0L, "英语阅读 · 真题精读", day + 20 * hour, day + 20 * hour + 25 * 60_000L)
+            act.switchPage(MainActivity.Page.REVIEW)
+            idle(1)
+            val ses = st.sessionsOfDay(day).first { it.title.contains("英语阅读") }
+            act.sessionMenu(ses)
+            idle(1)
+            val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog() as? androidx.appcompat.app.AlertDialog
+            val lv = dlg?.listView
+            val items = (0 until (lv?.adapter?.count ?: 0)).map { lv!!.adapter!!.getItem(it).toString() }
+            println("SESSMENU items=$items")
+            shotDialogCenter(act.window.decorView, dlg!!.window!!.decorView, "3a-一日页-专注记录菜单")
+            val idx = items.indexOf("同名统计")
+            if (idx >= 0) {
+                shadowOf(lv!!).performItemClick(idx)
+                idle(1)
+                val stats = org.robolectric.shadows.ShadowDialog.getLatestDialog() as? androidx.appcompat.app.AlertDialog
+                val texts = stats?.window?.decorView?.let { allTexts(it) } ?: ""
+                println("SESSSTATS showing=${stats?.isShowing} texts=${texts.replace("\n", " | ").take(220)}")
+                shotDialogCenter(act.window.decorView, stats!!.window!!.decorView, "3b-一日页-专注记录同名统计")
+                sessionStatOk = stats.isShowing && texts.contains("英语阅读 · 真题精读") && texts.contains("专注")
+                stats.dismiss()
+            }
+        }.onFailure { println("SESSSTATS FAIL $it") }
+        idle(1)
+        println("SESSSTATS ok=$sessionStatOk")
+
         // ---- 待办页：自由区待办拖到今日待办区 ----
         act.reviewWeek = false
         act.switchPage(MainActivity.Page.TODO)
@@ -273,6 +315,26 @@ class ShotTest {
         act.reviewWeek = false
         act.switchPage(MainActivity.Page.TREE)
         idle(2)
+        // 默认收起：进来只看到根任务，子任务不摊开
+        var collapseOk = false
+        runCatching {
+            val st = Store.of(ctx)
+            val math = st.bodies().first { it.title.startsWith("考研数学") }
+            val child = st.bodies().first { it.title.startsWith("高数") }
+            println("COLLAPSE rows=${taskRowViews.size} mathVis=${taskRowViews.containsKey(math.id)} childVis=${taskRowViews.containsKey(child.id)} expanded=${taskIsExpanded(math.id)}")
+            collapseOk = taskRowViews.containsKey(math.id) && !taskRowViews.containsKey(child.id) && !taskIsExpanded(math.id)
+            println("COLLAPSE ok=$collapseOk")
+        }.onFailure { println("COLLAPSE FAIL $it") }
+        shotScreen(act.window.decorView, "4-任务页-默认收起")
+        // 展开一级，后面要看子任务的样式与手势
+        runCatching {
+            val math = Store.of(ctx).bodies().first { it.title.startsWith("考研数学") }
+            taskExpanded.add(math.id)
+            act.refreshTaskPage()
+            idle(1)
+            println("EXPAND rows=${taskRowViews.size} childVis=${taskRowViews.values.any { (it as? LinearLayout)?.findViewWithTag<View>("arrow") != null }}")
+        }.onFailure { println("EXPAND FAIL $it") }
+        idle(1)
         val rows = taskRowViews
         println("TASK rows=${rows.size} rowChildren=${rows.values.firstOrNull()?.let { (it as LinearLayout).childCount }}")
         runCatching {
@@ -445,7 +507,7 @@ class ShotTest {
             }
         }.onFailure { println("DERIVED_UNDO FAIL $it") }
 
-        // ---- 本体任务的完成只在行菜单里：点任务条 → 菜单含「完成」→ 点击后 done=true ----
+        // ---- 点任务条 = 时间轴同款信息框：状态 / 周期 / 下一次 / 一排按钮，完成在框里 ----
         var menuDoneOk = false
         runCatching {
             val st = Store.of(ctx)
@@ -455,25 +517,102 @@ class ShotTest {
             idle(1)
             val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog() as? androidx.appcompat.app.AlertDialog
             if (dlg != null && dlg.isShowing) {
-                shotDialogCenter(act.window.decorView, dlg.window!!.decorView, "5i-任务页-本体任务菜单含完成")
-                val lv = dlg.listView
-                val items = (0 until (lv.adapter?.count ?: 0)).map { lv.adapter!!.getItem(it).toString() }
-                val idx = items.indexOf("完成")
-                println("MENU items=$items doneIdx=$idx")
-                if (idx >= 0) {
-                    shadowOf(lv).performItemClick(idx)
-                    idle(2)
+                shotDialogCenter(act.window.decorView, dlg.window!!.decorView, "5i-任务页-点任务的信息框")
+                val texts = allTexts(dlg.window!!.decorView)
+                val buttons = ArrayList<String>()
+                val btnNames = listOf("修改任务", "加子任务", "安排到今天", "放到时间轴", "完成", "取消完成", "统计", "删除")
+                fun collectBtn(v: View) {
+                    if (v is TextView && v.text?.toString() in btnNames) buttons.add(v.text.toString())
+                    if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collectBtn(v.getChildAt(i))
+                }
+                collectBtn(dlg.window!!.decorView)
+                println("SHEET texts=${texts.replace("\n", " | ")}")
+                println("SHEET buttons=$buttons noListView=${dlg.listView == null}")
+                val doneBtn = findByText(dlg.window!!.decorView, "完成", exact = true)
+                if (doneBtn != null) {
+                    doneBtn.performClick()
+                    idle(1)
+                    val confirm = org.robolectric.shadows.ShadowDialog.getLatestDialog() as? androidx.appcompat.app.AlertDialog
+                    println("SHEET confirm=${confirm?.isShowing}")
+                    if (confirm != null && confirm !== dlg) {
+                        shotDialogCenter(act.window.decorView, confirm.window!!.decorView, "5i2-任务页-信息框里完成确认")
+                        confirm.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
+                        idle(2)
+                    }
                 }
                 val b2 = Store.of(ctx).getTask(body.id)!!
-                menuDoneOk = idx >= 0 && b2.done
-                println("MENU bodyDone=${b2.done} ok=$menuDoneOk")
+                menuDoneOk = b2.done && buttons.contains("完成") && texts.contains("状态：") && !texts.contains("标记")
+                println("SHEET bodyDone=${b2.done} ok=$menuDoneOk")
             }
-        }.onFailure { println("MENU FAIL $it") }
+        }.onFailure { println("SHEET FAIL $it") }
         idle(1)
-        shotScreen(act.window.decorView, "5j-任务页-本体任务菜单完成后")
+        shotScreen(act.window.decorView, "5j-任务页-信息框里完成后")
+
+        // ---- 周期任务的信息框：规则 + 下一次几天后 ----
+        var cycleInfoOk = false
+        runCatching {
+            val st = Store.of(ctx)
+            val daily = st.bodies().first { it.title.startsWith("英语 · 二轮") }
+            val every2 = st.bodies().first { it.title.startsWith("专业课 · 802") }
+            val d1 = act.cycleNextDay(daily)
+            val d2 = act.cycleNextDay(every2)
+            val today = T.dayStart(System.currentTimeMillis())
+            println("CYCLE daily=${act.cycleLabel(daily)} next=${act.cycleNextText(daily)} diff=${d1?.let { (it - today) / T.DAY }}")
+            println("CYCLE every2=${act.cycleLabel(every2)} next=${act.cycleNextText(every2)} diff=${d2?.let { (it - today) / T.DAY }}")
+
+            val row = taskRowViews[daily.id] as View
+            row.performClick()
+            idle(1)
+            val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog() as? androidx.appcompat.app.AlertDialog
+            if (dlg != null && dlg.isShowing) {
+                val texts = allTexts(dlg.window!!.decorView)
+                shotDialogCenter(act.window.decorView, dlg.window!!.decorView, "5k-任务页-周期任务信息框")
+                println("CYCLE sheet=${texts.replace("\n", " | ")}")
+                cycleInfoOk = texts.contains("周期：每天") && texts.contains("下一次：") &&
+                    texts.contains("每次出现在：") && act.cycleLabel(every2) == "每 2 天" &&
+                    d1 != null && d2 != null
+                dlg.dismiss()
+            }
+        }.onFailure { println("CYCLE FAIL $it") }
+        idle(1)
+
+        // ---- 已完成的子任务超过 2 条 → 折成一行，点开再看 ----
+        var doneGroupOk = false
+        runCatching {
+            val st = Store.of(ctx)
+            val en = st.bodies().first { it.title.startsWith("英语 · 二轮") }
+            val doneKids = st.childrenOf(en.id).filter { it.done }
+            taskExpanded.add(en.id)
+            taskDoneExpanded.remove(en.id)
+            act.refreshTaskPage()
+            idle(1)
+            val listTexts = allTexts(act.findViewById<View>(R.id.taskList))
+            val hidden = doneKids.none { taskRowViews.containsKey(it.id) }
+            val groupText = listTexts.contains("已完成 3 项")
+            println("DONEGROUP doneKids=${doneKids.size} hidden=$hidden groupText=$groupText rows=${taskRowViews.size}")
+            shotScreen(act.window.decorView, "5l-任务页-已完成子任务折成一行")
+            // 点这一行 → 展开，已完成的子任务重新出现
+            val list = act.findViewById<View>(R.id.taskList)
+            var grp: View? = null
+            fun findGrp(v: View) {
+                if (v is TextView && v.text.toString().contains("已完成 3 项")) grp = v.parent as? View
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) findGrp(v.getChildAt(i))
+            }
+            findGrp(list)
+            grp?.performClick()
+            idle(1)
+            val shown = doneKids.all { taskRowViews.containsKey(it.id) }
+            println("DONEGROUP afterClick shown=$shown")
+            shotScreen(act.window.decorView, "5m-任务页-已完成子任务展开后")
+            doneGroupOk = hidden && groupText && shown
+            // 收回去，后面截图保持紧凑
+            taskDoneExpanded.remove(en.id)
+            act.refreshTaskPage()
+            idle(1)
+        }.onFailure { println("DONEGROUP FAIL $it") }
 
         // 标记语义断言
-        println("MARKCHECK swipe=$swipeMarkOk cascade=$cascadeMarkOk timelineClean=$timelineCleanOk cancelHint=$cancelHintOk derived=$derivedMarkOk derivedUndo=$derivedUndoOk menuDone=$menuDoneOk")
+        println("MARKCHECK swipe=$swipeMarkOk cascade=$cascadeMarkOk timelineClean=$timelineCleanOk cancelHint=$cancelHintOk derived=$derivedMarkOk derivedUndo=$derivedUndoOk menuDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk")
 
         // ---- 长按拖动：拖进另一条任务里 = 变成它的子任务 ----
         runCatching {
@@ -550,6 +689,7 @@ class ShotTest {
         }.onFailure { println("PLUS FAIL $it") }
 
         // ---- 任务页：新建任务（没定时间）不自动进待办 ----
+        var taskAddFocusOk = false
         runCatching {
             act.switchPage(MainActivity.Page.TREE)
             idle(1)
@@ -560,6 +700,13 @@ class ShotTest {
             if (dlg != null && dlg.isShowing) {
                 val edits = ArrayList<android.widget.EditText>()
                 collectEdits(dlg.window!!.decorView, edits)
+                // 新建时标题自动获得焦点、全选，并请求弹出输入法
+                val et0 = edits.first()
+                val ime = (dlg.window!!.attributes.softInputMode and android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE) ==
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                taskAddFocusOk = et0.isFocused && et0.selectionStart == 0 && et0.selectionEnd == et0.text.length && ime
+                println("TASKADD focus=${et0.isFocused} sel=${et0.selectionStart}-${et0.selectionEnd} len=${et0.text.length} ime=$ime ok=$taskAddFocusOk")
+                shotDialogCenter(act.window.decorView, dlg.window!!.decorView, "15a-任务页-新建任务自动选中标题")
                 edits.first().setText("只建任务不进待办")
                 dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
                 idle(2)
@@ -670,5 +817,12 @@ class ShotTest {
                 println("FLOATCARD skipped near boundary")
             }
         }.onFailure { println("FLOAT FAIL $it") }
+
+        println("SUMMARY collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk")
+        org.junit.Assert.assertTrue("任务页默认收起", collapseOk)
+        org.junit.Assert.assertTrue("信息框里完成 + 周期信息", menuDoneOk && cycleInfoOk)
+        org.junit.Assert.assertTrue("已完成子任务折成一行", doneGroupOk)
+        org.junit.Assert.assertTrue("新建任务自动选中标题并弹输入法", taskAddFocusOk)
+        org.junit.Assert.assertTrue("专注记录同名统计", sessionStatOk)
     }
 }

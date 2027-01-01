@@ -817,14 +817,18 @@ internal fun MainActivity.sessionMenu(s: Session) {
         val durMs = (end - s.startMs - s.pausedMs).coerceAtLeast(0L)
         val head = s.title + "  " + T.fmtTime(s.startMs) + "–" +
             (if (s.endMs == null) "进行中" else T.fmtTime(end)) + "  ·  " + T.fmtDurCn(durMs)
-        val items = arrayOf("调整这条记录", "在同一点再加一条", "删除这条记录")
+        val items = arrayOf("调整这条记录", "在同一点再加一条", "同名统计", "删除这条记录")
         AlertDialog.Builder(c)
             .setTitle(head)
             .setItems(items) { _, w ->
                 when (w) {
                     0 -> editSession(s)
                     1 -> backfillTimerDialog(T.minutesOf(s.startMs))
-                    2 -> AlertDialog.Builder(c)
+                    2 -> {
+                        // 同名统计：这条专注记录的名字下，所有专注时段和完成记录一起看
+                        openTaskStats(s.title)
+                    }
+                    3 -> AlertDialog.Builder(c)
                         .setTitle("删除这条记录？")
                         .setMessage(s.title + " · " + T.fmtDurCn(durMs) + "\n删掉后专注时长与统计会一起减掉，可以马上撤销。")
                         .setPositiveButton("删除") { _, _ ->

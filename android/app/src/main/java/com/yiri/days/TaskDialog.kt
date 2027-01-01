@@ -214,5 +214,18 @@ object TaskDialog {
         }
         dlgRef = dlg
         dlg.show()
+        if (src == null) {
+            // 新建：标题直接选中并弹出输入法
+            etTitle.requestFocus()
+            etTitle.setSelection(0, etTitle.text?.length ?: 0)
+            dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+            etTitle.post {
+                runCatching {
+                    val imm = act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                        as android.view.inputmethod.InputMethodManager
+                    imm.showSoftInput(etTitle, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        }
     }
 }
