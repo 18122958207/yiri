@@ -428,7 +428,7 @@
       </button>
     </nav>
     <div class="side-foot">
-      <div class="row"><b>一日 · 电脑版</b><span id="verLabel">v1.2.0</span></div>
+      <div class="row"><b>一日 · 电脑版</b><span id="verLabel">v1.2.1</span></div>
       <div class="row"><span>数据保存在本机</span><span id="saveDot">●</span></div>
     </div>
   </aside>
@@ -567,6 +567,7 @@ function syncUuid() {
 }
 function ensureSyncEnv() {
   if (!S.settings) S.settings = {};
+  if (typeof S.settings.overdueAuto !== 'boolean') S.settings.overdueAuto = true;
   if (!S.settings.sync || typeof S.settings.sync !== 'object') S.settings.sync = {};
   const sc = S.settings.sync;
   if (!/^\d{4}$/.test(String(sc.pairCode || ''))) sc.pairCode = String(1000 + Math.floor(Math.random() * 9000));
@@ -823,13 +824,23 @@ async function ensureCycles() {
   }
   if (changed) await persist();
 }
-/** 与手机端 ensureOverdue 对齐：计划时段过完还没完成 → 在自由区生成红色同名待办（uuid = 源uuid + '@od' 去重） */
+/** 是否紧急任务：高优先级（prio=2），或任务象限为紧急（quad=4）；实例还会沿 originId 查回本体 */
+function isUrgentTask(t) {
+  if (!t) return false;
+  if (Number(t.prio) >= 2 || Number(t.quad) === 4) return true;
+  if (!t.originId) return false;
+  const b = S.tasks.find(x => x.id === t.originId);
+  return !!(b && (Number(b.prio) >= 2 || Number(b.quad) === 4));
+}
+/** 与手机端 ensureOverdue 对齐：仅紧急任务在计划时段过完后，于自由区生成红色同名待办（uuid = 源uuid + '@od' 去重） */
 async function ensureOverdue() {
   if (!S || !Array.isArray(S.tasks)) return 0;
+  if (S.settings && S.settings.overdueAuto === false) return 0;
   const now = nowMs(), today = dayStart(now);
   const list = S.tasks.filter(t => t.isBody !== 1 && t.startMs != null && !t.done && t.startMs >= today && t.startMs <= now);
   let n = 0;
   for (const t of list) {
+    if (!isUrgentTask(t)) continue;
     const durMin = Math.max(5, Number(t.durMin) || 60);
     const end = t.startMs + durMin * 60000;
     if (end > now) continue;
@@ -1811,7 +1822,7 @@ async function refreshSyncStatus() {
 }
 
 function pageSettingsHtml() {
-  const info = window.__yiriInfo || { version: '1.2.0', dataDir: '' };
+  const info = window.__yiriInfo || { version: '1.2.1', dataDir: '' };
   const s = S.settings;
   return `
   <div class="page-head"><div><h1>设置</h1><div class="page-sub">一日 · 电脑版 v${esc(info.version)}</div></div></div>
@@ -1827,6 +1838,10 @@ function pageSettingsHtml() {
       <div class="set-row">
         <div><div class="lbl">强调色</div><div class="desc">按钮、选中状态和任务条进度颜色</div></div>
         <div class="set-ctrl"><input type="color" data-setting="accent" value="${esc(s.accent || '#1f6fff')}" style="width:38px;height:28px;border:none;background:none;cursor:pointer"></div>
+      </div>
+      <div class="set-row">
+        <div><div class="lbl">逾期自动进待办（仅紧急任务）</div><div class="desc">开启后，只有紧急任务（高优先级，或象限为「紧急」）超过计划时段仍未完成，才会在自由区生成红色同名待办</div></div>
+        <div class="set-ctrl"><label class="switch"><input type="checkbox" id="overdueAuto" ${s.overdueAuto === false ? '' : 'checked'}><span class="slider"></span></label></div>
       </div>
     </div>
 
@@ -2830,6 +2845,18 @@ function bindSettingControls() {
       toast('已保存设置');
     });
   });
+  const od = document.getElementById('overdueAuto');
+  if (od) {
+    od.addEventListener('change', async () => {
+      const on = od.checked;
+      S.settings.overdueAuto = on;
+      await persist();
+      let n = 0;
+      if (on) n = await ensureOverdue();
+      if (on && n > 0) render();
+      toast(on ? ('逾期自动进待办已开启（仅紧急任务）' + (n > 0 ? '，新增 ' + n + ' 条' : '')) : '逾期自动进待办已关闭');
+    });
+  }
   const fl = document.getElementById('floatEnabled');
   if (fl) {
     fl.addEventListener('change', async () => {
@@ -3089,7 +3116,7 @@ document.addEventListener('click', async (e) => {
 function emptyData() {
   return {
     version: 1, nextId: 1, tasks: [], notes: [], sessions: [], records: [], timer: null,
-    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96 },
+    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96, overdueAuto: true },
     ui: { lastPage: 'todo' }
   };
 }
@@ -3137,7 +3164,7 @@ function demoData() {
   return {
     version: 1, nextId: id, tasks: [b1, c1, c2, c3, b2, b3, b4, b5, b6, t1, t2, t3, t4, t5, t7, t8, t9],
     notes, sessions: [], records, timer: null,
-    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96 },
+    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96, overdueAuto: true },
     ui: { lastPage: 'todo' }
   };
 }

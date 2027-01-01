@@ -7,7 +7,7 @@ const sync = require('./sync');
 const { SyncEngine, ensureSyncData, addDiffTombstones, maxUpdatedMs, exportSyncJson, mergeSyncJson, findAttachment, genUuid } = sync;
 
 const APP_NAME = '一日';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }
@@ -44,6 +44,7 @@ function defaultData() {
       floatEnabled: false,
       floatWidth: 380,
       floatOpacity: 0.96,
+      overdueAuto: true,
       sync: { enabled: false, pairCode: '', deviceName: '电脑', deviceTag: '', manualPeer: '' }
     },
     ui: { lastPage: 'todo' }
@@ -59,6 +60,7 @@ function normalizeData(raw) {
   out.sessions = Array.isArray(out.sessions) ? out.sessions : [];
   out.records = Array.isArray(out.records) ? out.records : [];
   out.settings = Object.assign(d.settings, raw.settings || {});
+  if (typeof out.settings.overdueAuto !== 'boolean') out.settings.overdueAuto = true;
   out.ui = Object.assign(d.ui, raw.ui || {});
   // 兼容：补齐历史数据里没有的字段
   out.tasks.forEach(t => {
@@ -856,17 +858,29 @@ async function runAutomation(outDir) {
   // 逾期待办：计划时段过完未完成 → 自由区红色待办；重新排时间轴 → 原任务标记已重排
   const overdueRes = await exec(`(async () => {
     const now = Date.now(), today = dayStart(now);
-    const src = {
-      id: uid(), title: '逾期测试任务', note: null, prio: 2, startMs: now - 2 * 3600000, durMin: 30,
+    const mkSrc = (title, extra = {}) => Object.assign({
+      id: uid(), title, note: null, prio: 1, startMs: now - 2 * 3600000, durMin: 30,
       done: false, doneAt: null, marked: false, createdMs: now - 3 * 3600000, flag: 0, srcId: 0,
       resched: 0, backdated: 0, parentId: 0, inTodo: 1, treeRoot: 0, isBody: 0, originId: 0,
       quad: 3, cycle: 0, cycleDays: null, cycleN: 1, bodyTime: -1, forDay: today, lastDoneMs: 0,
       tag: '测试', memoId: 0, ord: 0, cycInto: 0
-    };
-    S.tasks.push(src); await persist();
+    }, extra);
+    const normal = mkSrc('非紧急逾期测试', { prio: 1, quad: 3 });
+    const urgentQuad = mkSrc('紧急象限逾期测试', { prio: 1, quad: 4 });
+    const src = mkSrc('逾期测试任务', { prio: 2, quad: 3 });
+    S.tasks.push(normal, urgentQuad, src);
+    // 开关关闭时：即使是紧急任务也不生成
+    S.settings.overdueAuto = false; await persist();
+    const nOff = await ensureOverdue();
+    const anyCopyOff = S.tasks.some(t => [normal.id, urgentQuad.id, src.id].includes(t.srcId));
+    // 开关开启时：仅紧急任务生成（高优先级 + 紧急象限；普通任务不生成）
+    S.settings.overdueAuto = true; await persist();
     const n = await ensureOverdue();
     await new Promise(r => setTimeout(r, 300));
+    const copyNormal = S.tasks.find(t => t.srcId === normal.id);
+    const copyUrgent = S.tasks.find(t => t.srcId === urgentQuad.id);
     const copy = window.__yiriState().tasks.find(t => t.srcId === src.id);
+    const ruleOk = nOff === 0 && !anyCopyOff && n === 2 && !copyNormal && !!copyUrgent && !!copy;
     const copyDom = copy ? document.querySelector('.todo-item.overdue[data-todo-id="' + copy.id + '"]') : null;
     const overdueVisual = !!(copyDom && copyDom.querySelector('.todo-warn'));
     const copySnap = copy ? { flag: copy.flag, forDay: copy.forDay, inTodo: copy.inTodo, uuid: copy.uuid, srcId: copy.srcId } : null;
@@ -883,11 +897,11 @@ async function runAutomation(outDir) {
       const sr2 = s2.tasks.find(t => t.id === src.id);
       editOk = !!(c2 && c2.startMs != null && c2.flag === 0 && c2.backdated === 0 && sr2 && sr2.resched === 1);
     }
-    const clean = new Set([src.id, copy && copy.id].filter(Boolean));
+    const clean = new Set([normal.id, urgentQuad.id, src.id, copy && copy.id, copyUrgent && copyUrgent.id].filter(Boolean));
     S.tasks = S.tasks.filter(t => !clean.has(t.id));
     S.records = S.records.filter(r => !clean.has(r.taskId));
     await persist(); render();
-    return { ok: n >= 1 && !!(copySnap && copySnap.flag === 1 && copySnap.forDay === 0 && copySnap.inTodo === 1 && copySnap.srcId === src.id && String(copySnap.uuid || '').endsWith('@od')) && overdueVisual && editOk, n, flag: copySnap && copySnap.flag, forDay: copySnap && copySnap.forDay, uuidOd: copySnap && String(copySnap.uuid || '').endsWith('@od'), overdueVisual, editOk };
+    return { ok: ruleOk && n >= 1 && !!(copySnap && copySnap.flag === 1 && copySnap.forDay === 0 && copySnap.inTodo === 1 && copySnap.srcId === src.id && String(copySnap.uuid || '').endsWith('@od')) && overdueVisual && editOk, ruleOk, nOff, n, normalCopy: !!copyNormal, urgentQuadCopy: !!copyUrgent, flag: copySnap && copySnap.flag, forDay: copySnap && copySnap.forDay, uuidOd: copySnap && String(copySnap.uuid || '').endsWith('@od'), overdueVisual, editOk };
   })()`);
   log('OVERDUE', overdueRes);
 
@@ -1226,7 +1240,19 @@ async function runAutomation(outDir) {
     const fo = document.getElementById('floatOpacity');
     fo.value = '0.6'; fo.dispatchEvent(new Event('input')); fo.dispatchEvent(new Event('change'));
     await new Promise(r => setTimeout(r, 700));
-    return { afterHour, width: window.__yiriState().settings.floatWidth, opacity: window.__yiriState().settings.floatOpacity };
+    const od = document.getElementById('overdueAuto');
+    const hadToggle = !!od; const odBefore = od ? od.checked : false;
+    let offSaved = null, onSaved = null;
+    if (od) {
+      od.checked = false; od.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 500));
+      offSaved = window.__yiriState().settings.overdueAuto;
+      od.checked = true; od.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 600));
+      onSaved = window.__yiriState().settings.overdueAuto;
+    }
+    const toggleOk = hadToggle && odBefore === true && offSaved === false && onSaved === true;
+    return { afterHour, width: window.__yiriState().settings.floatWidth, opacity: window.__yiriState().settings.floatOpacity, toggleOk, offSaved, onSaved };
   })()`);
   await wait(400);
   const dset = loadData();
@@ -1236,7 +1262,7 @@ async function runAutomation(outDir) {
     const op = await floatWin.webContents.executeJavaScript("getComputedStyle(document.getElementById('card')).opacity", true);
     floatStyle = { width: b.width, height: b.height, opacity: op };
   }
-  log('SETTINGS', { setRes, saved: { width: dset.settings.floatWidth, opacity: dset.settings.floatOpacity, hour: dset.settings.dayStartHour }, floatStyle });
+  log('SETTINGS', { setRes, saved: { width: dset.settings.floatWidth, opacity: dset.settings.floatOpacity, hour: dset.settings.dayStartHour, overdueAuto: dset.settings.overdueAuto }, floatStyle });
 
   // 数据保存检查
   const saved = loadData();
@@ -1252,7 +1278,7 @@ async function runAutomation(outDir) {
     !!(cascadeRes && cascadeRes.allMarked && cascadeRes.doneRecs === 0) && !!(menuRes && menuRes.done && menuRes.hasConfirm) && !!(dragTaskRes && dragTaskRes.parentId === dragTaskRes.expected) &&
     !!(noteRes && noteRes.created && noteRes.filtered === 1 && noteRes.marks > 0) && !!(attRes && attRes.loaded && attRes.previewOk && attRes.zoomOk) && !!(docNoteRes && docNoteRes.ok) &&
     !!(floatCompleteRes && floatCompleteRes.done && (floatCompleteRes.bodyMarked === null || floatCompleteRes.bodyMarked === true) && floatCompleteRes.uiDone) &&
-    !!(setRes && setRes.afterHour === 8 && setRes.width === 440 && setRes.opacity === 0.6) && !!(floatStyle && floatStyle.width === 440 && Math.abs(Number(floatStyle.opacity) - 0.6) < 0.02) && saved.notes.length >= 4;
+    !!(setRes && setRes.afterHour === 8 && setRes.width === 440 && setRes.opacity === 0.6 && setRes.toggleOk) && !!(floatStyle && floatStyle.width === 440 && Math.abs(Number(floatStyle.opacity) - 0.6) < 0.02) && dset.settings.overdueAuto === true && saved.notes.length >= 4;
   results.SUMMARY = { pass };
   console.log('TEST SUMMARY pass=' + pass);
   try { fs.writeFileSync(path.join(outDir, 'test-results.json'), JSON.stringify(results, null, 2), 'utf8'); } catch (e) {}

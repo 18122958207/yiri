@@ -14,7 +14,7 @@ cat > "$STAGE/package.json" <<'PKG'
 {
   "name": "yiri-desktop",
   "productName": "一日",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "一日 · 电脑版任务与时间管理",
   "main": "main.js",
   "author": "yiri",
