@@ -1,6 +1,7 @@
 package com.yiri.days
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import java.io.BufferedInputStream
@@ -10,22 +11,34 @@ import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.MulticastSocket
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
+import java.util.Collections
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
- * 局域网同步：两台设备连同一个 WiFi（或一台开热点），靠 UDP 广播互相发现，
- * 用配对码鉴权，走本地 HTTP 交换整库 JSON 再合并。不需要联网、不需要账号、不用点按钮。
+ * 局域网同步：两台设备连同一个 WiFi（或一台开热点、另一台连），
+ * 靠「组播 + 广播 + 子网广播 + 单播回包 + 扫网段」五路找对方，配对码鉴权，走本地 HTTP 交换整库 JSON。
+ *
+ * 为什么不止用广播：手机热点和不少路由会丢掉 255.255.255.255 的全局广播，
+ * 所以还做了子网定向广播、组播（要拿 MulticastLock）、收到招呼后单播回一句、
+ * 最后用「扫本网段 254 个地址的 /ping」兜底 —— 这一条在热点场景最可靠。
  */
 object WifiSync {
 
     private const val HTTP_PORT = 47831
     private const val UDP_PORT = 47832
-    private const val MAGIC = "YIRI1"
-    private const val PEER_TTL = 30_000L
+    private const val MAGIC = "YIRI1"      // 广播/组播打招呼
+    private const val MAGIC2 = "YIRI2"     // 单播回一句
+    private const val GROUP = "224.0.0.167"
+    private const val PEER_TTL = 40_000L
     private const val HEARTBEAT_GAP = 25_000L
 
     private var ctx: Context? = null
@@ -34,25 +47,26 @@ object WifiSync {
     @Volatile private var running = false
     private var server: ServerSocket? = null
     private var udp: DatagramSocket? = null
+    private var mlock: WifiManager.MulticastLock? = null
     private var acceptThread: Thread? = null
     private var udpThread: Thread? = null
     private var beatThread: Thread? = null
 
-    private val peers = HashMap<String, Long>()   // tag -> 最后听到的时间
-    private val peerIp = HashMap<String, String>() // tag -> ip
-
+    private val peers = HashMap<String, Long>()   // ip -> 最后听到的时间
     private val main = Handler(Looper.getMainLooper())
     private var busy = false
     private var pending = false
     private var lastSync = 0L
+    private var lastScan = 0L
+    @Volatile private var scanBusy = false
     private var portBusy = false
 
-    /** 状态文字变化（设置页、同步面板显示用） */
     var onStatus: ((String) -> Unit)? = null
-    /** 合并完成，界面要刷新 */
     var onMerged: ((String) -> Unit)? = null
 
     fun isRunning() = running
+
+    // ---------------- 生命周期 ----------------
 
     fun start(c: Context, s: Store) {
         ctx = c.applicationContext
@@ -63,23 +77,36 @@ object WifiSync {
         openServer()
         openUdp()
         startBeat()
-        emit(if (portBusy) "端口被占用，重启 App 再试" else "局域网同步已开启")
+        android.util.Log.d("yiri", "SYNC start gw=" + gatewayIp() + " mine=" + localIp() + " peers=" + peerCount())
+        if (portBusy) emit("端口被占用，重启 App 再试")
+        else emit("局域网同步已开启 · 本机 " + (localIp() ?: "?"))
     }
 
     fun stop() {
         running = false
         runCatching { server?.close() }
         runCatching { udp?.close() }
+        runCatching { mlock?.release() }
         server = null
         udp = null
+        mlock = null
         acceptThread = null
         udpThread = null
         beatThread = null
-        synchronized(peers) { peers.clear(); peerIp.clear() }
+        synchronized(peers) { peers.clear() }
         emit("局域网同步已关闭")
     }
 
     fun peerCount(): Int = synchronized(peers) { peers.size }
+
+    fun localIp(): String? = runCatching {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<Inet4Address>()
+            .firstOrNull { it.isSiteLocalAddress }
+            ?.hostAddress
+    }.getOrNull()
 
     fun statusText(c: Context): String {
         if (!running) return "未开启"
@@ -88,9 +115,23 @@ object WifiSync {
         val whenText = if (last == 0L) "还没同步过" else T.fmtTime(last)
         return when {
             portBusy -> "端口被占用"
-            n == 0 -> "已开启，等待另一台…（上次 $whenText）"
+            n == 0 -> "未发现对方 · 点这里扫描（$whenText）"
             else -> "在线 $n 台 · 上次 $whenText"
         }
+    }
+
+    fun detailText(c: Context): String {
+        val ip = localIp() ?: "?"
+        val list = synchronized(peers) { peers.keys.toList() }
+        val manual = Prefs.lanPeer(c)
+        val sb = StringBuilder()
+        sb.append("本机地址：").append(ip).append("\n")
+        sb.append("配对码：").append(Prefs.pairCode(c)).append("\n")
+        sb.append("已发现：").append(if (list.isEmpty()) "（还没有）" else list.joinToString("、"))
+        if (manual.isNotBlank()) sb.append("\n手动地址：").append(manual)
+        sb.append("\n\n同一个 WiFi 会自动找到；热点或路由器挡了广播时，用「手动填对方 IP」。")
+        sb.append("开热点那一台的地址通常是 192.168.43.1（安卓热点）或 172.20.10.1（iPhone）。")
+        return sb.toString()
     }
 
     /** 有一处改动就调一次：立刻推给附近的设备 */
@@ -221,17 +262,48 @@ object WifiSync {
         return bo.toByteArray()
     }
 
-    // ---------------- 发现 ----------------
+    // ---------------- 发现：组播 + 广播 + 单播回包 ----------------
 
     private fun openUdp() {
+        val c = ctx ?: return
+        runCatching {
+            val wm = c.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            mlock = wm.createMulticastLock("yiri_lan").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
         val ds = try {
-            DatagramSocket(null).apply {
+            MulticastSocket(null).apply {
                 reuseAddress = true
-                broadcast = true
                 bind(InetSocketAddress(UDP_PORT))
                 soTimeout = 1000
+                runCatching { joinGroup(InetAddress.getByName(GROUP)) }
             }
         } catch (e: Exception) {
+            // 组播收不了也要能收单播回包：退回普通 socket
+            val fb = runCatching {
+                DatagramSocket(null).apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(UDP_PORT))
+                    soTimeout = 1000
+                }
+            }.getOrNull()
+            if (fb == null) {
+                emit("UDP 端口被占用，重启 App 或关掉同类软件再试")
+                return
+            }
+            udp = fb
+            udpThread = Thread {
+                val buf = ByteArray(512)
+                while (running) {
+                    val p = DatagramPacket(buf, buf.size)
+                    try { fb.receive(p) } catch (e: Exception) { continue }
+                    handleHello(String(p.data, 0, p.length), p.address)
+                }
+            }.also { it.isDaemon = true; it.start() }
+            emit("组播不可用，已改用广播接收")
+            broadcastSelf()
             return
         }
         udp = ds
@@ -245,25 +317,52 @@ object WifiSync {
                     continue
                 }
                 val txt = String(p.data, 0, p.length)
-                val f = txt.split("|")
-                if (f.size < 4 || f[0] != MAGIC) continue
-                val c = ctx ?: continue
-                val tag = f[3]
-                if (tag == Prefs.deviceTag(c)) continue
-                if (f[2] != Prefs.pairCode(c)) continue
-                val ip = p.address?.hostAddress ?: continue
-                val isNew = synchronized(peers) {
-                    peerIp[tag] = ip
-                    val first = peers[tag] == null
-                    peers[tag] = System.currentTimeMillis()
-                    first
-                }
-                if (isNew) {
-                    emit("发现设备 $ip，正在同步…")
-                    nudge()
-                }
+                handleHello(txt, p.address)
             }
         }.also { it.isDaemon = true; it.start() }
+
+        broadcastSelf()
+        Thread {
+            runCatching { Thread.sleep(1500) }
+            if (running && peerCount() == 0) scanNow()
+            // 扫描之外也主动试一次：手填的地址 / 热点网关这条线不依赖广播
+            runCatching { Thread.sleep(1200) }
+            if (running) nudge()
+        }.also { it.isDaemon = true; it.start() }
+    }
+
+    /** 收到别人的招呼。广播（YIRI1）收到后单播回一句，因为广播常常是单向的 */
+    private fun handleHello(txt: String, from: InetAddress?) {
+        val f = txt.split("|")
+        if (f.size < 4) return
+        val magic = f[0]
+        if (magic != MAGIC && magic != MAGIC2) return
+        val c = ctx ?: return
+        if (f[3] == Prefs.deviceTag(c)) return          // 自己
+        if (f[2] != Prefs.pairCode(c)) return           // 配对码不同，不认
+        val ip = from?.hostAddress ?: return
+        val isNew = synchronized(peers) {
+            val first = peers[ip] == null
+            peers[ip] = System.currentTimeMillis()
+            first
+        }
+        if (magic == MAGIC) replyHello(from)
+        if (isNew) {
+            emit("发现设备 $ip，正在同步…")
+            nudge()
+        }
+    }
+
+    private fun replyHello(to: InetAddress) {
+        val c = ctx ?: return
+        runCatching {
+            val msg = "$MAGIC2|$HTTP_PORT|${Prefs.pairCode(c)}|${Prefs.deviceTag(c)}"
+            val data = msg.toByteArray(Charsets.UTF_8)
+            DatagramSocket().use { ds ->
+                ds.broadcast = true
+                ds.send(DatagramPacket(data, data.size, to, UDP_PORT))
+            }
+        }
     }
 
     private fun startBeat() {
@@ -273,12 +372,13 @@ object WifiSync {
                 val now = System.currentTimeMillis()
                 synchronized(peers) {
                     val gone = peers.filterValues { now - it > PEER_TTL }.keys
-                    gone.forEach { peers.remove(it); peerIp.remove(it) }
+                    gone.forEach { peers.remove(it) }
                 }
-                // 没人改也会定期对齐一次，避免两边长时间各改各的
-                if (now - lastSync > HEARTBEAT_GAP && peerCount() > 0) nudge()
+                // 一直没找到对方：每 25 秒扫一次网段（热点挡广播时的兜底）
+                if (peerCount() == 0 && now - lastScan > 25_000) scanNow()
+                if (now - lastSync > HEARTBEAT_GAP) nudge()
                 try {
-                    Thread.sleep(3000)
+                    Thread.sleep(4000)
                 } catch (e: InterruptedException) {
                 }
             }
@@ -290,22 +390,164 @@ object WifiSync {
         runCatching {
             val msg = "$MAGIC|$HTTP_PORT|${Prefs.pairCode(c)}|${Prefs.deviceTag(c)}"
             val data = msg.toByteArray(Charsets.UTF_8)
+            val group = runCatching { InetAddress.getByName(GROUP) }.getOrNull()
             DatagramSocket().use { ds ->
                 ds.broadcast = true
-                ds.send(
-                    DatagramPacket(data, data.size, InetAddress.getByName("255.255.255.255"), UDP_PORT)
-                )
+                runCatching {
+                    ds.send(DatagramPacket(data, data.size, InetAddress.getByName("255.255.255.255"), UDP_PORT))
+                }
+                if (group != null) runCatching {
+                    ds.send(DatagramPacket(data, data.size, group, UDP_PORT))
+                }
+                subnetBroadcasts().forEach { b ->
+                    runCatching { ds.send(DatagramPacket(data, data.size, b, UDP_PORT)) }
+                }
             }
         }
     }
+
+    // ---------------- 扫网段（最后一道保险） ----------------
+
+    fun scanNow() {
+        if (!running || scanBusy) return
+        scanBusy = true
+        lastScan = System.currentTimeMillis()
+        if (peerCount() == 0) emit("正在本网段里找对方…")
+        Thread {
+            try {
+                val mine = localIp()
+                // 先探候选地址（网关 / 各家热点固定地址 / 手填的），命中就不用扫 254 个
+                val hints = LinkedHashSet<String>()
+                hints.addAll(hintHosts())
+                hints.remove(mine)
+                val hit = probeAll(hints.toList(), 16)
+                if (hit.isNotEmpty()) {
+                    val now = System.currentTimeMillis()
+                    synchronized(peers) { hit.forEach { peers[it] = now } }
+                    emit("找到 " + hit.size + " 台，正在同步…")
+                    nudge()
+                    return@Thread
+                }
+                // 再扫整个网段（热点/路由器挡广播时最可靠的一条路）
+                val targets = if (mine != null) subnetHosts(mine).filter { it != mine } else emptyList()
+                val found = probeAll(targets, 24)
+                val now = System.currentTimeMillis()
+                synchronized(peers) { found.forEach { peers[it] = now } }
+                if (found.isNotEmpty()) {
+                    emit("找到 " + found.size + " 台，正在同步…")
+                    nudge()
+                } else if (peerCount() == 0) {
+                    emit("没扫到对方（本机 " + (mine ?: "?") + "），可以手动填对方 IP")
+                }
+            } catch (e: Exception) {
+                emit("扫描失败：" + (e.message ?: "未知"))
+            } finally {
+                scanBusy = false
+            }
+        }.also { it.isDaemon = true; it.start() }
+    }
+
+    /** 并行扫一批地址，返回有回应（配对码也对）的 */
+    private fun probeAll(ips: List<String>, threads: Int): List<String> {
+        if (ips.isEmpty()) return emptyList()
+        val found = Collections.synchronizedList(ArrayList<String>())
+        val ex = Executors.newFixedThreadPool(minOf(threads, ips.size))
+        val fs = ips.mapNotNull { ip ->
+            runCatching { ex.submit { if (probe(ip)) found.add(ip) } }.getOrNull()
+        }
+        fs.forEach { runCatching { it.get(12, TimeUnit.SECONDS) } }
+        ex.shutdownNow()
+        return found.toList()
+    }
+
+    private fun probe(ip: String): Boolean {
+        val c = ctx ?: return false
+        var conn: HttpURLConnection? = null
+        return runCatching {
+            conn = (URL("http://$ip:$HTTP_PORT/ping").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 300
+                readTimeout = 300
+                setRequestProperty("X-Yiri-Code", Prefs.pairCode(c))
+            }
+            conn!!.responseCode == 200
+        }.getOrDefault(false).also { runCatching { conn?.disconnect() } }
+    }
+
+    private fun subnetHosts(ip: String): List<String> {
+        val p = ip.split(".")
+        if (p.size != 4) return emptyList()
+        val base = p[0] + "." + p[1] + "." + p[2] + "."
+        return (1..254).map { base + it }
+    }
+
+    private fun subnetBroadcasts(): List<InetAddress> {
+        val out = ArrayList<InetAddress>()
+        runCatching {
+            NetworkInterface.getNetworkInterfaces().toList().forEach { nif ->
+                if (!nif.isUp || nif.isLoopback) return@forEach
+                runCatching { nif.interfaceAddresses }.getOrNull()?.forEach { ia ->
+                    val b = ia.broadcast
+                    if (b is Inet4Address) out.add(b)
+                }
+            }
+        }
+        return out
+    }
+
+    /** 本机默认网关：连热点时这就是「开热点那台」的地址，比手填靠谱 */
+    private fun gatewayIp(): String? {
+        val c = ctx ?: return null
+        return runCatching {
+            val wm = c.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val g = wm.dhcpInfo.gateway
+            if (g == 0) null
+            else String.format(
+                "%d.%d.%d.%d",
+                g and 0xff, (g shr 8) and 0xff, (g shr 16) and 0xff, (g shr 24) and 0xff
+            )
+        }.getOrNull()
+    }
+
+    /** 兜底候选：网关 + 各家热点的固定地址 + 手动填的 */
+    private fun hintHosts(): List<String> {
+        val out = LinkedHashSet<String>()
+        gatewayIp()?.let { out.add(it) }
+        out.addAll(listOf("192.168.43.1", "172.20.10.1", "192.168.42.1", "192.168.137.1", "10.42.0.1"))
+        out.addAll(manualList())
+        return out.toList()
+    }
+
+    private fun manualList(): List<String> =
+        (ctx?.let { Prefs.lanPeer(it) } ?: "")
+            .split(",", " ", ";")
+            .map { it.trim() }
+            .filter { it.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}")) }
 
     // ---------------- 客户端 ----------------
 
     private fun doSync() {
         val c = ctx ?: return
         val st = store ?: return
-        val targets = synchronized(peers) { peerIp.values.distinct() }
-        if (targets.isEmpty()) return
+        val targets = LinkedHashSet<String>()
+        synchronized(peers) { targets.addAll(peers.keys) }
+        // 网关/热点地址先快速探一下（250ms 一个，并行），通了才算
+        val extra = hintHosts().filter { it !in targets }
+        if (extra.isNotEmpty()) {
+            val ex = Executors.newFixedThreadPool(4)
+            val okList = Collections.synchronizedList(ArrayList<String>())
+            val fs = extra.mapNotNull { ip -> runCatching { ex.submit { if (probe(ip)) okList.add(ip) } }.getOrNull() }
+            fs.forEach { runCatching { it.get(2, TimeUnit.SECONDS) } }
+            ex.shutdownNow()
+            if (okList.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                synchronized(peers) { okList.forEach { peers[it] = now } }
+                targets.addAll(okList)
+            }
+        }
+        if (targets.isEmpty()) {
+            emit("还没发现对方，点一下这里扫描")
+            return
+        }
         var ok = 0
         for (ip in targets) {
             var conn: HttpURLConnection? = null
@@ -315,7 +557,7 @@ object WifiSync {
                     requestMethod = "POST"
                     doOutput = true
                     connectTimeout = 4000
-                    readTimeout = 10_000
+                    readTimeout = 12_000
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("X-Yiri-Code", Prefs.pairCode(c))
                 }
@@ -331,15 +573,22 @@ object WifiSync {
                     }
                 }
             } catch (e: Exception) {
-                // 这一台不通就跳过，不影响另一台
+                // 这一台不通就跳过
             } finally {
                 runCatching { conn?.disconnect() }
             }
         }
-        if (ok > 0) emit("已同步（$ok 台）") else emit("附近的设备暂时连不上")
+        emit(
+            when {
+                ok > 0 -> "已同步（$ok 台）"
+                targets.isNotEmpty() -> "找到 " + targets.size + " 台但连不上，检查是否同一网络"
+                else -> "还没发现对方"
+            }
+        )
     }
 
     private fun emit(s: String) {
+        android.util.Log.d("yiri", "SYNC: " + s)
         main.post { onStatus?.invoke(s) }
     }
 }

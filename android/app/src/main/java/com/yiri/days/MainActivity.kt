@@ -193,6 +193,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.root).post { fixSystemBarOverlap() }
 
         if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            intent?.getStringExtra("lan_peer")?.let { Prefs.setLanPeer(this, it) }
             val mp = intent?.getStringExtra("merge_path")
             if (mp != null && java.io.File(mp).exists()) {
                 val r = store.mergeJson(java.io.File(mp).readText())
@@ -1768,6 +1769,11 @@ class MainActivity : AppCompatActivity() {
                 swDownT = System.currentTimeMillis()
             }
             android.view.MotionEvent.ACTION_UP -> {
+                runCatching {
+                    val sv = pageSettings as? ScrollView
+                    android.util.Log.d("yiri", "DBG up scrollY=" + (sv?.scrollY) + " svH=" + pageSettings.height +
+                        " boxH=" + settingsBox.height + " canScroll=" + (sv?.canScrollVertically(1)))
+                }
                 val dx = ev.x - swDownX
                 val dy = ev.y - swDownY
                 if (!timeline.isDragging() &&
@@ -2224,13 +2230,7 @@ class MainActivity : AppCompatActivity() {
         addSection("同步（同一 WiFi，自动）")
         addCard().also { c ->
             lanStatusView = addRow(c, "局域网状态", WifiSync.statusText(this), "lan_state") {
-                if (Prefs.lanSync(this)) {
-                    startLanSync()
-                    WifiSync.nudge()
-                    Toast.makeText(this, "正在找同一 WiFi 下的另一台…", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this, "先打开下面的开关", Toast.LENGTH_SHORT).show()
-                }
+                lanSyncMenu()
             }
             addRow(c, "自动同步（WiFi）", if (Prefs.lanSync(this)) "开" else "关", "lan") {
                 val on = !Prefs.lanSync(this)
@@ -2373,7 +2373,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "2.4", "ver") { about() }
+            addRow(c, "版本", "2.5", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -2495,6 +2495,47 @@ class MainActivity : AppCompatActivity() {
             if (ok && p != null) p()
             else Toast.makeText(this, "没有蓝牙权限，无法同步", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** 局域网同步：详情 / 扫网段 / 手动填对方 IP */
+    private fun lanSyncMenu() {
+        if (!Prefs.lanSync(this)) {
+            Toast.makeText(this, "先打开下面的「自动同步（WiFi）」开关", Toast.LENGTH_SHORT).show()
+            return
+        }
+        startLanSync()
+        AlertDialog.Builder(this)
+            .setTitle("局域网同步")
+            .setMessage(WifiSync.detailText(this))
+            .setPositiveButton("扫描本网段") { _, _ ->
+                WifiSync.scanNow()
+                Toast.makeText(this, "正在扫本网段，几秒后看这一行", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("手动填 IP") { _, _ -> editLanPeer() }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun editLanPeer() {
+        val et = android.widget.EditText(this).apply {
+            setText(Prefs.lanPeer(this@MainActivity))
+            hint = "例如 192.168.43.1"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("对方设备的 IP")
+            .setMessage("热点挡广播时用这个：开热点那台填自己的地址给另一台用（安卓热点通常是 192.168.43.1）。")
+            .setView(et)
+            .setPositiveButton("保存并同步") { _, _ ->
+                val v = et.text.toString().trim()
+                Prefs.setLanPeer(this, v)
+                WifiSync.nudge()
+                safeBuildSettings()
+                Toast.makeText(this, if (v.isBlank()) "已清空" else "正在连 $v", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun editPairCode() {

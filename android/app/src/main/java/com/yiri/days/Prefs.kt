@@ -147,6 +147,13 @@ object Prefs {
         sp(c).edit().putBoolean("lan_sync", on).apply()
     }
 
+    /** 手动填的对方地址（热点/路由器挡了广播时兜底），可多个，逗号分隔 */
+    fun lanPeer(c: Context): String = sp(c).getString("lan_peer", "") ?: ""
+
+    fun setLanPeer(c: Context, ip: String) {
+        sp(c).edit().putString("lan_peer", ip).apply()
+    }
+
     /** 本机标识，局域网里用来区分「这是另一台」而不是自己 */
     fun deviceTag(c: Context): String {
         val old = sp(c).getString("dev_tag", null)
