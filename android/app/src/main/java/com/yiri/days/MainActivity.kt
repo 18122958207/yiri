@@ -32,9 +32,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var store: Store
     private lateinit var timeline: TimelineView
     private lateinit var scroll: ScrollView
-    private lateinit var cardTodo: View
+    private lateinit var boxBottom: LinearLayout
+    private lateinit var boxTimeline: View
+    private lateinit var splitBox: android.widget.LinearLayout
+    private lateinit var boxRTimeline: View
+    private lateinit var boxRList: View
+    private lateinit var gapMid: View
+    private var btStatusView: TextView? = null
+    private var btPending: (() -> Unit)? = null
     private lateinit var adapter: TodoAdapter
     private lateinit var rv: RecyclerView
+    private lateinit var rvPlan: RecyclerView
+    private lateinit var planAdapter: PlanAdapter
+    private lateinit var tvPlanTitle: TextView
+    private lateinit var tvPlanEmpty: TextView
 
     private lateinit var timelineR: TimelineView
     private lateinit var scrollR: ScrollView
@@ -90,6 +101,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    private val mergeLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            try {
+                val text = contentResolver.openInputStream(uri)?.use {
+                    it.bufferedReader(Charsets.UTF_8).readText()
+                } ?: ""
+                val msg = store.mergeJson(text)
+                refresh(); buildSettings()
+                AlertDialog.Builder(this).setTitle("合并完成").setMessage(msg)
+                    .setPositiveButton("好", null).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "合并失败：${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+
     private val importLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
             if (uri == null) return@registerForActivityResult
@@ -113,12 +140,28 @@ class MainActivity : AppCompatActivity() {
 
         bind()
 
+        // 平板横屏时系统导航条可能盖住底部导航，按实际可见区域把内容让出来
+        findViewById<View>(R.id.root).post { fixSystemBarOverlap() }
+
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            val mp = intent?.getStringExtra("merge_path")
+            if (mp != null && java.io.File(mp).exists()) {
+                val r = store.mergeJson(java.io.File(mp).readText())
+                refresh(); buildSettings()
+                Toast.makeText(this, r, Toast.LENGTH_LONG).show()
+            }
+        }
+
         todoDrag = TodoDrag(
             act = this,
             root = findViewById(R.id.root),
             scroll = scroll,
             timeline = timeline,
             onDrop = { t, minute ->
+                if (T.isToday(day) && minute < T.minutesOf(System.currentTimeMillis())) {
+                    Toast.makeText(this, "已经过去的时间不能安排，请选现在之后", Toast.LENGTH_SHORT).show()
+                    return@TodoDrag
+                }
                 val start = T.at(day, minute)
                 store.schedule(t.id, start, t.durMin, t.title)
                 refresh()
@@ -130,6 +173,8 @@ class MainActivity : AppCompatActivity() {
         adapter = TodoAdapter(
             onClick = { t -> TaskDialog.show(this, store, t, day, ::onDataChanged) },
             onLongClick = { t -> todoMenu(t) },
+            onTimer = { t -> startTimerFor(t) },
+            onDone = { t -> completeTask(t) },
             dragHandler = object : DragHandler {
                 override fun onDown(v: View, t: Task, rawX: Float, rawY: Float) = todoDrag.begin(t, rawX, rawY)
                 override fun onMove(rawX: Float, rawY: Float) = todoDrag.move(rawX, rawY)
@@ -139,6 +184,9 @@ class MainActivity : AppCompatActivity() {
         )
         rv.layoutManager = LinearLayoutManager(this)
         rv.adapter = adapter
+        planAdapter = PlanAdapter { t -> taskActions(t) }
+        rvPlan.layoutManager = LinearLayoutManager(this)
+        rvPlan.adapter = planAdapter
 
         reviewAdapter = ReviewAdapter(::editEntry, ::deleteEntry)
         rvRecords.layoutManager = LinearLayoutManager(this)
@@ -159,6 +207,7 @@ class MainActivity : AppCompatActivity() {
 
         timer = FloatingTimer(this, findViewById(R.id.root), ::refresh)
 
+        applySplit()
         applyAccent()
         refresh()
         handler.postDelayed(ticker, 1000)
@@ -189,7 +238,15 @@ class MainActivity : AppCompatActivity() {
         scrollR = findViewById(R.id.scrollR)
         timeline = findViewById(R.id.timeline)
         timelineR = findViewById(R.id.timelineR)
-        cardTodo = findViewById(R.id.cardTodo)
+        boxBottom = findViewById(R.id.boxBottom)
+        boxTimeline = findViewById(R.id.boxTimeline)
+        splitBox = findViewById(R.id.splitBox)
+        boxRTimeline = findViewById(R.id.boxRTimeline)
+        gapMid = findViewById(R.id.gapMid)
+        boxRList = findViewById(R.id.boxRList)
+        rvPlan = findViewById(R.id.rvPlan)
+        tvPlanTitle = findViewById(R.id.tvPlanTitle)
+        tvPlanEmpty = findViewById(R.id.tvPlanEmpty)
         rv = findViewById(R.id.rvTodo)
         rvRecords = findViewById(R.id.rvRecords)
         pageTodo = findViewById(R.id.pageTodo)
@@ -256,6 +313,159 @@ class MainActivity : AppCompatActivity() {
         switchPage(page)
     }
 
+    // ---------------- 布局比例 ----------------
+
+    private fun fixSystemBarOverlap() {
+        val root = findViewById<View>(R.id.root)
+        val loc = IntArray(2)
+        root.getLocationOnScreen(loc)
+        val rootBottom = loc[1] + root.height
+        val frame = android.graphics.Rect()
+        root.getWindowVisibleDisplayFrame(frame)
+        val overlap = (rootBottom - frame.bottom).coerceIn(0, dp(60))
+        root.setPadding(0, 0, 0, overlap)
+    }
+
+    /** 平板/横屏宽屏：时间轴与待办左右并排，竖屏手机保持上下 */
+    private fun isWide(): Boolean {
+        val c = resources.configuration
+        return c.screenWidthDp >= 720 || (c.screenWidthDp >= 600 && c.screenWidthDp > c.screenHeightDp)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySplit()
+        refresh()
+    }
+
+    private fun applySplit() {
+        val lp = Prefs.ratioWeights(this)
+        val reverse = Prefs.bottomOnTop(this)
+        val gap = dp(6)
+        val horizontal = isWide()
+
+        splitBox.orientation =
+            if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        boxBottom.orientation =
+            if (horizontal) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+
+        // 换方向时宽高约束也要换，否则纵向的 0dp 高度到横向上会变成看不见
+        listOf(boxTimeline, boxBottom).forEach { v ->
+            (v.layoutParams as LinearLayout.LayoutParams).apply {
+                if (horizontal) {
+                    width = 0
+                    height = LinearLayout.LayoutParams.MATCH_PARENT
+                } else {
+                    width = LinearLayout.LayoutParams.MATCH_PARENT
+                    height = 0
+                }
+            }
+        }
+        listOf<View>(findViewById(R.id.cardPlan), findViewById(R.id.cardFree)).forEach { v ->
+            (v.layoutParams as LinearLayout.LayoutParams).apply {
+                if (horizontal) {
+                    width = LinearLayout.LayoutParams.MATCH_PARENT
+                    height = 0
+                } else {
+                    width = 0
+                    height = LinearLayout.LayoutParams.MATCH_PARENT
+                }
+            }
+        }
+
+        // 中间的分隔条跟着换方向
+        (gapMid.layoutParams as LinearLayout.LayoutParams).apply {
+            if (horizontal) {
+                width = LinearLayout.LayoutParams.MATCH_PARENT
+                height = gap
+            } else {
+                width = gap
+                height = LinearLayout.LayoutParams.MATCH_PARENT
+            }
+        }
+        gapMid.requestLayout()
+        if (reverse) {
+            if (splitBox.indexOfChild(boxBottom) != 0) {
+                (boxTimeline.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+                (boxTimeline.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+                (boxBottom.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+                splitBox.removeView(boxBottom)
+                splitBox.addView(boxBottom, 0)
+            }
+            if (horizontal) {
+                (boxBottom.layoutParams as LinearLayout.LayoutParams).marginEnd = gap
+                (boxBottom.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+            } else {
+                (boxBottom.layoutParams as LinearLayout.LayoutParams).bottomMargin = gap
+                (boxBottom.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+            }
+            (boxTimeline.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+            (boxTimeline.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+        } else {
+            if (splitBox.indexOfChild(boxTimeline) != 0) {
+                (boxBottom.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+                (boxBottom.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+                splitBox.removeView(boxTimeline)
+                splitBox.addView(boxTimeline, 0)
+            }
+            if (horizontal) {
+                (boxTimeline.layoutParams as LinearLayout.LayoutParams).marginEnd = gap
+                (boxTimeline.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+            } else {
+                (boxTimeline.layoutParams as LinearLayout.LayoutParams).bottomMargin = gap
+                (boxTimeline.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+            }
+            (boxBottom.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+            (boxBottom.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+        }
+        (boxTimeline.layoutParams as android.widget.LinearLayout.LayoutParams).weight = lp.first
+        (boxBottom.layoutParams as android.widget.LinearLayout.LayoutParams).weight = lp.second
+        (boxRTimeline.layoutParams as android.widget.LinearLayout.LayoutParams).weight = lp.first
+        (boxRList.layoutParams as android.widget.LinearLayout.LayoutParams).weight = lp.second
+        splitBox.requestLayout()
+        findViewById<View>(R.id.splitBoxR).requestLayout()
+    }
+
+    // ---------------- 待办快捷操作 ----------------
+
+    private fun startTimerFor(t: Task) {
+        TimerMan.start(this, t.id, t.title)
+        timer.show()
+        Toast.makeText(this, "开始计时：${t.title}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun completeTask(t: Task) {
+        // 正在计时这一项时，点完成要先把计时收尾，别让秒表在后台继续跑
+        if (TimerMan.isActive(this) && TimerMan.taskId(this) == t.id) {
+            TimerMan.stop(this)
+            timer.hide()
+        }
+        store.setDone(t.id, true, t.title)
+        refresh()
+        Remind.scheduleAll(this, store)
+        Toast.makeText(this, "已完成：${t.title}", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 左侧「已安排」列表点一行 */
+    private fun taskActions(t: Task) {
+        val s = t.startMs
+        if (s == null) {
+            AlertDialog.Builder(this)
+                .setTitle(t.title)
+                .setItems(arrayOf("计时", "完成", "修改", "删除")) { _, which ->
+                    when (which) {
+                        0 -> startTimerFor(t)
+                        1 -> completeTask(t)
+                        2 -> TaskDialog.show(this, store, t, day, ::onDataChanged)
+                        3 -> confirmDelete(t)
+                    }
+                }
+                .show()
+        } else {
+            blockActions(TimelineView.Block(t.id, t.title, T.minutesOf(s), 0, 0))
+        }
+    }
+
     // ---------------- 刷新 ----------------
 
     private fun onDataChanged() {
@@ -288,20 +498,32 @@ class MainActivity : AppCompatActivity() {
                 color = Ui.prioColor(this, t.prio),
                 done = t.done,
                 sub = "${T.fmtTime(t.startMs)}–${T.fmtTime(t.startMs + t.durMin.toLong() * 60000)}" +
-                    (if (t.done) " · 已完成" else ""),
+                    when {
+                        t.done -> " · 已完成"
+                        t.resched == 1 -> " · 逾期·已重排"
+                        else -> ""
+                    },
                 tag = t
             )
         }
 
         val pending = store.pendingTasks()
         adapter.submit(pending)
-        tvTodoTitle.text = "待办 ${pending.size}"
+        tvTodoTitle.text = "自由 ${pending.size}"
         tvTodoEmpty.visibility = if (pending.isEmpty()) View.VISIBLE else View.GONE
 
-        cardTodo.post {
+        val plan = store.scheduledOfDay(day)
+        planAdapter.submit(plan)
+        tvPlanTitle.text = "已安排 ${plan.size}"
+        tvPlanEmpty.visibility = if (plan.isEmpty()) View.VISIBLE else View.GONE
+
+        timeline.pastLimitMin = if (T.isToday(day)) T.minutesOf(System.currentTimeMillis()) else -1
+        boxBottom.post {
             val loc = IntArray(2)
-            cardTodo.getLocationOnScreen(loc)
-            timeline.pendingZoneTop = loc[1].toFloat()
+            boxBottom.getLocationOnScreen(loc)
+            timeline.pendingRect = android.graphics.Rect(
+                loc[0], loc[1], loc[0] + boxBottom.width, loc[1] + boxBottom.height
+            )
         }
 
         updateDueBanner()
@@ -376,7 +598,8 @@ class MainActivity : AppCompatActivity() {
             entries.add(
                 ReviewEntry(
                     r.kind, r.id, r.title, r.ts, null,
-                    ReviewAdapter.kindLabel(r.kind) + (r.detail?.let { " · $it" } ?: "")
+                    ReviewAdapter.kindLabel(r.kind) +
+                        (r.detail?.takeIf { it != ReviewAdapter.kindLabel(r.kind) }?.let { " · $it" } ?: "")
                 )
             )
         }
@@ -446,10 +669,7 @@ class MainActivity : AppCompatActivity() {
         val id = dueTaskId
         if (id == 0L) return
         val t = store.getTask(id) ?: return
-        store.setDone(t.id, true, t.title)
-        refresh()
-        Remind.scheduleAll(this, store)
-        Toast.makeText(this, "已完成：${t.title}", Toast.LENGTH_SHORT).show()
+        completeTask(t)
     }
 
     private fun checkOverdue() {
@@ -474,7 +694,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun moveBlock(b: TimelineView.Block, startMin: Int) {
         val t = store.getTask(b.id) ?: return
-        val s = T.at(day, startMin.coerceIn(0, 1439))
+        val floor = if (T.isToday(day)) T.minutesOf(System.currentTimeMillis()) else 0
+        val s = T.at(day, startMin.coerceIn(floor, 1439))
         store.schedule(t.id, s, t.durMin, t.title)
         refresh()
         Remind.scheduleAll(this, store)
@@ -483,8 +704,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun resizeBlock(b: TimelineView.Block, startMin: Int, endMin: Int) {
         val t = store.getTask(b.id) ?: return
-        val dur = (endMin - startMin).coerceIn(5, 1440)
-        val s = T.at(day, startMin.coerceIn(0, 1439))
+        val floor = if (T.isToday(day)) T.minutesOf(System.currentTimeMillis()) else 0
+        val st = startMin.coerceIn(floor, 1439)
+        val dur = (endMin - st).coerceIn(5, 1440)
+        val s = T.at(day, st)
         store.schedule(t.id, s, dur, t.title)
         refresh()
         Remind.scheduleAll(this, store)
@@ -517,7 +740,11 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, "开始计时：${task.title}", Toast.LENGTH_SHORT).show()
                     }
                     1 -> {
-                        store.setDone(task.id, !task.done, task.title)
+                        if (!task.done) {
+                            completeTask(task)
+                        } else {
+                            store.setDone(task.id, false, task.title)
+                        }
                         refresh()
                         Remind.scheduleAll(this, store)
                     }
@@ -725,6 +952,15 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun confirmMerge() {
+        AlertDialog.Builder(this)
+            .setTitle("合并另一台的数据")
+            .setMessage("会按每条记录的编号合并：两边都有的取较新的，只有一边的补进来。现有数据不会被覆盖掉。")
+            .setPositiveButton("选择文件") { _, _ -> mergeLauncher.launch(arrayOf("*/*")) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun about() {
         AlertDialog.Builder(this)
             .setTitle("一日 · 使用说明")
@@ -782,6 +1018,34 @@ class MainActivity : AppCompatActivity() {
         card.addView(row)
         settingsBox.addView(card)
 
+        addSection("同步（蓝牙，不需要联网）")
+        addCard().also { c ->
+            addRow(c, "蓝牙状态", BtSync.stateText(), "bt") { askEnableBt() }
+            addRow(c, "等待另一台来连", "", "srv") { startBtServer() }
+            addRow(c, "搜索附近的设备", "", "cli") { startBtScan() }
+            c.addView(TextView(this).apply {
+                text = "两台都装了这个 App，一台点「等待另一台来连」，另一台点「搜索附近的设备」选中它即可。"
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.textDim))
+                setPadding(dp(14), 0, dp(14), dp(10))
+            })
+        }.let { settingsBox.addView(it) }
+
+        val st = TextView(this).apply {
+            text = "还没有同步过"
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.textDim))
+            setPadding(dp(16), dp(2), dp(16), dp(8))
+        }
+        btStatusView = st
+        settingsBox.addView(st)
+
+        addSection("布局")
+        addCard().also { c ->
+            addRow(c, "两区比例", Prefs.ratioLabel(this), "ratio") { pickRatio() }
+            addRow(c, "两区位置", Prefs.positionLabel(this), "pos") { pickPosition() }
+        }.let { settingsBox.addView(it) }
+
         addSection("外观")
         addCard().also { c ->
             addRow(c, "深浅色", Prefs.nightLabel(this), R.id.btnAdd.hashCode()) { pickNight() }
@@ -814,6 +1078,7 @@ class MainActivity : AppCompatActivity() {
                 exportLauncher.launch("yiri-backup-${T.dateOf(System.currentTimeMillis())}.json")
             }
             addRow(c, "导入备份（JSON）", "", "import") { confirmImport() }
+            addRow(c, "合并另一台的数据（JSON）", "", "merge") { confirmMerge() }
             addRow(c, "数据在哪里", "", "where") { whereData() }
         }.let { settingsBox.addView(it) }
 
@@ -881,6 +1146,170 @@ class MainActivity : AppCompatActivity() {
         parent.addView(row)
     }
 
+    override fun onDestroy() {
+        BtSync.stop()
+        btReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        btReceiver = null
+        super.onDestroy()
+    }
+
+    private fun setBtStatus(msg: String) {
+        btStatusView?.text = msg
+    }
+
+    private fun askEnableBt() {
+        val a = BtSync.adapter()
+        if (a == null) {
+            Toast.makeText(this, "本机没有蓝牙", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!a.isEnabled) {
+            try {
+                startActivity(android.content.Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            } catch (e: Exception) {
+                Toast.makeText(this, "请到系统设置里打开蓝牙", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            setBtStatus("蓝牙已开启：" + (a.name ?: ""))
+        }
+    }
+
+    private fun ensureBt(action: () -> Unit): Boolean {
+        if (BtSync.adapter() == null) {
+            Toast.makeText(this, "本机没有蓝牙，无法同步", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (!BtSync.hasPermissions(this)) {
+            btPending = action
+            requestPermissions(BtSync.permissions(), 77)
+            return false
+        }
+        return true
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 77) {
+            val ok = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            val p = btPending
+            btPending = null
+            if (ok && p != null) p()
+            else Toast.makeText(this, "没有蓝牙权限，无法同步", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun startBtServer() {
+        if (!ensureBt { startBtServer() }) return
+        val a = BtSync.adapter() ?: return
+        if (!a.isEnabled) {
+            askEnableBt()
+            return
+        }
+        BtSync.listen(store,
+            onStatus = { setBtStatus(it) },
+            onDone = { msg, _ ->
+                setBtStatus(msg)
+                refresh()
+                buildSettings()
+                AlertDialog.Builder(this).setTitle("蓝牙同步").setMessage(msg)
+                    .setPositiveButton("好", null).show()
+            })
+    }
+
+    private var btReceiver: android.content.BroadcastReceiver? = null
+    private val btFound = LinkedHashMap<String, android.bluetooth.BluetoothDevice>()
+
+    private fun startBtScan() {
+        if (!ensureBt { startBtScan() }) return
+        val a = BtSync.adapter() ?: return
+        if (!a.isEnabled) {
+            askEnableBt()
+            return
+        }
+        btFound.clear()
+        try { a.bondedDevices?.forEach { btFound[it.address] = it } } catch (_: Exception) {}
+        if (btReceiver == null) {
+            btReceiver = object : android.content.BroadcastReceiver() {
+                override fun onReceive(ctx: android.content.Context, intent: android.content.Intent) {
+                    if (intent.action == android.bluetooth.BluetoothDevice.ACTION_FOUND) {
+                        @Suppress("DEPRECATION")
+                        val d = intent.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE)
+                            as? android.bluetooth.BluetoothDevice
+                        if (d != null) btFound[d.address] = d
+                    }
+                }
+            }
+            registerReceiver(btReceiver, android.content.IntentFilter(android.bluetooth.BluetoothDevice.ACTION_FOUND))
+        }
+        try { a.startDiscovery() } catch (_: Exception) {}
+        setBtStatus("正在搜索附近设备…")
+        val dlg = android.app.ProgressDialog.show(this, "", "正在搜索附近设备（约 10 秒）…", true, false)
+        handler.postDelayed({
+            try { a.cancelDiscovery() } catch (_: Exception) {}
+            dlg.dismiss()
+            showBtDevices()
+        }, 10_000)
+    }
+
+    private fun showBtDevices() {
+        val list = btFound.values.toList()
+        if (list.isEmpty()) {
+            setBtStatus("没发现设备。让对方先点「等待另一台来连」，再点这里重试。")
+            return
+        }
+        val names = list.map { d ->
+            val n = try { d.name } catch (e: Exception) { null }
+            (n ?: "未知设备") + " · " + d.address
+        }
+        AlertDialog.Builder(this)
+            .setTitle("选择对方设备")
+            .setItems(names.toTypedArray()) { _, i -> connectBt(list[i]) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun connectBt(d: android.bluetooth.BluetoothDevice) {
+        BtSync.connect(store, d,
+            onStatus = { setBtStatus(it) },
+            onDone = { msg, _ ->
+                setBtStatus(msg)
+                refresh()
+                buildSettings()
+                AlertDialog.Builder(this).setTitle("蓝牙同步").setMessage(msg)
+                    .setPositiveButton("好", null).show()
+            })
+    }
+
+    private fun pickRatio() {
+        val labels = arrayOf("时间轴 1 : 待办 1（默认）", "时间轴 2 : 待办 1", "时间轴 1 : 待办 2")
+        AlertDialog.Builder(this)
+            .setTitle("两区比例")
+            .setItems(labels) { _, which ->
+                Prefs.setRatioIndex(this, which)
+                applySplit()
+                buildSettings()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun pickPosition() {
+        val labels = arrayOf("时间轴在前（上／左）", "待办区在前（上／左）")
+        AlertDialog.Builder(this)
+            .setTitle("两区位置")
+            .setItems(labels) { _, which ->
+                Prefs.setBottomOnTop(this, which == 1)
+                applySplit()
+                buildSettings()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun pickNight() {
         val labels = arrayOf("跟随系统", "浅色", "深色")
         AlertDialog.Builder(this)
@@ -910,6 +1339,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        findViewById<View>(R.id.root).post { fixSystemBarOverlap() }
         TimerMan.reconcile(this)
         timer.sync()
         runCatching { checkOverdue() }

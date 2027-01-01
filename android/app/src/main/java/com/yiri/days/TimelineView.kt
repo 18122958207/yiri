@@ -21,12 +21,11 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * 一天 24 小时的时间轴。计划模式画日程块，回看模式画实际记录块。
+ * 一天 24 小时的时间轴。
  *
- * 交互（editable = true 时）：
- *  · 点块 → 弹窗
- *  · 长按块身拖动 → 改开始时间（5 分钟一档），拖到下方待办区松手 → 放回待办
- *  · 拖块的上/下边缘 → 改结束时间（即改持续时间）
+ * 重叠的日程不再叠在一起：按重叠关系自动分列，一列一个任务，宽度均分。
+ * 交互（editable = true 时）：点块弹窗；长按块身拖动改开始时间；拖上/下边缘改时长；
+ * 拖到下方待办区松手放回待办。今天的时间轴会把"已经过去的时间"压暗，并且禁止排到过去。
  */
 class TimelineView @JvmOverloads constructor(
     ctx: Context,
@@ -44,6 +43,8 @@ class TimelineView @JvmOverloads constructor(
         val sub: String? = null,
         val tag: Any? = null
     )
+
+    private class Lay(val block: Block, val rect: RectF)
 
     var blocks: List<Block> = emptyList()
         set(v) {
@@ -66,17 +67,23 @@ class TimelineView @JvmOverloads constructor(
     /** 回看模式不可编辑 */
     var editable: Boolean = true
 
+    /** 今天：这个分钟之前算"已经过去"，压暗且不允许拖过去。-1 表示没有限制 */
+    var pastLimitMin: Int = -1
+        set(v) {
+            field = v
+            invalidate()
+        }
+
     var accentColor: Int = ContextCompat.getColor(ctx, R.color.primary)
         set(v) {
             field = v
             invalidate()
         }
 
-    /** 拖动靠近上下边缘时用这个滚动 */
     var scrollHost: ScrollView? = null
 
-    /** 待办区的屏幕 y 坐标，拖过这条线松手即放回待办 */
-    var pendingZoneTop: Float = Float.MAX_VALUE
+    /** 待办区的屏幕矩形；拖到这里松手就放回待办 */
+    var pendingRect: android.graphics.Rect? = null
 
     var onBlockClick: ((Block) -> Unit)? = null
     var onEmptyLongPress: ((Int) -> Unit)? = null
@@ -84,11 +91,12 @@ class TimelineView @JvmOverloads constructor(
     var onBlockResize: ((Block, Int, Int) -> Unit)? = null
     var onBlockToPending: ((Block) -> Unit)? = null
 
-    val hourHeightPx: Float = dp(58f)
-    private val labelW: Float = dp(46f)
+    val hourHeightPx: Float = ctx.resources.getDimension(R.dimen.timeline_hour)
+    private val labelW: Float = ctx.resources.getDimension(R.dimen.timeline_label)
     private val padTop: Float = dp(8f)
     private val padBottom: Float = dp(12f)
     private val handleBand: Float = dp(11f)
+    private val gapBetweenLanes: Float = dp(3f)
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(ctx, R.color.line)
@@ -99,6 +107,13 @@ class TimelineView @JvmOverloads constructor(
         alpha = 90
         strokeWidth = dp(0.8f)
     }
+    private val pastPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pastText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = dp(26f)
+        color = ContextCompat.getColor(ctx, R.color.textDim)
+        alpha = 45
+        isFakeBoldText = true
+    }
     private val blockPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(ctx, R.color.textDim)
@@ -106,11 +121,11 @@ class TimelineView @JvmOverloads constructor(
     }
     private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(ctx, R.color.text)
-        textSize = dp(13f)
+        textSize = dp(12.5f)
     }
     private val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(ctx, R.color.textDim)
-        textSize = dp(10f)
+        textSize = dp(9.5f)
     }
     private val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(ctx, R.color.now)
@@ -130,6 +145,7 @@ class TimelineView @JvmOverloads constructor(
     private val ghostChip = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val hits = ArrayList<Pair<RectF, Block>>()
+    private val lays = ArrayList<Lay>()
     private val handler = Handler(Looper.getMainLooper())
 
     private var downX = 0f
@@ -141,8 +157,8 @@ class TimelineView @JvmOverloads constructor(
     private var pressed: Block? = null
     private var pressedRect: RectF? = null
 
-    private var mode = 0 // 0 无 1 移动 2 拖上边缘 3 拖下边缘
-    private var pendingResize = 0 // 按在边缘上，等手指动了才算改时长
+    private var mode = 0
+    private var pendingResize = 0
     private var active: Block? = null
     private var ghostStart = 0
     private var ghostEnd = 0
@@ -151,7 +167,6 @@ class TimelineView @JvmOverloads constructor(
 
     private val longPress = Runnable {
         val b = pressed ?: return@Runnable
-        val r = pressedRect ?: return@Runnable
         mode = 1
         active = b
         ghostStart = b.startMin
@@ -171,14 +186,6 @@ class TimelineView @JvmOverloads constructor(
 
     private fun yOf(minute: Int): Float = padTop + minute / 60f * hourHeightPx
 
-    private fun minuteOf(y: Float): Float = (y - padTop) / hourHeightPx * 60f
-
-    fun minuteAt(y: Float): Int {
-        val m = minuteOf(y)
-        return (m / 15f).toInt() * 15
-    }
-
-    /** 不做吸附的分钟数（拖拽时按 5 分钟档位用） */
     private fun minuteAtScreenRaw(rawY: Float): Int {
         val loc = IntArray(2)
         getLocationOnScreen(loc)
@@ -188,7 +195,11 @@ class TimelineView @JvmOverloads constructor(
 
     private fun snap5(min: Int): Int = ((min + 2.5f) / 5).toInt() * 5
 
-    /** 用屏幕坐标换算（拖拽时手指坐标是屏幕坐标）。 */
+    fun minuteAt(y: Float): Int {
+        val m = (y - padTop) / hourHeightPx * 60f
+        return (m / 15f).toInt() * 15
+    }
+
     fun minuteAtScreen(rawY: Float): Int {
         val loc = IntArray(2)
         getLocationOnScreen(loc)
@@ -212,6 +223,51 @@ class TimelineView @JvmOverloads constructor(
         (Color.blue(c) * f).toInt().coerceIn(0, 255)
     )
 
+    /** 按重叠关系分列，算出每块的矩形 */
+    private fun buildLayout(left: Float, right: Float) {
+        lays.clear()
+        hits.clear()
+        val list = blocks.filter { !it.dot }.sortedBy { it.startMin }
+        val contentLeft = left + dp(6f)
+        val contentW = right - contentLeft
+        var i = 0
+        while (i < list.size) {
+            var clusterEnd = list[i].endMin
+            var j = i + 1
+            while (j < list.size && list[j].startMin < clusterEnd) {
+                clusterEnd = max(clusterEnd, list[j].endMin)
+                j++
+            }
+            val n = j - i
+            val laneEnds = ArrayList<Int>()
+            val laneOf = IntArray(n)
+            for (k in 0 until n) {
+                val b = list[i + k]
+                var lane = laneEnds.indexOfFirst { it <= b.startMin }
+                if (lane < 0) {
+                    laneEnds.add(b.endMin)
+                    lane = laneEnds.size - 1
+                } else {
+                    laneEnds[lane] = b.endMin
+                }
+                laneOf[k] = lane
+            }
+            val lanes = max(1, laneEnds.size)
+            val laneW = contentW / lanes
+            for (k in 0 until n) {
+                val b = list[i + k]
+                val l = contentLeft + laneW * laneOf[k]
+                val r = l + laneW - gapBetweenLanes
+                val top = yOf(b.startMin) + dp(1f)
+                val bottom = max(yOf(b.endMin), top + dp(22f)) - dp(1f)
+                val rect = RectF(l, top, r, bottom)
+                lays.add(Lay(b, rect))
+                hits.add(rect to b)
+            }
+            i = j
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val right = width - dp(6f)
@@ -230,75 +286,35 @@ class TimelineView @JvmOverloads constructor(
             canvas.drawLine(left + dp(4f), y, right, y, halfPaint)
         }
 
-        hits.clear()
-        blocks.forEach { b ->
-            val top = yOf(b.startMin)
-            if (b.dot) {
-                dotPaint.color = b.color
-                dotPaint.alpha = 46
-                canvas.drawCircle(right - dp(8f), top, dp(7f), dotPaint)
-                dotPaint.alpha = 255
-                canvas.drawCircle(right - dp(8f), top, dp(3.5f), dotPaint)
-                return@forEach
+        // 已经过去的时间压暗
+        if (pastLimitMin >= 0 && showNow) {
+            val y = yOf(pastLimitMin.coerceIn(0, 1440))
+            pastPaint.color = ContextCompat.getColor(context, R.color.textDim)
+            pastPaint.alpha = 16
+            canvas.drawRect(left, padTop, right, y, pastPaint)
+            if (y > padTop + dp(20f)) {
+                canvas.drawText("已过去", left + dp(10f), padTop + dp(22f), pastText)
             }
-            val bottom = max(yOf(b.endMin), top + dp(22f))
-            val rect = RectF(left + dp(6f), top + dp(1f), right - dp(2f), bottom - dp(1f))
-
-            blockPaint.color = if (b.done) ContextCompat.getColor(context, R.color.done) else b.color
-            blockPaint.alpha = 44
-            canvas.drawRoundRect(rect, dp(6f), dp(6f), blockPaint)
-
-            blockPaint.alpha = 255
-            canvas.drawRoundRect(
-                RectF(rect.left, rect.top, rect.left + dp(3f), rect.bottom),
-                dp(2f), dp(2f), blockPaint
-            )
-
-            val textLeft = rect.left + dp(8f)
-            val avail = rect.width() - dp(10f)
-            val paint = titlePaint
-            val text = TextUtils.ellipsize(b.title, paint, avail, TextUtils.TruncateAt.END).toString()
-            canvas.drawText(text, textLeft, rect.top + dp(15f), paint)
-            if (b.sub != null && rect.height() > dp(34f)) {
-                canvas.drawText(b.sub, textLeft, rect.top + dp(29f), subPaint)
-            }
-            if (b.done) {
-                val ly = rect.top + dp(11f)
-                val p = Paint(blockPaint).apply {
-                    color = ContextCompat.getColor(context, R.color.textDim)
-                    strokeWidth = dp(1f)
-                }
-                canvas.drawLine(textLeft, ly, min(rect.right - dp(8f), textLeft + paint.measureText(text)), ly, p)
-            }
-
-            // 上下边缘的"可拖动"手感条
-            if (editable && !b.done && rect.height() > dp(26f)) {
-                handlePaint.color = darker(blockPaint.color, 0.72f)
-                handlePaint.alpha = 150
-                val inset = dp(26f)
-                canvas.drawRoundRect(
-                    RectF((rect.centerX() - inset / 2), rect.top + dp(2f), (rect.centerX() + inset / 2), rect.top + dp(4f)),
-                    dp(1f), dp(1f), handlePaint
-                )
-                canvas.drawRoundRect(
-                    RectF((rect.centerX() - inset / 2), rect.bottom - dp(4f), (rect.centerX() + inset / 2), rect.bottom - dp(2f)),
-                    dp(1f), dp(1f), handlePaint
-                )
-            }
-            hits.add(rect to b)
         }
 
-        // 待办区落点的暗示线
+        buildLayout(left, right)
+        lays.forEach { lay -> drawBlock(canvas, lay) }
+
+        blocks.filter { it.dot }.forEach { b ->
+            val x = right - dp(8f)
+            val y = yOf(b.startMin)
+            dotPaint.color = b.color
+            dotPaint.alpha = 46
+            canvas.drawCircle(x, y, dp(7f), dotPaint)
+            dotPaint.alpha = 255
+            canvas.drawCircle(x, y, dp(3.5f), dotPaint)
+        }
+
         if (mode == 1 && droppingToPending) {
-            val loc = IntArray(2)
-            getLocationOnScreen(loc)
-            val ly = pendingZoneTop - loc[1]
-            if (ly > 0) {
-                nowPaint.color = ContextCompat.getColor(context, R.color.warn)
-                nowPaint.alpha = 200
-                canvas.drawLine(left, ly, right, ly, nowPaint)
-                nowPaint.alpha = 255
-            }
+            nowPaint.color = ContextCompat.getColor(context, R.color.warn)
+            nowPaint.alpha = 200
+            canvas.drawRect(left, 0f, right, height.toFloat(), nowPaint)
+            nowPaint.alpha = 255
         }
 
         if (dragMin in 0..1440) {
@@ -312,11 +328,65 @@ class TimelineView @JvmOverloads constructor(
         if (mode != 0 && active != null) drawGhost(canvas, left, right)
 
         if (showNow) {
-            val nowMin = T.minutesOf(System.currentTimeMillis())
-            val y = yOf(nowMin)
+            val y = yOf(T.minutesOf(System.currentTimeMillis()))
             nowPaint.color = ContextCompat.getColor(context, R.color.now)
             canvas.drawLine(left, y, right, y, nowPaint)
             canvas.drawCircle(left, y, dp(3f), nowPaint)
+        }
+    }
+
+    private fun drawBlock(canvas: Canvas, lay: Lay) {
+        val b = lay.block
+        val rect = lay.rect
+        blockPaint.color = if (b.done) ContextCompat.getColor(context, R.color.done) else b.color
+        blockPaint.alpha = 44
+        canvas.drawRoundRect(rect, dp(5f), dp(5f), blockPaint)
+
+        blockPaint.alpha = 255
+        canvas.drawRoundRect(
+            RectF(rect.left, rect.top, rect.left + dp(3f), rect.bottom),
+            dp(2f), dp(2f), blockPaint
+        )
+
+        val textLeft = rect.left + dp(7f)
+        val avail = rect.width() - dp(9f)
+        // 分列后列很窄时缩小字号，避免标题挤在一起
+        val oldTitle = titlePaint.textSize
+        val oldSub = subPaint.textSize
+        if (rect.width() < dp(104f)) {
+            titlePaint.textSize = dp(10f)
+            subPaint.textSize = dp(8.5f)
+        }
+        val text = TextUtils.ellipsize(b.title, titlePaint, avail, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(text, textLeft, rect.top + dp(14f), titlePaint)
+
+        if (!b.sub.isNullOrEmpty() && rect.height() > dp(33f) && avail > dp(56f)) {
+            val sub = TextUtils.ellipsize(b.sub, subPaint, avail, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(sub, textLeft, rect.top + dp(27f), subPaint)
+        }
+        titlePaint.textSize = oldTitle
+        subPaint.textSize = oldSub
+        if (b.done) {
+            val ly = rect.top + dp(10f)
+            val p = Paint(blockPaint).apply {
+                color = ContextCompat.getColor(context, R.color.textDim)
+                strokeWidth = dp(1f)
+            }
+            canvas.drawLine(textLeft, ly, min(rect.right - dp(6f), textLeft + titlePaint.measureText(text)), ly, p)
+        }
+
+        if (editable && !b.done && rect.height() > dp(30f) && rect.width() > dp(64f)) {
+            handlePaint.color = darker(blockPaint.color, 0.72f)
+            handlePaint.alpha = 150
+            val inset = dp(18f)
+            canvas.drawRoundRect(
+                RectF(rect.centerX() - inset / 2, rect.top + dp(2f), rect.centerX() + inset / 2, rect.top + dp(4f)),
+                dp(1f), dp(1f), handlePaint
+            )
+            canvas.drawRoundRect(
+                RectF(rect.centerX() - inset / 2, rect.bottom - dp(4f), rect.centerX() + inset / 2, rect.bottom - dp(2f)),
+                dp(1f), dp(1f), handlePaint
+            )
         }
     }
 
@@ -332,7 +402,8 @@ class TimelineView @JvmOverloads constructor(
 
         val label = if (droppingToPending) "松手放回待办区"
         else String.format(
-            java.util.Locale.US, "%02d:%02d–%02d:%02d", ghostStart / 60, ghostStart % 60, ghostEnd / 60, ghostEnd % 60
+            java.util.Locale.US, "%02d:%02d–%02d:%02d",
+            ghostStart / 60, ghostStart % 60, ghostEnd / 60, ghostEnd % 60
         )
         val tw = ghostText.measureText(label)
         val chipH = dp(22f)
@@ -360,8 +431,8 @@ class TimelineView @JvmOverloads constructor(
                 pressed = hit?.second
                 pressedRect = hit?.first
                 mode = 0
-                active = null
                 pendingResize = 0
+                active = null
                 if (hit != null && editable && !hit.second.done) {
                     val (rect, b) = hit
                     val topDist = e.y - rect.top
@@ -380,7 +451,7 @@ class TimelineView @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 lastRawY = e.rawY
                 if (mode != 0) {
-                    if (mode == 1) droppingToPending = e.rawY > pendingZoneTop
+                    if (mode == 1) droppingToPending = inPending(e.rawX, e.rawY)
                     applyDrag(e.rawY)
                     autoScroll(e.rawY)
                     invalidate()
@@ -403,15 +474,19 @@ class TimelineView @JvmOverloads constructor(
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPress)
                 if (mode != 0) {
-                    commit(e.rawY)
+                    commit(e)
                     resetDrag()
                     return true
                 }
                 val moved = hypot((e.x - downX).toDouble(), (e.y - downY).toDouble())
                 if (moved < dp(12f) && System.currentTimeMillis() - downTime < 700) {
                     val b = pressed
-                    if (b != null) onBlockClick?.invoke(b)
-                    else onEmptyLongPress?.invoke(minuteAt(e.y))
+                    if (b != null) {
+                        onBlockClick?.invoke(b)
+                    } else {
+                        val m = minuteAt(e.y)
+                        if (pastLimitMin < 0 || m >= pastLimitMin) onEmptyLongPress?.invoke(m)
+                    }
                     performClick()
                 }
                 pressed = null
@@ -442,22 +517,23 @@ class TimelineView @JvmOverloads constructor(
     private fun applyDrag(rawY: Float) {
         val a = active ?: return
         val m = snap5(minuteAtScreenRaw(rawY))
+        val floorMin = if (pastLimitMin >= 0) pastLimitMin else 0
         when (mode) {
             1 -> {
                 val span = a.endMin - a.startMin
-                val ns = snap5(m - grabOffsetMin).coerceIn(0, max(0, 1440 - span))
+                val ns = snap5(m - grabOffsetMin).coerceIn(floorMin, max(floorMin, 1440 - span))
                 ghostStart = ns
                 ghostEnd = min(1440, ns + span)
             }
             2 -> {
                 val e = a.endMin
-                ghostStart = m.coerceIn(0, max(0, e - 5))
+                ghostStart = m.coerceIn(floorMin, max(floorMin, e - 5))
                 ghostEnd = e
             }
             3 -> {
                 val s = a.startMin
                 ghostStart = s
-                ghostEnd = m.coerceIn(s + 5, 1440)
+                ghostEnd = m.coerceIn(max(s + 5, floorMin), 1440)
             }
         }
     }
@@ -475,16 +551,21 @@ class TimelineView @JvmOverloads constructor(
         }
     }
 
-    private fun commit(rawY: Float) {
+    private fun inPending(rawX: Float, rawY: Float): Boolean {
+        val pr = pendingRect ?: return false
+        return pr.contains(rawX.toInt(), rawY.toInt())
+    }
+
+    private fun commit(e: MotionEvent) {
         val a = active ?: return
         if (mode == 1) {
-            if (rawY > pendingZoneTop) {
+            if (inPending(e.rawX, e.rawY)) {
                 onBlockToPending?.invoke(a)
             } else if (ghostStart != a.startMin) {
                 onBlockMove?.invoke(a, ghostStart)
             }
         } else {
-            if (rawY > pendingZoneTop) return
+            if (inPending(e.rawX, e.rawY)) return
             if (ghostStart != a.startMin || ghostEnd != a.endMin) {
                 onBlockResize?.invoke(a, ghostStart, ghostEnd)
             }
@@ -497,6 +578,7 @@ class TimelineView @JvmOverloads constructor(
         droppingToPending = false
         pressed = null
         pressedRect = null
+        pendingResize = 0
         parent?.requestDisallowInterceptTouchEvent(false)
         invalidate()
     }

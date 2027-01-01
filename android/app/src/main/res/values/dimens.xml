@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="btn_add_size">30dp</dimen>
+    <dimen name="item_pad_h">10dp</dimen>
+    <dimen name="timeline_hour">58dp</dimen>
+    <dimen name="timeline_label">46dp</dimen>
+    <dimen name="split_pad">10dp</dimen>
+</resources>

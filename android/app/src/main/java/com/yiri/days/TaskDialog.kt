@@ -114,6 +114,16 @@ object TaskDialog {
                 }
                 val note = etNote.text.toString().trim().ifEmpty { null }
                 val d = etDur.text.toString().toIntOrNull()?.coerceIn(5, 1440) ?: 60
+                var finalStart = selStart
+                if (finalStart != null &&
+                    T.dayStart(finalStart) == T.dayStart(System.currentTimeMillis()) &&
+                    finalStart < System.currentTimeMillis()
+                ) {
+                    // 今天已经过去的时间点没有意义，直接顺延到现在
+                    finalStart = System.currentTimeMillis() + 60_000L
+                    Toast.makeText(act, "已改到当前时间之后", Toast.LENGTH_SHORT).show()
+                }
+                selStart = finalStart
                 if (src == null) {
                     store.addTask(title, note, prio, selStart, d)
                 } else {

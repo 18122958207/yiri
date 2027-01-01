@@ -18,6 +18,8 @@ interface DragHandler {
 class TodoAdapter(
     private val onClick: (Task) -> Unit,
     private val onLongClick: (Task) -> Unit,
+    private val onTimer: (Task) -> Unit,
+    private val onDone: (Task) -> Unit,
     private val dragHandler: DragHandler
 ) : RecyclerView.Adapter<TodoAdapter.VH>() {
 
@@ -34,6 +36,8 @@ class TodoAdapter(
         val sub: TextView = v.findViewById(R.id.tvSub)
         val bar: View = v.findViewById(R.id.prioBar)
         val grip: TextView = v.findViewById(R.id.tvGrip)
+        val btnTimer: TextView = v.findViewById(R.id.btnTimer)
+        val btnDone: TextView = v.findViewById(R.id.btnDone)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
@@ -56,17 +60,65 @@ class TodoAdapter(
             ContextCompat.getColor(c, if (overdue) R.color.warn else R.color.textDim)
         )
         val bits = ArrayList<String>()
-        if (overdue) bits.add("已过期 · 计划时间没完成")
+        if (overdue) bits.add(if (t.startMs != null) "逾期后已重排" else "已过期未完成")
         bits.add("${Ui.prioLabel(t.prio)}优先级")
         if (!t.note.isNullOrBlank()) bits.add(t.note)
         holder.sub.text = bits.joinToString(" · ")
 
+        holder.btnTimer.setOnClickListener { onTimer(t) }
+        holder.btnDone.setOnClickListener { onDone(t) }
+
         holder.itemView.setOnClickListener { onClick(t) }
-        holder.itemView.setOnLongClickListener {
-            onLongClick(t)
-            true
+
+        // 整行长按即可拖动（不必非要按住右侧的小把手）；轻点仍是打开详情
+        var started = false
+        var downX = 0f
+        var downY = 0f
+        var hold: Runnable? = null
+        holder.itemView.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    started = false
+                    downX = e.rawX
+                    downY = e.rawY
+                    val r = Runnable {
+                        if (!started) {
+                            started = true
+                            v.parent.requestDisallowInterceptTouchEvent(true)
+                            dragHandler.onDown(v, t, downX, downY)
+                        }
+                    }
+                    hold = r
+                    v.postDelayed(r, 320)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (started) dragHandler.onMove(e.rawX, e.rawY)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    hold?.let { v.removeCallbacks(it) }
+                    hold = null
+                    if (started) {
+                        v.parent.requestDisallowInterceptTouchEvent(false)
+                        dragHandler.onUp(e.rawX, e.rawY)
+                    } else {
+                        v.performClick()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    hold?.let { v.removeCallbacks(it) }
+                    hold = null
+                    if (started) dragHandler.onCancel()
+                    v.parent.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
+                else -> false
+            }
         }
 
+        holder.grip.setOnClickListener { onLongClick(t) }
         holder.grip.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {

@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 4
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -26,6 +26,8 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "done_at INTEGER," +
                 "flag INTEGER DEFAULT 0," +
                 "src_id INTEGER DEFAULT 0," +
+                "resched INTEGER DEFAULT 0," +
+                "uuid TEXT," +
                 "created_ms INTEGER," +
                 "updated_ms INTEGER)"
         )
@@ -36,7 +38,8 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "title TEXT," +
                 "start_ms INTEGER," +
                 "end_ms INTEGER," +
-                "paused_ms INTEGER DEFAULT 0)"
+                "paused_ms INTEGER DEFAULT 0," +
+                "uuid TEXT)"
         )
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS records(" +
@@ -45,7 +48,8 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "task_id INTEGER DEFAULT 0," +
                 "title TEXT," +
                 "ts_ms INTEGER," +
-                "detail TEXT)"
+                "detail TEXT," +
+                "uuid TEXT)"
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_start ON tasks(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_start ON sessions(start_ms)")
@@ -57,16 +61,19 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
             "title" to "TEXT", "note" to "TEXT", "prio" to "INTEGER DEFAULT 1",
             "start_ms" to "INTEGER", "dur_min" to "INTEGER DEFAULT 60",
             "done" to "INTEGER DEFAULT 0", "done_at" to "INTEGER",
-            "flag" to "INTEGER DEFAULT 0", "src_id" to "INTEGER DEFAULT 0",
+            "flag" to "INTEGER DEFAULT 0", "src_id" to "INTEGER DEFAULT 0", "resched" to "INTEGER DEFAULT 0",
+            "uuid" to "TEXT",
             "created_ms" to "INTEGER", "updated_ms" to "INTEGER"
         ))
         ensure(db, "sessions", mapOf(
             "task_id" to "INTEGER DEFAULT 0", "title" to "TEXT",
-            "start_ms" to "INTEGER", "end_ms" to "INTEGER", "paused_ms" to "INTEGER DEFAULT 0"
+            "start_ms" to "INTEGER", "end_ms" to "INTEGER", "paused_ms" to "INTEGER DEFAULT 0",
+            "uuid" to "TEXT"
         ))
         ensure(db, "records", mapOf(
             "kind" to "TEXT", "task_id" to "INTEGER DEFAULT 0",
-            "title" to "TEXT", "ts_ms" to "INTEGER", "detail" to "TEXT"
+            "title" to "TEXT", "ts_ms" to "INTEGER", "detail" to "TEXT",
+            "uuid" to "TEXT"
         ))
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_start ON tasks(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_start ON sessions(start_ms)")

@@ -4,53 +4,88 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:paddingStart="12dp"
-    android:paddingEnd="8dp"
-    android:paddingTop="8dp"
-    android:paddingBottom="8dp"
-    android:background="?android:attr/selectableItemBackground">
+    android:paddingStart="@dimen/item_pad_h"
+    android:paddingEnd="4dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
 
     <View
         android:id="@+id/prioBar"
         android:layout_width="3dp"
-        android:layout_height="26dp"
+        android:layout_height="34dp"
         android:background="@color/prioMid" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:layout_marginStart="10dp"
+        android:layout_marginStart="8dp"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tvTitle"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:singleLine="true"
-            android:ellipsize="end"
-            android:textSize="14sp"
-            android:textColor="@color/text" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/tvSub"
+            <TextView
+                android:id="@+id/tvTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="@color/text" />
+
+            <TextView
+                android:id="@+id/tvGrip"
+                android:layout_width="26dp"
+                android:layout_height="22dp"
+                android:gravity="center"
+                android:text="⋮⋮"
+                android:textSize="11sp"
+                android:textColor="@color/textDim" />
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:singleLine="true"
-            android:ellipsize="end"
-            android:textSize="11sp"
-            android:textColor="@color/textDim" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/tvSub"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="10sp"
+                android:textColor="@color/textDim" />
+
+            <TextView
+                android:id="@+id/btnTimer"
+                android:layout_width="28dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="2dp"
+                android:gravity="center"
+                android:background="@drawable/bg_chip"
+                android:text="计"
+                android:textSize="10sp"
+                android:textColor="@color/primary" />
+
+            <TextView
+                android:id="@+id/btnDone"
+                android:layout_width="26dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="3dp"
+                android:gravity="center"
+                android:background="@drawable/bg_chip"
+                android:text="✓"
+                android:textSize="12sp"
+                android:textColor="@color/text" />
+        </LinearLayout>
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/tvGrip"
-        android:layout_width="44dp"
-        android:layout_height="38dp"
-        android:layout_marginStart="4dp"
-        android:background="@drawable/bg_chip"
-        android:gravity="center"
-        android:text="⋮⋮"
-        android:textSize="13sp"
-        android:textColor="@color/textDim" />
 </LinearLayout>

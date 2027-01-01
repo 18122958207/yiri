@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 平板：时间轴格子更高、左侧刻度更宽、按钮更大 -->
+    <dimen name="btn_add_size">38dp</dimen>
+    <dimen name="item_pad_h">14dp</dimen>
+    <dimen name="timeline_hour">76dp</dimen>
+    <dimen name="timeline_label">64dp</dimen>
+    <dimen name="split_pad">14dp</dimen>
+</resources>

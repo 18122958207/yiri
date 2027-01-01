@@ -12,6 +12,29 @@ import java.io.OutputStream
 class Store private constructor(ctx: Context) {
 
     private val helper = Db(ctx.applicationContext)
+
+    init {
+        try { backfillUuids() } catch (e: Exception) { }
+    }
+
+    /** 老数据补 uuid，保证跨设备能对上同一条 */
+    private fun backfillUuids() {
+        listOf("tasks", "sessions", "records").forEach { t ->
+            val ids = ArrayList<Long>()
+            read.rawQuery("SELECT _id FROM $t WHERE uuid IS NULL OR uuid = ''", null).use { c ->
+                while (c.moveToNext()) ids.add(c.getLong(0))
+            }
+            ids.forEach { id ->
+                write.execSQL("UPDATE $t SET uuid = ? WHERE _id = ?", arrayOf<Any>(T.uuid(), id))
+            }
+        }
+    }
+
+    fun uuidOfTask(id: Long): String? {
+        read.rawQuery("SELECT uuid FROM tasks WHERE _id = ?", arrayOf(id.toString())).use { c ->
+            return if (c.moveToFirst()) c.getString(0) else null
+        }
+    }
     private val read: SQLiteDatabase get() = helper.readableDatabase
     private val write: SQLiteDatabase get() = helper.writableDatabase
 
@@ -41,7 +64,8 @@ class Store private constructor(ctx: Context) {
         },
         createdMs = c.getLong(c.getColumnIndexOrThrow("created_ms")),
         flag = c.getInt(c.getColumnIndexOrThrow("flag")),
-        srcId = c.getLong(c.getColumnIndexOrThrow("src_id"))
+        srcId = c.getLong(c.getColumnIndexOrThrow("src_id")),
+        resched = c.getInt(c.getColumnIndexOrThrow("resched"))
     )
 
     private fun query(sql: String, args: Array<String>): List<Task> {
@@ -63,6 +87,11 @@ class Store private constructor(ctx: Context) {
     /** 逾期未完成、需要标红提醒的项（flag=1，且还在待办区未完成） */
     fun overduePending(): List<Task> =
         query("SELECT * FROM tasks WHERE start_ms IS NULL AND done = 0 AND flag = 1 ORDER BY created_ms ASC", emptyArray())
+
+    /** 当天已安排时间轴的任务，按开始时间排 */
+    fun scheduledOfDay(dayStart: Long): List<Task> =
+        query("SELECT * FROM tasks WHERE start_ms IS NOT NULL AND start_ms >= ? AND start_ms < ? ORDER BY start_ms ASC",
+            arrayOf(dayStart.toString(), (dayStart + T.DAY).toString()))
 
     fun doneTasksOfDay(dayStart: Long): List<Task> =
         query("SELECT * FROM tasks WHERE done = 1 AND done_at IS NOT NULL AND done_at >= ? AND done_at < ? ORDER BY done_at ASC",
@@ -90,7 +119,8 @@ class Store private constructor(ctx: Context) {
         startMs: Long?,
         durMin: Int,
         flag: Int = 0,
-        srcId: Long = 0
+        srcId: Long = 0,
+        resched: Int = 0
     ): Long {
         val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
@@ -103,6 +133,7 @@ class Store private constructor(ctx: Context) {
             putNull("done_at")
             put("flag", flag)
             put("src_id", srcId)
+            put("resched", resched)
             put("created_ms", now)
             put("updated_ms", now)
         }
@@ -118,27 +149,28 @@ class Store private constructor(ctx: Context) {
      * 只看 done（是否完成），计过时但没完成也算逾期。
      */
     fun ensureOverdue(now: Long = System.currentTimeMillis()): Int {
+        val today = T.dayStart(now)
         val list = query(
-            "SELECT * FROM tasks WHERE start_ms IS NOT NULL AND done = 0 AND start_ms <= ? ORDER BY start_ms ASC",
-            arrayOf(now.toString())
+            "SELECT * FROM tasks WHERE start_ms IS NOT NULL AND done = 0 AND start_ms >= ? AND start_ms <= ?",
+            arrayOf(today.toString(), now.toString())
         )
         var n = 0
         list.forEach { t ->
             val end = t.startMs!! + t.durMin.toLong() * 60_000L
             if (end > now) return@forEach
-            var dup = 0
+            if (t.resched == 1) return@forEach          // 已经重排过，不再骚扰
+            var copies = 0
             read.rawQuery(
-                "SELECT count(*) FROM tasks WHERE src_id = ? AND start_ms IS NULL AND done = 0",
+                "SELECT count(*) FROM tasks WHERE src_id = ?",
                 arrayOf(t.id.toString())
-            ).use { c -> if (c.moveToNext()) dup = c.getInt(0) }
-            if (dup == 0) {
-                addTask(t.title, t.note, t.prio, null, t.durMin, flag = 1, srcId = t.id)
-                addRecord(
-                    "overdue", t.id, t.title, now,
-                    "超过 ${T.fmtTime(t.startMs!!)} 的计划时间仍未完成，已自动加入待办"
-                )
-                n++
-            }
+            ).use { c -> if (c.moveToNext()) copies = c.getInt(0) }
+            if (copies > 0) return@forEach              // 已经生成过（不论它现在在待办还是已排/已完成）
+            addTask(t.title, t.note, t.prio, null, t.durMin, flag = 1, srcId = t.id)
+            addRecord(
+                "overdue", t.id, t.title, now,
+                "超过 ${T.fmtTime(t.startMs!!)} 的计划时间仍未完成，已自动加入待办"
+            )
+            n++
         }
         return n
     }
@@ -161,6 +193,14 @@ class Store private constructor(ctx: Context) {
     }
 
     fun schedule(id: Long, startMs: Long, durMin: Int, title: String) {
+        val t = getTask(id)
+        if (t != null && t.srcId > 0) {
+            // 这条是逾期派生项，被重新排上时间轴：原任务记为「已重排」，以后不再生成红色待办
+            write.execSQL(
+                "UPDATE tasks SET resched = 1, updated_ms = ? WHERE _id = ?",
+                arrayOf<Any>(System.currentTimeMillis(), t.srcId)
+            )
+        }
         val cv = ContentValues().apply {
             put("start_ms", startMs)
             put("dur_min", durMin)
@@ -169,6 +209,13 @@ class Store private constructor(ctx: Context) {
         }
         write.update("tasks", cv, "_id = ?", arrayOf(id.toString()))
         addRecord("schedule", id, title, startMs, "安排到时间轴 ${T.fmtTime(startMs)}")
+    }
+
+    fun markResched(srcId: Long) {
+        write.execSQL(
+            "UPDATE tasks SET resched = 1, updated_ms = ? WHERE _id = ?",
+            arrayOf<Any>(System.currentTimeMillis(), srcId)
+        )
     }
 
     fun moveToPending(id: Long, title: String) {
@@ -232,7 +279,8 @@ class Store private constructor(ctx: Context) {
     /** 这条计时是否已经收尾（进程被杀时用来清理残留在 SharedPreferences 的状态） */
     fun isSessionClosed(id: Long): Boolean {
         read.rawQuery("SELECT end_ms FROM sessions WHERE _id = ?", arrayOf(id.toString())).use { c ->
-            return c.moveToFirst() && !c.isNull(0)
+            // 行都不在了也当作已收尾，避免残留一个假悬浮窗
+            return !c.moveToFirst() || !c.isNull(0)
         }
     }
 
@@ -360,10 +408,15 @@ class Store private constructor(ctx: Context) {
         root.put("schema", Db.VERSION)
         root.put("exported_at", System.currentTimeMillis())
 
+        val uuidMap = HashMap<Long, String>()
+        read.rawQuery("SELECT _id, uuid FROM tasks", null).use { c ->
+            while (c.moveToNext()) uuidMap[c.getLong(0)] = c.getString(1) ?: ""
+        }
         val tasks = JSONArray()
         allTasks().forEach { t ->
             tasks.put(JSONObject().apply {
                 put("id", t.id)
+                put("uuid", uuidMap[t.id] ?: "")
                 put("title", t.title)
                 put("note", t.note ?: JSONObject.NULL)
                 put("prio", t.prio)
@@ -374,6 +427,7 @@ class Store private constructor(ctx: Context) {
                 put("created_ms", t.createdMs)
                 put("flag", t.flag)
                 put("src_id", t.srcId)
+                put("resched", t.resched)
             })
         }
         root.put("tasks", tasks)
@@ -388,6 +442,8 @@ class Store private constructor(ctx: Context) {
                     put("start_ms", c.getLong(c.getColumnIndexOrThrow("start_ms")))
                     put("end_ms", c.getLong(c.getColumnIndexOrThrow("end_ms")))
                     put("paused_ms", c.getLong(c.getColumnIndexOrThrow("paused_ms")))
+                    put("uuid", c.getString(c.getColumnIndexOrThrow("uuid")) ?: "")
+                    put("task_uuid", uuidMap[c.getLong(c.getColumnIndexOrThrow("task_id"))] ?: "")
                 })
             }
         }
@@ -403,6 +459,8 @@ class Store private constructor(ctx: Context) {
                     put("title", c.getString(c.getColumnIndexOrThrow("title")) ?: "")
                     put("ts_ms", c.getLong(c.getColumnIndexOrThrow("ts_ms")))
                     put("detail", c.getString(c.getColumnIndexOrThrow("detail")) ?: JSONObject.NULL)
+                    put("uuid", c.getString(c.getColumnIndexOrThrow("uuid")) ?: "")
+                    put("task_uuid", uuidMap[c.getLong(c.getColumnIndexOrThrow("task_id"))] ?: "")
                 })
             }
         }
@@ -413,6 +471,142 @@ class Store private constructor(ctx: Context) {
     }
 
     /** 覆盖式导入：清空三张表后按备份内容重建。 */
+    fun exportJsonString(): String {
+        val bo = java.io.ByteArrayOutputStream()
+        exportJson(bo)
+        return bo.toString("UTF-8")
+    }
+
+    /**
+     * 与另一台设备的数据合并（蓝牙收到对方 JSON 后调用）。
+     * 规则：同 uuid 的以 updated_ms 新的为准；没有的就插入；计时以已结束的为准。
+     */
+    fun mergeJson(text: String): String {
+        val root = JSONObject(text)
+        val uuidToId = HashMap<String, Long>()
+        read.rawQuery("SELECT _id, uuid FROM tasks", null).use { c ->
+            while (c.moveToNext()) c.getString(1)?.let { uuidToId[it] = c.getLong(0) }
+        }
+        var added = 0
+        var updated = 0
+
+        write.beginTransaction()
+        try {
+            val tasks = root.optJSONArray("tasks") ?: JSONArray()
+            for (i in 0 until tasks.length()) {
+                val o = tasks.getJSONObject(i)
+                val uuid = o.optString("uuid", "")
+                if (uuid.isBlank()) continue
+                val incUpd = o.optLong("updated_ms", o.optLong("created_ms", 0))
+                val localId = uuidToId[uuid]
+                if (localId == null) {
+                    val cv = ContentValues().apply {
+                        put("title", o.optString("title", ""))
+                        put("note", if (o.isNull("note")) null else o.optString("note"))
+                        put("prio", o.optInt("prio", 1))
+                        if (o.isNull("start_ms")) putNull("start_ms") else put("start_ms", o.getLong("start_ms"))
+                        put("dur_min", o.optInt("dur_min", 60))
+                        put("done", if (o.optBoolean("done", false)) 1 else 0)
+                        if (o.isNull("done_at")) putNull("done_at") else put("done_at", o.getLong("done_at"))
+                        put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
+                        put("flag", o.optInt("flag", 0))
+                        put("src_id", 0)
+                        put("resched", o.optInt("resched", 0))
+                        put("uuid", uuid)
+                        put("updated_ms", incUpd)
+                    }
+                    val newId = write.insert("tasks", null, cv)
+                    if (newId > 0) { uuidToId[uuid] = newId; added++ }
+                } else {
+                    var localUpd = 0L
+                    read.rawQuery("SELECT updated_ms FROM tasks WHERE _id = ?", arrayOf(localId.toString())).use { c ->
+                        if (c.moveToFirst()) localUpd = c.getLong(0)
+                    }
+                    if (incUpd > localUpd) {
+                        val cv = ContentValues().apply {
+                            put("title", o.optString("title", ""))
+                            put("note", if (o.isNull("note")) null else o.optString("note"))
+                            put("prio", o.optInt("prio", 1))
+                            if (o.isNull("start_ms")) putNull("start_ms") else put("start_ms", o.getLong("start_ms"))
+                            put("dur_min", o.optInt("dur_min", 60))
+                            put("done", if (o.optBoolean("done", false)) 1 else 0)
+                            if (o.isNull("done_at")) putNull("done_at") else put("done_at", o.getLong("done_at"))
+                            put("flag", o.optInt("flag", 0))
+                            put("resched", o.optInt("resched", 0))
+                            put("updated_ms", incUpd)
+                        }
+                        write.update("tasks", cv, "_id = ?", arrayOf(localId.toString()))
+                        updated++
+                    }
+                }
+            }
+
+            val sessions = root.optJSONArray("sessions") ?: JSONArray()
+            for (i in 0 until sessions.length()) {
+                val o = sessions.getJSONObject(i)
+                val uuid = o.optString("uuid", "")
+                if (uuid.isBlank()) continue
+                val tid = uuidToId[o.optString("task_uuid", "")] ?: 0L
+                var exists = false
+                var localEnd: Long? = null
+                read.rawQuery("SELECT end_ms FROM sessions WHERE uuid = ?", arrayOf(uuid)).use { c ->
+                    if (c.moveToFirst()) {
+                        exists = true
+                        if (!c.isNull(0)) localEnd = c.getLong(0)
+                    }
+                }
+                val incEnd = if (o.isNull("end_ms")) null else o.getLong("end_ms")
+                if (!exists) {
+                    val cv = ContentValues().apply {
+                        put("task_id", tid)
+                        put("title", o.optString("title", ""))
+                        put("start_ms", o.optLong("start_ms", 0))
+                        if (incEnd == null) putNull("end_ms") else put("end_ms", incEnd)
+                        put("paused_ms", o.optLong("paused_ms", 0))
+                        put("uuid", uuid)
+                    }
+                    write.insert("sessions", null, cv)
+                    added++
+                } else if (localEnd == null && incEnd != null) {
+                    val cv = ContentValues().apply {
+                        put("task_id", tid)
+                        put("end_ms", incEnd)
+                        put("paused_ms", o.optLong("paused_ms", 0))
+                    }
+                    write.update("sessions", cv, "uuid = ?", arrayOf(uuid))
+                    updated++
+                }
+            }
+
+            val records = root.optJSONArray("records") ?: JSONArray()
+            for (i in 0 until records.length()) {
+                val o = records.getJSONObject(i)
+                val uuid = o.optString("uuid", "")
+                if (uuid.isBlank()) continue
+                var exists = false
+                read.rawQuery("SELECT 1 FROM records WHERE uuid = ?", arrayOf(uuid)).use { c ->
+                    exists = c.moveToFirst()
+                }
+                if (!exists) {
+                    val cv = ContentValues().apply {
+                        put("kind", o.optString("kind", ""))
+                        put("task_id", uuidToId[o.optString("task_uuid", "")] ?: 0L)
+                        put("title", o.optString("title", ""))
+                        put("ts_ms", o.optLong("ts_ms", 0))
+                        put("detail", if (o.isNull("detail")) null else o.optString("detail"))
+                        put("uuid", uuid)
+                    }
+                    write.insert("records", null, cv)
+                    added++
+                }
+            }
+            write.setTransactionSuccessful()
+        } finally {
+            write.endTransaction()
+        }
+        return "合并完成：新增 $added 条，更新 $updated 条"
+    }
+
     fun importJson(input: InputStream): String {
         val text = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
         val root = JSONObject(text)
@@ -438,6 +632,8 @@ class Store private constructor(ctx: Context) {
                     put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
                     put("flag", o.optInt("flag", 0))
                     put("src_id", o.optLong("src_id", 0))
+                    put("resched", o.optInt("resched", 0))
+                    put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
                 }
                 db.insert("tasks", null, cv)
             }
@@ -452,6 +648,7 @@ class Store private constructor(ctx: Context) {
                     put("start_ms", o.optLong("start_ms", 0))
                     if (o.isNull("end_ms")) putNull("end_ms") else put("end_ms", o.getLong("end_ms"))
                     put("paused_ms", o.optLong("paused_ms", 0))
+                    put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
                 }
                 db.insert("sessions", null, cv)
             }
@@ -466,6 +663,7 @@ class Store private constructor(ctx: Context) {
                     put("title", o.optString("title", ""))
                     put("ts_ms", o.optLong("ts_ms", 0))
                     put("detail", if (o.isNull("detail")) null else o.optString("detail"))
+                    put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
                 }
                 db.insert("records", null, cv)
             }

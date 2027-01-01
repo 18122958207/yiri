@@ -49,6 +49,34 @@ object Prefs {
         else -> "跟随系统"
     }
 
+    /** 0 = 1:1，1 = 时间轴 2 : 待办 1，2 = 时间轴 1 : 待办 2 */
+    fun ratioIndex(c: Context): Int = sp(c).getInt("ratio", 0)
+
+    fun setRatioIndex(c: Context, i: Int) {
+        sp(c).edit().putInt("ratio", i).apply()
+    }
+
+    fun ratioLabel(c: Context): String = "两区 " + when (ratioIndex(c)) {
+        1 -> "时间轴 2 : 待办 1"
+        2 -> "时间轴 1 : 待办 2"
+        else -> "时间轴 1 : 待办 1"
+    }
+
+    fun ratioWeights(c: Context): Pair<Float, Float> = when (ratioIndex(c)) {
+        1 -> 2f to 1f
+        2 -> 1f to 2f
+        else -> 1f to 1f
+    }
+
+    /** 待办区放在下半屏（false）还是上半屏（true） */
+    fun bottomOnTop(c: Context): Boolean = sp(c).getBoolean("bottom_top", false)
+
+    fun setBottomOnTop(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean("bottom_top", v).apply()
+    }
+
+    fun positionLabel(c: Context): String = if (bottomOnTop(c)) "待办区在前" else "时间轴在前"
+
     fun remindOn(c: Context): Boolean = sp(c).getBoolean("remind", true)
 
     fun setRemindOn(c: Context, on: Boolean) {

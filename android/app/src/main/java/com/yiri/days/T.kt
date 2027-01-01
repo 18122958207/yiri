@@ -71,4 +71,6 @@ object T {
             else -> if (diff > 0) "第 ${diff + 1} 天" else "${-diff} 天前"
         }
     }
+
+    fun uuid(): String = java.util.UUID.randomUUID().toString()
 }

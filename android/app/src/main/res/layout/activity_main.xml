@@ -20,7 +20,7 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
+                android:layout_height="50dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingStart="4dp"
@@ -28,7 +28,7 @@
 
                 <TextView
                     android:id="@+id/btnPrev"
-                    android:layout_width="30dp"
+                    android:layout_width="28dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
                     android:text="@string/prev"
@@ -56,7 +56,6 @@
                         android:id="@+id/tvSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="1dp"
                         android:singleLine="true"
                         android:textSize="10sp"
                         android:textColor="@color/textDim" />
@@ -64,7 +63,7 @@
 
                 <TextView
                     android:id="@+id/btnNext"
-                    android:layout_width="28dp"
+                    android:layout_width="26dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
                     android:text="@string/next"
@@ -73,8 +72,8 @@
 
                 <TextView
                     android:id="@+id/btnToday"
-                    android:layout_width="42dp"
-                    android:layout_height="28dp"
+                    android:layout_width="40dp"
+                    android:layout_height="27dp"
                     android:gravity="center"
                     android:background="@drawable/bg_chip_sel"
                     android:text="今天"
@@ -84,7 +83,7 @@
 
                 <TextView
                     android:id="@+id/btnMore"
-                    android:layout_width="28dp"
+                    android:layout_width="26dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
                     android:text="@string/more"
@@ -92,11 +91,10 @@
                     android:textColor="@color/textDim" />
             </LinearLayout>
 
-            <!-- 到点提醒条 -->
             <LinearLayout
                 android:id="@+id/layDue"
                 android:layout_width="match_parent"
-                android:layout_height="32dp"
+                android:layout_height="30dp"
                 android:layout_marginStart="10dp"
                 android:layout_marginEnd="10dp"
                 android:layout_marginBottom="4dp"
@@ -120,7 +118,7 @@
                 <TextView
                     android:id="@+id/btnDueDone"
                     android:layout_width="wrap_content"
-                    android:layout_height="26dp"
+                    android:layout_height="24dp"
                     android:paddingStart="10dp"
                     android:paddingEnd="10dp"
                     android:gravity="center"
@@ -129,120 +127,194 @@
                     android:textColor="@color/primary" />
             </LinearLayout>
 
-            <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="2"
-                android:layout_marginStart="10dp"
-                android:layout_marginEnd="10dp"
-                android:layout_marginTop="2dp">
-
-                <ScrollView
-                    android:id="@+id/scroll"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/bg_card"
-                    android:scrollbars="none"
-                    android:paddingBottom="6dp"
-                    android:clipToPadding="false">
-
-                    <com.yiri.days.TimelineView
-                        android:id="@+id/timeline"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                </ScrollView>
-
-                <TextView
-                    android:id="@+id/btnCopy"
-                    android:layout_width="wrap_content"
-                    android:layout_height="26dp"
-                    android:layout_gravity="top|end"
-                    android:layout_margin="8dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:gravity="center"
-                    android:background="@drawable/bg_chip"
-                    android:text="复制→明天"
-                    android:textSize="10sp"
-                    android:textColor="@color/primary" />
-            </FrameLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="8dp" />
-
+            <!-- 上下分区，比例与位置可在设置里改 -->
             <LinearLayout
-                android:id="@+id/cardTodo"
+                android:id="@+id/splitBox"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:layout_marginStart="10dp"
-                android:layout_marginEnd="10dp"
-                android:layout_marginBottom="6dp"
                 android:orientation="vertical"
-                android:background="@drawable/bg_card">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="38dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="8dp">
-
-                    <TextView
-                        android:id="@+id/tvTodoTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="待办"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:layout_marginStart="8dp"
-                        android:singleLine="true"
-                        android:ellipsize="end"
-                        android:text="按住 ⋮⋮ 拖到时间轴"
-                        android:textSize="10sp"
-                        android:textColor="@color/textDim" />
-
-                    <TextView
-                        android:id="@+id/btnAdd"
-                        android:layout_width="34dp"
-                        android:layout_height="30dp"
-                        android:gravity="center"
-                        android:background="@drawable/bg_chip"
-                        android:text="@string/add"
-                        android:textSize="17sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/primary" />
-                </LinearLayout>
+                android:paddingStart="@dimen/split_pad"
+                android:paddingEnd="@dimen/split_pad">
 
                 <FrameLayout
+                    android:id="@+id/boxTimeline"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent">
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginBottom="6dp">
 
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/rvTodo"
+                    <ScrollView
+                        android:id="@+id/scroll"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
-                        android:clipToPadding="false"
+                        android:background="@drawable/bg_card"
+                        android:scrollbars="none"
                         android:paddingBottom="6dp"
-                        android:scrollbars="vertical" />
+                        android:clipToPadding="false">
+
+                        <com.yiri.days.TimelineView
+                            android:id="@+id/timeline"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+                    </ScrollView>
 
                     <TextView
-                        android:id="@+id/tvTodoEmpty"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
+                        android:id="@+id/btnCopy"
+                        android:layout_width="wrap_content"
+                        android:layout_height="24dp"
+                        android:layout_gravity="top|end"
+                        android:layout_margin="7dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
                         android:gravity="center"
-                        android:text="还没有待办，点右上角 ＋ 新建"
-                        android:textSize="12sp"
-                        android:textColor="@color/textDim" />
+                        android:background="@drawable/bg_chip"
+                        android:text="复制→明天"
+                        android:textSize="10sp"
+                        android:textColor="@color/primary"
+                        android:visibility="gone" />
                 </FrameLayout>
+
+                <LinearLayout
+                    android:id="@+id/boxBottom"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                    <!-- 左：已安排 -->
+                    <LinearLayout
+                        android:id="@+id/cardPlan"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:background="@drawable/bg_card">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="34dp"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="8dp">
+
+                            <TextView
+                                android:id="@+id/tvPlanTitle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:singleLine="true"
+                                android:ellipsize="end"
+                                android:text="已安排"
+                                android:textSize="13sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/text" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="点行操作"
+                                android:textSize="9sp"
+                                android:textColor="@color/textDim" />
+                        </LinearLayout>
+
+                        <FrameLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent">
+
+                            <androidx.recyclerview.widget.RecyclerView
+                                android:id="@+id/rvPlan"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:clipToPadding="false"
+                                android:paddingBottom="6dp"
+                                android:scrollbars="vertical" />
+
+                            <TextView
+                                android:id="@+id/tvPlanEmpty"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:gravity="center"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="8dp"
+                                android:text="时间轴还空着"
+                                android:textSize="11sp"
+                                android:textColor="@color/textDim" />
+                        </FrameLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/gapMid"
+                        android:layout_width="6dp"
+                        android:layout_height="match_parent" />
+
+                    <!-- 右：自由 -->
+                    <LinearLayout
+                        android:id="@+id/cardFree"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:background="@drawable/bg_card">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="34dp"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="6dp">
+
+                            <TextView
+                                android:id="@+id/tvTodoTitle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:singleLine="true"
+                                android:ellipsize="end"
+                                android:text="自由"
+                                android:textSize="13sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/text" />
+
+                            <TextView
+                                android:id="@+id/btnAdd"
+                                android:layout_width="@dimen/btn_add_size"
+                                android:layout_height="26dp"
+                                android:gravity="center"
+                                android:background="@drawable/bg_chip"
+                                android:text="@string/add"
+                                android:textSize="15sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/primary" />
+                        </LinearLayout>
+
+                        <FrameLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent">
+
+                            <androidx.recyclerview.widget.RecyclerView
+                                android:id="@+id/rvTodo"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:clipToPadding="false"
+                                android:paddingBottom="6dp"
+                                android:scrollbars="vertical" />
+
+                            <TextView
+                                android:id="@+id/tvTodoEmpty"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:gravity="center"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="8dp"
+                                android:text="没有空闲任务"
+                                android:textSize="11sp"
+                                android:textColor="@color/textDim" />
+                        </FrameLayout>
+                    </LinearLayout>
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
@@ -257,7 +329,7 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
+                android:layout_height="50dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingStart="4dp"
@@ -265,7 +337,7 @@
 
                 <TextView
                     android:id="@+id/btnPrevR"
-                    android:layout_width="30dp"
+                    android:layout_width="28dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
                     android:text="@string/prev"
@@ -293,7 +365,6 @@
                         android:id="@+id/tvSubR"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="1dp"
                         android:singleLine="true"
                         android:textSize="10sp"
                         android:textColor="@color/textDim" />
@@ -301,7 +372,7 @@
 
                 <TextView
                     android:id="@+id/btnNextR"
-                    android:layout_width="28dp"
+                    android:layout_width="26dp"
                     android:layout_height="match_parent"
                     android:gravity="center"
                     android:text="@string/next"
@@ -310,8 +381,8 @@
 
                 <TextView
                     android:id="@+id/btnTodayR"
-                    android:layout_width="42dp"
-                    android:layout_height="28dp"
+                    android:layout_width="40dp"
+                    android:layout_height="27dp"
                     android:gravity="center"
                     android:background="@drawable/bg_chip_sel"
                     android:text="今天"
@@ -320,91 +391,96 @@
                     android:visibility="gone" />
             </LinearLayout>
 
-            <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="2"
-                android:layout_marginStart="10dp"
-                android:layout_marginEnd="10dp">
-
-                <ScrollView
-                    android:id="@+id/scrollR"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/bg_card"
-                    android:scrollbars="none"
-                    android:paddingBottom="6dp"
-                    android:clipToPadding="false">
-
-                    <com.yiri.days.TimelineView
-                        android:id="@+id/timelineR"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                </ScrollView>
-            </FrameLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="8dp" />
-
             <LinearLayout
+                android:id="@+id/splitBoxR"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:layout_marginStart="10dp"
-                android:layout_marginEnd="10dp"
                 android:orientation="vertical"
-                android:background="@drawable/bg_card">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="38dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="10dp">
-
-                    <TextView
-                        android:id="@+id/tvListTitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:singleLine="true"
-                        android:ellipsize="end"
-                        android:text="今日记录"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="可改 · 可删"
-                        android:textSize="10sp"
-                        android:textColor="@color/textDim" />
-                </LinearLayout>
+                android:paddingStart="@dimen/split_pad"
+                android:paddingEnd="@dimen/split_pad">
 
                 <FrameLayout
+                    android:id="@+id/boxRTimeline"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent">
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginBottom="6dp">
 
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/rvRecords"
+                    <ScrollView
+                        android:id="@+id/scrollR"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
-                        android:clipToPadding="false"
+                        android:background="@drawable/bg_card"
+                        android:scrollbars="none"
                         android:paddingBottom="6dp"
-                        android:scrollbars="vertical" />
+                        android:clipToPadding="false">
 
-                    <TextView
-                        android:id="@+id/tvEmptyR"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:text="这一天还没有记录"
-                        android:textSize="12sp"
-                        android:textColor="@color/textDim" />
+                        <com.yiri.days.TimelineView
+                            android:id="@+id/timelineR"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+                    </ScrollView>
                 </FrameLayout>
+
+                <LinearLayout
+                    android:id="@+id/boxRList"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="34dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="10dp">
+
+                        <TextView
+                            android:id="@+id/tvListTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:singleLine="true"
+                            android:ellipsize="end"
+                            android:text="今日记录"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/text" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="可改 · 可删"
+                            android:textSize="9sp"
+                            android:textColor="@color/textDim" />
+                    </LinearLayout>
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent">
+
+                        <androidx.recyclerview.widget.RecyclerView
+                            android:id="@+id/rvRecords"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:clipToPadding="false"
+                            android:paddingBottom="6dp"
+                            android:scrollbars="vertical" />
+
+                        <TextView
+                            android:id="@+id/tvEmptyR"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:gravity="center"
+                            android:text="这一天还没有记录"
+                            android:textSize="11sp"
+                            android:textColor="@color/textDim" />
+                    </FrameLayout>
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
@@ -429,7 +505,7 @@
         <LinearLayout
             android:id="@+id/nav"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
+            android:layout_height="52dp"
             android:orientation="horizontal"
             android:background="@color/navBg">
 
@@ -451,9 +527,9 @@
                     android:id="@+id/tvNavTodo"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
+                    android:layout_marginTop="4dp"
                     android:text="待办"
-                    android:textSize="13sp"
+                    android:textSize="12sp"
                     android:textColor="@color/text" />
             </LinearLayout>
 
@@ -476,9 +552,9 @@
                     android:id="@+id/tvNavReview"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
+                    android:layout_marginTop="4dp"
                     android:text="一日"
-                    android:textSize="13sp"
+                    android:textSize="12sp"
                     android:textColor="@color/text" />
             </LinearLayout>
 
@@ -501,9 +577,9 @@
                     android:id="@+id/tvNavSettings"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
+                    android:layout_marginTop="4dp"
                     android:text="设置"
-                    android:textSize="13sp"
+                    android:textSize="12sp"
                     android:textColor="@color/text" />
             </LinearLayout>
         </LinearLayout>
