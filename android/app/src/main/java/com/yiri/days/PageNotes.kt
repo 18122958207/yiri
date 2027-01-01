@@ -7,9 +7,16 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -68,6 +75,27 @@ private fun MainActivity.noteMatches(n: Note, q: String): Boolean {
     if (n.body.contains(q, ignoreCase = true)) return true
     val files = runCatching { store.noteFiles(n.uuid ?: "") }.getOrDefault(emptyList())
     return files.any { it.name.contains(q, ignoreCase = true) }
+}
+
+/** 把搜索关键词在文字里出现的地方高亮：蓝字 + 浅蓝底 + 加粗 */
+private fun MainActivity.highlightMatches(text: CharSequence, q: String): CharSequence {
+    if (q.isEmpty()) return text
+    val src = text.toString()
+    val sp = SpannableString(src)
+    var from = 0
+    var guard = 0
+    while (guard++ < 200) {
+        val i = src.indexOf(q, from, ignoreCase = true)
+        if (i < 0) break
+        val end = (i + q.length).coerceAtMost(src.length)
+        if (i < end) {
+            sp.setSpan(BackgroundColorSpan(col(R.color.primarySoft)), i, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(ForegroundColorSpan(col(R.color.primary)), i, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(StyleSpan(Typeface.BOLD), i, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        from = end.coerceAtLeast(i + 1)
+    }
+    return sp
 }
 
 private fun MainActivity.renderNoteList(box: LinearLayout, all: List<Note>) {
@@ -190,8 +218,9 @@ internal fun MainActivity.noteCard(n: Note): View {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
+    val q = noteQuery.trim()
     headRow.addView(TextView(this).apply {
-        text = n.title.ifBlank { "（无标题）" }
+        text = highlightMatches(n.title.ifBlank { "（无标题）" }, q)
         textSize = 15f
         setTypeface(null, Typeface.BOLD)
         setTextColor(col(R.color.text))
@@ -208,9 +237,18 @@ internal fun MainActivity.noteCard(n: Note): View {
     })
     card.addView(headRow)
 
-    val body = n.body.trim()
+    var body = n.body.trim()
+    // 搜索命中的位置靠后时，预览从命中处附近截一段出来，保证高亮看得到
+    if (q.isNotEmpty() && body.isNotEmpty()) {
+        val hit = body.indexOf(q, ignoreCase = true)
+        if (hit > 40) {
+            val from = (hit - 20).coerceAtLeast(0)
+            val to = (hit + q.length + 60).coerceAtMost(body.length)
+            body = "…" + body.substring(from, to).replace('\n', ' ') + "…"
+        }
+    }
     card.addView(TextView(this).apply {
-        text = if (body.isEmpty()) "（没有正文）" else body
+        text = if (body.isEmpty()) "（没有正文）" else highlightMatches(body, q)
         textSize = 12.5f
         setTextColor(col(R.color.textDim))
         maxLines = 3
@@ -220,6 +258,18 @@ internal fun MainActivity.noteCard(n: Note): View {
 
     // 附件摘要：图片 / 文件各几个，缺二进制的标「待同步」
     val files = runCatching { store.noteFiles(n.uuid ?: "") }.getOrDefault(emptyList())
+    // 搜索时附件名命中的也单独列出来并高亮
+    if (q.isNotEmpty() && files.isNotEmpty()) {
+        val hitFiles = files.filter { it.name.contains(q, ignoreCase = true) }
+        if (hitFiles.isNotEmpty()) {
+            card.addView(TextView(this).apply {
+                text = highlightMatches("📎 " + hitFiles.take(3).joinToString("、") { it.name }, q)
+                textSize = 11f
+                setTextColor(col(R.color.textDim))
+                setPadding(0, p(5), 0, 0)
+            })
+        }
+    }
     if (files.isNotEmpty()) {
         val img = files.count { it.isImage }
         val other = files.size - img
@@ -297,6 +347,13 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         setBackgroundColor(col(R.color.panel))
     }
 
+    val tvAuto = TextView(this).apply {
+        textSize = 10f
+        setTextColor(col(R.color.textDim))
+        visibility = View.GONE
+        setPadding(p(6), 0, p(2), 0)
+    }
+
     val etTitle = EditText(this).apply {
         hint = "标题"
         textSize = 16f
@@ -365,6 +422,51 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         files.forEach { f -> attachBox.addView(noteFileRow(f) { saveNow(); reloadAttach() }) }
     }
 
+    // ---- 自动保存：编辑中有改动就排一个 1 分钟后的保存；期间继续改不会重复排，
+    //      到点保存一次后再有改动才重新计下一分钟 ----
+    val autoHandler = Handler(Looper.getMainLooper())
+    var autoPosted = false
+    lateinit var autoRunnable: Runnable
+    fun scheduleAuto() {
+        if (autoPosted) return
+        autoPosted = true
+        autoHandler.postDelayed(autoRunnable, 60_000L)
+    }
+    autoRunnable = object : Runnable {
+        override fun run() {
+            autoPosted = false
+            val t = etTitle.text.toString()
+            val b = etBody.text.toString()
+            if (t == lastTitle && b == lastBody) return
+            val wasNew = curId <= 0L
+            val id = saveNow()
+            if (id > 0L) {
+                if (wasNew) reloadAttach()
+                tvAuto.text = "已自动保存 " + T.fmtTime(System.currentTimeMillis())
+                tvAuto.visibility = View.VISIBLE
+                syncChanged()
+                refreshNotes()
+            } else {
+                scheduleAuto()
+            }
+        }
+    }
+    val autoWatcher = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable?) {
+            val t = etTitle.text.toString()
+            val b = etBody.text.toString()
+            if (t != lastTitle || b != lastBody) scheduleAuto()
+        }
+    }
+    etTitle.addTextChangedListener(autoWatcher)
+    etBody.addTextChangedListener(autoWatcher)
+    fun cancelAuto() {
+        autoHandler.removeCallbacks(autoRunnable)
+        autoPosted = false
+    }
+
     fun addUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         val id = saveNow()
@@ -396,6 +498,7 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         setTextColor(col(R.color.primary))
         setPadding(p(6), p(8), p(10), p(8))
         setOnClickListener {
+            cancelAuto()
             saveNow()
             refreshNotes()
             syncChanged()
@@ -415,7 +518,10 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         setTextColor(col(R.color.primary))
         setPadding(p(10), p(8), p(6), p(8))
         setOnClickListener {
+            cancelAuto()
             saveNow()
+            tvAuto.text = "已保存 " + T.fmtTime(System.currentTimeMillis())
+            tvAuto.visibility = View.VISIBLE
             refreshNotes()
             syncChanged()
             Toast.makeText(this@openNoteEditor, "已保存", Toast.LENGTH_SHORT).show()
@@ -423,6 +529,7 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
     }
     bar.addView(btnBack)
     bar.addView(tvBarTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    bar.addView(tvAuto)
     bar.addView(btnSave)
     root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -481,6 +588,7 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
     dlg.setContentView(root)
     dlg.setCanceledOnTouchOutside(false)
     dlg.setOnDismissListener {
+        cancelAuto()
         saveNow()
         refreshNotes()
         syncChanged()

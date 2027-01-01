@@ -471,7 +471,7 @@ internal fun MainActivity.buildSettings() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.16.16", "ver") { about() }
+            addRow(c, "版本", "3.16.17", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
