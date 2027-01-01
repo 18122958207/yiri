@@ -144,6 +144,7 @@ class MainActivity : AppCompatActivity() {
             runCatching { NowNotify.update(this@MainActivity, store) }
             timeline.invalidate()
             timelineR.invalidate()
+            runCatching { FloatNow.refresh() }
             handler.postDelayed(this, 30_000)
         }
     }
@@ -639,11 +640,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
+        // 起始时间被改过、或 day 是旧起点算出来的，这里拉回「同一自然日 + 当前起点」
+        runCatching { day = T.dayStartOf(T.dateOf(day)) }
         runCatching { ensureCycles() }
         refreshTodo()
         if (page == Page.REVIEW) refreshReview()
         if (page == Page.SETTINGS) safeBuildSettings()
         if (page == Page.TREE) refreshTree()
+        runCatching { FloatNow.sync(this, store) }
         runCatching { NowNotify.update(this, store) }
     }
 
@@ -2202,6 +2206,62 @@ class MainActivity : AppCompatActivity() {
         card.addView(row)
         settingsBox.addView(card)
 
+        addSection("悬浮窗（浮在别的 App 上面）")
+        addCard().let { c ->
+            addRow(
+                c, "显示悬浮窗",
+                if (Prefs.floatOn(this)) "开" else "关", "float_on"
+            ) {
+                if (Prefs.floatOn(this)) {
+                    Prefs.setFloatOn(this, false)
+                    FloatNow.hide()
+                    safeBuildSettings()
+                } else {
+                    Prefs.setFloatOn(this, true)
+                    if (!FloatNow.canDraw(this)) {
+                        AlertDialog.Builder(this)
+                            .setTitle("需要「显示在其他应用上层」权限")
+                            .setMessage("安卓要求先手动授权一次，悬浮窗才能浮在别的 App 上面。点「去授权」，打开「一日」后面的开关，返回即可。")
+                            .setPositiveButton("去授权") { _, _ -> FloatNow.askPermission(this) }
+                            .setNegativeButton("算了", null)
+                            .show()
+                    } else {
+                        FloatNow.sync(this, store)
+                        safeBuildSettings()
+                    }
+                }
+            }
+            val a = Prefs.floatAlpha(this)
+            addRow(c, "透明度", "$a%", "float_alpha") {
+                val next = when {
+                    a <= 40 -> 70
+                    a <= 70 -> 100
+                    else -> 40
+                }
+                Prefs.setFloatAlpha(this, next)
+                FloatNow.styled()
+                safeBuildSettings()
+            }
+            addRow(c, "大小", when (Prefs.floatSize(this)) { 0 -> "小"; 2 -> "大"; else -> "中" }, "float_size") {
+                val next = (Prefs.floatSize(this) + 1) % 3
+                Prefs.setFloatSize(this, next)
+                FloatNow.styled()
+                safeBuildSettings()
+            }
+            addRow(c, "回到右上角", "›", "float_pos") {
+                FloatNow.resetPosition(this)
+                Toast.makeText(this, "已放回右上角", Toast.LENGTH_SHORT).show()
+            }
+            c.addView(TextView(this).apply {
+                text = "实时显示现在该做什么；没有正在做的就显示接下来那一项。" +
+                    "点右上角 × 收成一条小胶囊，点胶囊展开；长按拖动换位置；点卡片回到 App。"
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.textDim))
+                setPadding(dp(14), 0, dp(14), dp(10))
+            })
+            c
+        }.let { settingsBox.addView(it) }
+
         addSection("同步（蓝牙，不需要联网）")
         addCard().also { c ->
             addRow(c, "蓝牙状态", BtSync.stateText(this), "bt") { askEnableBt() }
@@ -2374,6 +2434,8 @@ class MainActivity : AppCompatActivity() {
                     .setItems(labels) { _, which ->
                         Prefs.setDayStartHour(this, which)
                         T.startHour = which
+                        // 起点变了，「这一天」的 0 分钟也跟着变；不重算会让拖动落点按旧起点算
+                        day = T.dayStartOf(T.dateOf(day))
                         refresh()
                         safeBuildSettings()
                     }
@@ -2394,7 +2456,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "2.7", "ver") { about() }
+            addRow(c, "版本", "2.9", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -2761,6 +2823,8 @@ class MainActivity : AppCompatActivity() {
         runCatching { NowNotify.update(this, store) }
         runCatching { startAutoSync() }
         runCatching { startLanSync() }
+        // 从「授权悬浮窗」返回时这里会把窗口补上
+        runCatching { FloatNow.sync(this, store) }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
     }

@@ -34,6 +34,18 @@ object T {
         return mins.coerceIn(0, 1439)
     }
 
+    /**
+     * 钟点（09:00 这种）→ 当天内部的分钟（从「一天的起始时间」算起）。
+     * 起始时间是 04:00 时，09:00 的分钟是 300 而不是 540。
+     */
+    fun minOfClock(hour: Int, min: Int = 0): Int {
+        val m = (hour * 60 + min - startHour * 60) % 1440
+        return if (m < 0) m + 1440 else m
+    }
+
+    /** 当天内部分钟 → 钟点分钟（0..1439），方便显示 */
+    fun clockOfMin(minute: Int): Int = (minute + startHour * 60) % 1440
+
     fun at(dayStartMs: Long, minute: Int): Long {
         val m = minute.coerceIn(0, 1439)
         return dayStartMs + m * 60000L

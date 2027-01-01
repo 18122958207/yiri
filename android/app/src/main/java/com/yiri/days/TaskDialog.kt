@@ -69,15 +69,15 @@ object TaskDialog {
 
         btnDate.setOnClickListener {
             val cur = selStart
-            Pickers.date(act, cur ?: T.at(defaultDay, 540)) { picked ->
+            Pickers.date(act, cur ?: T.at(defaultDay, T.minOfClock(9))) { picked ->
                 val dayStart = T.dayStart(picked)
-                selStart = if (cur != null) T.at(dayStart, T.minutesOf(cur)) else T.at(dayStart, 540)
+                selStart = if (cur != null) T.at(dayStart, T.minutesOf(cur)) else T.at(dayStart, T.minOfClock(9))
                 renderTime()
             }
         }
 
         btnTime.setOnClickListener {
-            Pickers.timeOnly(act, selStart ?: T.at(defaultDay, 540)) { picked ->
+            Pickers.timeOnly(act, selStart ?: T.at(defaultDay, T.minOfClock(9))) { picked ->
                 selStart = picked
                 renderTime()
             }

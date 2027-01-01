@@ -147,6 +147,31 @@ object Prefs {
         sp(c).edit().putBoolean("lan_sync", on).apply()
     }
 
+    // ---------- 跨应用悬浮窗 ----------
+
+    fun floatOn(c: Context): Boolean = sp(c).getBoolean("float_on", false)
+
+    fun setFloatOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("float_on", v).apply()
+
+    /** 透明度 30~100 */
+    fun floatAlpha(c: Context): Int = sp(c).getInt("float_alpha", 90)
+
+    fun setFloatAlpha(c: Context, v: Int) = sp(c).edit().putInt("float_alpha", v).apply()
+
+    /** 0 小 / 1 中 / 2 大 */
+    fun floatSize(c: Context): Int = sp(c).getInt("float_size", 1)
+
+    fun setFloatSize(c: Context, v: Int) = sp(c).edit().putInt("float_size", v).apply()
+
+    /** 上次拖到的位置，-1 表示还没拖过（用默认右上角） */
+    fun floatX(c: Context): Int = sp(c).getInt("float_x", -1)
+
+    fun floatY(c: Context): Int = sp(c).getInt("float_y", -1)
+
+    fun setFloatPos(c: Context, x: Int, y: Int) {
+        sp(c).edit().putInt("float_x", x).putInt("float_y", y).apply()
+    }
+
     /** 手动填的对方地址（热点/路由器挡了广播时兜底），可多个，逗号分隔 */
     fun lanPeer(c: Context): String = sp(c).getString("lan_peer", "") ?: ""
 
