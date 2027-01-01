@@ -98,7 +98,7 @@ class WeekView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
             canvas.drawLine(labelW, y, w, y, pLine)
             if (h % 3 == 0 && h < 24) {
                 pText.color = dim
-                canvas.drawText(String.format("%02d", h), dp(2f), y + dp(8f), pText)
+                canvas.drawText(String.format("%02d", (T.startHour + h) % 24), dp(2f), y + dp(8f), pText)
             }
         }
         for (i in 0..n) {

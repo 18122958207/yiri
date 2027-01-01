@@ -624,7 +624,7 @@
                     android:gravity="center"
                     android:paddingStart="24dp"
                     android:paddingEnd="24dp"
-                    android:text="还没有任务\n点右下角 ＋ 新建，长按任务可拖动排序 / 调整层级"
+                    android:text="还没有任务\n点右下角 ＋ 新建；任务卡右侧 ＋ 加子任务"
                     android:textSize="12sp"
                     android:textColor="@color/textDim" />
 
@@ -743,6 +743,47 @@
                         android:orientation="vertical"
                         android:background="@drawable/bg_card">
 
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="26dp"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp">
+
+                            <TextView
+                                android:id="@+id/btnRViewDay"
+                                android:layout_width="28dp"
+                                android:layout_height="20dp"
+                                android:gravity="center"
+                                android:background="@drawable/bg_chip_sel"
+                                android:text="日"
+                                android:textSize="10sp"
+                                android:textColor="@color/primary" />
+
+                            <TextView
+                                android:id="@+id/btnRViewWeek"
+                                android:layout_width="28dp"
+                                android:layout_height="20dp"
+                                android:layout_marginStart="3dp"
+                                android:gravity="center"
+                                android:background="@drawable/bg_chip"
+                                android:text="周"
+                                android:textSize="10sp"
+                                android:textColor="@color/textDim" />
+
+                            <TextView
+                                android:id="@+id/tvRViewHint"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="end|center_vertical"
+                                android:singleLine="true"
+                                android:text=""
+                                android:textSize="9.5sp"
+                                android:textColor="@color/textDim" />
+                        </LinearLayout>
+
                         <com.yiri.days.TimelineHeaderView
                             android:id="@+id/timelineRHeader"
                             android:layout_width="match_parent"
@@ -759,6 +800,22 @@
 
                             <com.yiri.days.TimelineView
                                 android:id="@+id/timelineR"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content" />
+                        </ScrollView>
+
+                        <ScrollView
+                            android:id="@+id/scrollRWeek"
+                            android:layout_width="match_parent"
+                            android:layout_height="0dp"
+                            android:layout_weight="1"
+                            android:visibility="gone"
+                            android:scrollbars="none"
+                            android:paddingBottom="6dp"
+                            android:clipToPadding="false">
+
+                            <com.yiri.days.ReviewWeekView
+                                android:id="@+id/reviewWeekView"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content" />
                         </ScrollView>

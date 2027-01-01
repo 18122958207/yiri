@@ -31,6 +31,11 @@ import java.io.File
 import kotlin.math.max
 
 internal fun MainActivity.refreshReview() {
+        applyReviewView()
+        if (reviewWeek) {
+            refreshReviewWeek()
+            return
+        }
         val sessions = store.sessionsOfDay(day)
         val done = store.doneTasksOfDay(day)
         val planned = store.tasksOfDay(day)
@@ -58,6 +63,20 @@ internal fun MainActivity.refreshReview() {
         }
 
         // 右栏：实际专注时段 + 完成时间
+        timelineR.track = buildReviewTracks(day)
+        timelineR.usageColumn = true
+        timelineR.usage = buildTimelineUsage()
+        timelineR.showNow = T.isToday(day)
+
+        buildReviewStat(sessions, done, nowMs, focus)
+        scrollR.post { if (firstReviewScroll) { firstReviewScroll = false; scrollRToNow() } }
+    }
+
+    /** 某一天的「专注时段 + 完成标记」（日视图右栏、周视图每列左半边共用） */
+internal fun MainActivity.buildReviewTracks(dayMs: Long): List<TimelineView.Track> {
+        val nowMs = System.currentTimeMillis()
+        val sessions = store.sessionsOfDay(dayMs)
+        val done = store.doneTasksOfDay(dayMs)
         val tracks = ArrayList<TimelineView.Track>()
         val timedIds = sessions.map { it.taskId }.toSet()
         sessions.forEach { s ->
@@ -88,7 +107,7 @@ internal fun MainActivity.refreshReview() {
         }
         // 任务页里直接勾完成（没走时间轴）也要在回看里留一条 ✓
         runCatching {
-            store.recordsOfDay(day).filter { it.kind == "done" }.forEach { r ->
+            store.recordsOfDay(dayMs).filter { it.kind == "done" }.forEach { r ->
                 val hit = done.any { it.id == r.taskId || it.originId == r.taskId }
                 if (hit) return@forEach
                 val m = T.minutesOf(r.ts)
@@ -103,13 +122,66 @@ internal fun MainActivity.refreshReview() {
                 )
             }
         }
-        timelineR.track = tracks
-        timelineR.usageColumn = true
-        timelineR.usage = buildTimelineUsage()
-        timelineR.showNow = T.isToday(day)
+        return tracks
+    }
 
-        buildReviewStat(sessions, done, nowMs, focus)
-        scrollR.post { if (firstReviewScroll) { firstReviewScroll = false; scrollRToNow() } }
+    /** 一日页时间轴：日视图 / 周视图（周视图只展示专注完成和软件使用）；标签在时间轴卡片顶部左侧 */
+internal fun MainActivity.applyReviewView() {
+        val accent = Prefs.accentColor(this)
+        val dim = ContextCompat.getColor(this, R.color.textDim)
+        findViewById<View>(R.id.scrollR).visibility = if (reviewWeek) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.scrollRWeek).visibility = if (reviewWeek) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.timelineRHeader).visibility = if (reviewWeek) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.btnBackfillTimer).visibility = if (reviewWeek) View.GONE else View.VISIBLE
+        listOf(R.id.btnRViewDay to false, R.id.btnRViewWeek to true).forEach { (id, wk) ->
+            val tv = findViewById<TextView>(id)
+            tv.setTextColor(if (reviewWeek == wk) accent else dim)
+            tv.background = ContextCompat.getDrawable(
+                this, if (reviewWeek == wk) R.drawable.bg_chip_sel else R.drawable.bg_chip
+            )
+        }
+        findViewById<TextView>(R.id.tvRViewHint).text =
+            if (reviewWeek) "每列左 专注·完成 / 右 使用" else ""
+    }
+
+    /** 一日页周视图：周一到周日 7 天各自的「专注·完成」和「软件使用」，标题处给本周合计 */
+internal fun MainActivity.refreshReviewWeek() {
+        val nowMs = System.currentTimeMillis()
+        val d = T.dayStartOf(T.dateOf(day))
+        val dow = T.dateOf(d).dayOfWeek.value // 1 = 周一
+        val mon = T.addDays(d, -(dow - 1).toLong())
+        val wkView = findViewById<ReviewWeekView>(R.id.reviewWeekView)
+        val focusMap = HashMap<Long, List<TimelineView.Track>>()
+        val usageMap = HashMap<Long, List<TimelineView.UsageBar>>()
+        val allSessions = ArrayList<Session>()
+        val allDone = ArrayList<Task>()
+        var usageMin = 0L
+        for (i in 0..6) {
+            val dd = T.addDays(mon, i.toLong())
+            focusMap[dd] = buildReviewTracks(dd)
+            val bars = usageBarsForDay(dd)
+            usageMap[dd] = bars
+            usageMin += bars.sumOf { it.durMin.toLong() }
+            allSessions.addAll(store.sessionsOfDay(dd))
+            allDone.addAll(store.doneTasksOfDay(dd))
+        }
+        wkView.focus = focusMap
+        wkView.usage = usageMap
+        wkView.setDay(day)
+        val focus = allSessions.sumOf { ((it.endMs ?: nowMs) - it.startMs - it.pausedMs).coerceAtLeast(0L) }
+        tvDateR.text = "${T.fmtDateOnly(mon)} – ${T.fmtDateOnly(T.addDays(mon, 6))}"
+        tvSubR.text = "本周 · 专注 ${T.fmtDurCn(focus)} · 完成 ${allDone.size} 项 · 使用 ${T.fmtMinutes(usageMin.toInt())}"
+        buildReviewStat(allSessions, allDone, nowMs, focus, "本周统计")
+        // 这一周包含今天时，打开就把视图滚到当前时刻附近（只滚一次，翻周不打扰）
+        val today0 = T.dayStart(nowMs)
+        if (!reviewWeekScrolled && today0 in mon..T.addDays(mon, 6)) {
+            reviewWeekScrolled = true
+            val sv = findViewById<ScrollView>(R.id.scrollRWeek)
+            sv.post {
+                val y = wkView.yOfNow() - sv.height * 2 / 5
+                sv.scrollTo(0, y.coerceAtLeast(0))
+            }
+        }
     }
 
     /** 一日页下半张卡：左环 + 右数字，口径与分类都能切 */
@@ -118,13 +190,14 @@ internal fun MainActivity.buildReviewStat(
         sessions: List<Session>,
         done: List<Task>,
         nowMs: Long,
-        focus: Long
+        focus: Long,
+        title: String = "今日统计"
     ) {
         findViewById<TextView>(R.id.btnStatMetric).text =
             if (statMetric == 0) "专注时长" else "完成任务"
         findViewById<TextView>(R.id.btnStatCat).text =
             if (statCat == 0) "按标签" else "按优先级"
-        findViewById<TextView>(R.id.tvStatTitle).text = "今日统计"
+        findViewById<TextView>(R.id.tvStatTitle).text = title
 
         val tasksById = runCatching { store.treeTasks().associateBy { it.id } }
             .getOrDefault(emptyMap())
@@ -162,6 +235,7 @@ internal fun MainActivity.buildReviewStat(
 
         val total = value.values.sum()
         val donut = findViewById<DonutView>(R.id.donut)
+        donut.emptyTop = if (title.startsWith("本周")) "本周还没有数据" else "今天还没有数据"
         val box = findViewById<LinearLayout>(R.id.statList)
         box.removeAllViews()
 
@@ -527,10 +601,14 @@ internal fun MainActivity.goDay(delta: Long) {
         val now = System.currentTimeMillis()
         if (now - lastGoDayAt < 450) return
         lastGoDayAt = now
-        day = when (dayView) {
-            1 -> T.addDays(day, delta * 3)
-            2 -> T.addDays(day, delta * 7)
-            3 -> {
+        day = when {
+            // 一日页：周视图一次翻一周，日视图翻一天
+            page == Page.REVIEW && reviewWeek -> T.addDays(day, delta * 7)
+            page == Page.REVIEW -> T.addDays(day, delta)
+            // 待办页时间轴：日 / 三日 / 周 / 月
+            dayView == 1 -> T.addDays(day, delta * 3)
+            dayView == 2 -> T.addDays(day, delta * 7)
+            dayView == 3 -> {
                 val d = T.dateOf(day)
                 T.dayStartOf(d.plusMonths(delta))
             }

@@ -24,6 +24,8 @@ class DonutView @JvmOverloads constructor(
     private var slices: List<Slice> = emptyList()
     private var centerTitle = ""
     private var centerSub = ""
+    /** 空态第一行文案（日视图「今天」/ 周视图「本周」） */
+    var emptyTop: String = "今天还没有数据"
 
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val base = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -73,7 +75,7 @@ class DonutView @JvmOverloads constructor(
 
         val total = slices.sumOf { it.value.toDouble() }.toFloat()
         if (total <= 0f) {
-            canvas.drawText("今天还没有数据", cx, cy - dp(2f), empty)
+            canvas.drawText(emptyTop, cx, cy - dp(2f), empty)
             canvas.drawText("开始计时或完成任务", cx, cy + dp(12f), empty)
             return
         }

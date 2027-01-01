@@ -183,7 +183,7 @@ class MainActivity : AppCompatActivity() {
                 val now = System.currentTimeMillis()
                 if (page == Page.REVIEW && now - lastUsageRefresh > 10_000L) {
                     lastUsageRefresh = now
-                    timelineR.usage = buildTimelineUsage()
+                    if (reviewWeek) refreshReviewWeek() else timelineR.usage = buildTimelineUsage()
                 }
             }
             handler.postDelayed(this, 1000)
@@ -359,6 +359,14 @@ class MainActivity : AppCompatActivity() {
                 is Session -> sessionMenu(tag)
                 is Task -> reviewBlockMenu(tag)
             }
+        }
+        // 一日页时间轴：日 / 周 切换；周视图点某列跳回那一天的日视图
+        findViewById<View>(R.id.btnRViewDay).setOnClickListener { reviewWeek = false; refreshReview() }
+        findViewById<View>(R.id.btnRViewWeek).setOnClickListener { reviewWeek = true; refreshReview() }
+        findViewById<ReviewWeekView>(R.id.reviewWeekView).onPickDay = { d ->
+            day = T.dayStart(d)
+            reviewWeek = false
+            refresh()
         }
         // 右栏：点记录条 → 调整 / 删除；点空白 → 在这一点加一条
         timelineR.onTrackClick = { tr ->
@@ -967,44 +975,59 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    internal fun buildTimelineUsage(): List<TimelineView.UsageBar> {
+    /**
+     * 某一条时间轴（dayStart 起 24 小时）里的软件使用区间。
+     * 起始时间不是 0 点（比如 06:00）时，一天会跨两个自然日：00:00–06:00 的记录虽然记在第二天名下，
+     * 但属于前一天这条轴的最后 6 小时；这里按区间是否落在 [dayStart, dayStart+24h) 里来取，并按窗口裁剪。
+     */
+    internal fun usageBarsForDay(dayStart0: Long): List<TimelineView.UsageBar> {
         runCatching {
             data class Item(
                 val device: String, val deviceName: String, val pkg: String,
                 val label: String, val start: Long, val end: Long
             )
-            val dayKey = com.yiri.days.control.ScTime.dayKey(day)
+            val dayStart = T.dayStartOf(T.dateOf(dayStart0))
+            val dayEnd = dayStart + T.DAY
+            // 这条时间轴跨到的所有自然日（0 点起算时只有一个）
+            val dayKeys = LinkedHashSet<String>()
+            var t = dayStart
+            while (t < dayEnd) {
+                dayKeys.add(com.yiri.days.control.ScTime.dayKey(t))
+                t += 3600_000L
+            }
             val shared = com.yiri.days.control.ScStore.cfg.usageShared
             val dev = Prefs.deviceTag(this)
             val map = LinkedHashMap<String, Item>()
-            store.appUsageForDay(dayKey).forEach { r ->
-                if (!shared && r.device != dev) return@forEach
-                val slot = r.device + "|" + r.pkg + "|" + r.startMs
+            fun put(device: String, deviceName: String, pkg: String, label: String, s: Long, e: Long) {
+                if (e <= dayStart || s >= dayEnd) return
+                val cs = maxOf(s, dayStart)
+                val ce = minOf(e, dayEnd)
+                if (ce <= cs) return
+                val slot = device + "|" + pkg + "|" + s
                 val old = map[slot]
                 if (old == null) {
-                    map[slot] = Item(
+                    map[slot] = Item(device, deviceName, pkg, label, cs, ce)
+                } else if (ce > old.end) {
+                    map[slot] = old.copy(end = ce)
+                }
+            }
+            dayKeys.forEach { key ->
+                store.appUsageForDay(key).forEach { r ->
+                    if (!shared && r.device != dev) return@forEach
+                    put(
                         r.device, r.deviceName.ifBlank { "设备" }, r.pkg,
                         r.label.ifBlank { r.pkg }, r.startMs, r.endMs
                     )
-                } else if (r.endMs > old.end) {
-                    map[slot] = old.copy(end = r.endMs)
                 }
             }
-            run {
-                val dn = com.yiri.days.control.ScUsageSync.deviceName(this)
-                com.yiri.days.control.ScUsage.segments(dayKey).forEach { seg ->
-                    val slot = dev + "|" + seg.pkg + "|" + seg.start
-                    val old = map[slot]
-                    if (old == null) {
-                        val lbl = runCatching { com.yiri.days.control.ScApps.label(this, seg.pkg) }
-                            .getOrDefault(seg.pkg)
-                        map[slot] = Item(dev, dn, seg.pkg, lbl, seg.start, seg.end)
-                    } else if (seg.end > old.end) {
-                        map[slot] = old.copy(end = seg.end)
-                    }
+            val dn = com.yiri.days.control.ScUsageSync.deviceName(this)
+            dayKeys.forEach { key ->
+                com.yiri.days.control.ScUsage.segments(key).forEach { seg ->
+                    val lbl = runCatching { com.yiri.days.control.ScApps.label(this, seg.pkg) }
+                        .getOrDefault(seg.pkg)
+                    put(dev, dn, seg.pkg, lbl, seg.start, seg.end)
                 }
             }
-            val dayStart = T.dayStart(day)
             val mine = Prefs.deviceName(this)
             val items = map.values.map { it0 ->
                 if (it0.device == dev) it0.copy(deviceName = mine) else it0
@@ -1028,6 +1051,8 @@ class MainActivity : AppCompatActivity() {
             }.sortedBy { it.startMin }
         }.getOrDefault(emptyList()).let { return it }
     }
+
+    internal fun buildTimelineUsage(): List<TimelineView.UsageBar> = usageBarsForDay(day)
 
     /** 时间轴块：计时中的任务 sub 里带实时 ⏱，由 fastTick 每秒重建 */
     internal fun buildTimelineBlocks(tasks: List<Task> = store.tasksOfDay(day)): List<TimelineView.Block> =
@@ -1445,6 +1470,12 @@ class MainActivity : AppCompatActivity() {
 
     /** 待办页时间轴当前视图：0 日 / 1 三日 / 2 周 / 3 月 */
     internal var dayView = 0
+
+    /** 一日页时间轴：false 日视图 / true 周视图（只展示专注完成和软件使用） */
+    internal var reviewWeek = false
+
+    /** 周视图第一次打开时是否已经自动滚到当前时刻 */
+    internal var reviewWeekScrolled = false
 
     internal var lastGoDayAt = 0L
 
