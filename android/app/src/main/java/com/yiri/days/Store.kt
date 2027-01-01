@@ -103,7 +103,8 @@ class Store private constructor(appCtx: Context) {
         cycleN = c.getInt(c.getColumnIndexOrThrow("cycle_n")),
         bodyTime = c.getInt(c.getColumnIndexOrThrow("body_time")),
         forDay = c.getLong(c.getColumnIndexOrThrow("for_day")),
-        lastDoneMs = c.getLong(c.getColumnIndexOrThrow("last_done_ms"))
+        lastDoneMs = c.getLong(c.getColumnIndexOrThrow("last_done_ms")),
+        tag = c.getString(c.getColumnIndexOrThrow("tag"))
     )
 
     private fun query(sql: String, args: Array<String>): List<Task> {
@@ -135,6 +136,20 @@ class Store private constructor(appCtx: Context) {
     fun scheduledOfDay(dayStart: Long): List<Task> =
         query("SELECT * FROM tasks WHERE start_ms IS NOT NULL AND is_body = 0 AND start_ms >= ? AND start_ms < ? ORDER BY start_ms ASC",
             arrayOf(dayStart.toString(), (dayStart + T.DAY).toString()))
+
+    /** 用过的标签及条数（用得多的在前），新建任务时的快捷芯片就用它 */
+    fun tagStats(): List<Pair<String, Int>> {
+        val list = ArrayList<Pair<String, Int>>()
+        runCatching {
+            read.rawQuery(
+                "SELECT tag, COUNT(*) c FROM tasks WHERE tag IS NOT NULL AND tag <> '' " +
+                    "GROUP BY tag ORDER BY c DESC, MAX(updated_ms) DESC LIMIT 12", null
+            ).use { c ->
+                while (c.moveToNext()) list.add((c.getString(0) ?: "") to c.getInt(1))
+            }
+        }
+        return list
+    }
 
     fun doneTasksOfDay(dayStart: Long): List<Task> =
         query("SELECT * FROM tasks WHERE done = 1 AND done_at IS NOT NULL AND done_at >= ? AND done_at < ? ORDER BY done_at ASC",
@@ -175,12 +190,14 @@ class Store private constructor(appCtx: Context) {
         bodyTime: Int = -1,
         forDay: Long = 0,
         originId: Long = 0,
-        uuid: String? = null
+        uuid: String? = null,
+        tag: String? = null
     ): Long {
         val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
             put("title", title)
             put("note", note)
+            put("tag", tag?.takeIf { it.isNotBlank() })
             put("prio", prio)
             if (startMs == null) putNull("start_ms") else put("start_ms", startMs)
             put("dur_min", durMin)
@@ -238,7 +255,7 @@ class Store private constructor(appCtx: Context) {
             // 派生项的 uuid 用「源任务 uuid + @od」，两台各自生成时才会合并成同一条
             addTask(
                 t.title, t.note, t.prio, null, t.durMin, flag = 1, srcId = t.id,
-                uuid = uuidOfTask(t.id)?.let { "$it@od" }
+                uuid = uuidOfTask(t.id)?.let { "$it@od" }, tag = t.tag
             )
             addRecord(
                 "overdue", t.id, t.title, now,
@@ -257,6 +274,7 @@ class Store private constructor(appCtx: Context) {
         val cv = ContentValues().apply {
             put("title", t.title)
             put("note", t.note)
+            put("tag", t.tag?.takeIf { it.isNotBlank() })
             put("prio", t.prio)
             if (t.startMs == null) putNull("start_ms") else put("start_ms", t.startMs)
             put("dur_min", t.durMin)
@@ -617,7 +635,7 @@ class Store private constructor(appCtx: Context) {
         val diff = T.dateOf(toDay).toEpochDay() - T.dateOf(fromDay).toEpochDay()
         val src = tasksOfDay(fromDay).filter { it.startMs != null }
         src.forEach { t ->
-            addTask(t.title, t.note, t.prio, t.startMs!! + diff * T.DAY, t.durMin)
+            addTask(t.title, t.note, t.prio, t.startMs!! + diff * T.DAY, t.durMin, tag = t.tag)
         }
         if (src.isNotEmpty()) {
             addRecord("copy", 0, "复制日程", System.currentTimeMillis(),
@@ -658,6 +676,7 @@ class Store private constructor(appCtx: Context) {
     private fun taskCv(o: JSONObject): ContentValues = ContentValues().apply {
         put("title", o.optString("title", ""))
         put("note", if (o.isNull("note")) null else o.optString("note"))
+        put("tag", if (o.isNull("tag")) null else o.optString("tag").ifBlank { null })
         put("prio", o.optInt("prio", 1))
         if (o.isNull("start_ms")) putNull("start_ms") else put("start_ms", o.getLong("start_ms"))
         put("dur_min", o.optInt("dur_min", 60))
@@ -731,6 +750,7 @@ class Store private constructor(appCtx: Context) {
                     putCol(c, "uuid")
                     putCol(c, "title")
                     putCol(c, "note")
+                    putCol(c, "tag")
                     putCol(c, "prio")
                     putCol(c, "start_ms")
                     putCol(c, "dur_min")

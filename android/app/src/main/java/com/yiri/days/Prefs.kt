@@ -17,6 +17,13 @@ object Prefs {
         sp(c).edit().putInt("accent", i).apply()
     }
 
+    /** 已安排区是否按标签分类显示（true = 分类，false = 按时间） */
+    fun planGrouped(c: Context): Boolean = sp(c).getBoolean("plan_grouped", false)
+
+    fun setPlanGrouped(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean("plan_grouped", v).apply()
+    }
+
     /** 复制任务时是否在标题后加「（副本）」，默认不加 */
     fun copySuffix(c: Context): Boolean = sp(c).getBoolean("copy_suffix", false)
 

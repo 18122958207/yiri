@@ -4,11 +4,21 @@ import android.app.Activity
 import android.content.DialogInterface
 import android.view.LayoutInflater
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 
 object TaskDialog {
+
+    /** 标签统一清洗：去掉 # 和空格、限长 8 个字，空则视为没标签 */
+    fun cleanTag(raw: String): String? {
+        val t = raw.trim().removePrefix("#").trim().replace("\n", " ")
+        return t.take(8).ifBlank { null }
+    }
+
+    private fun dp(act: Activity, v: Int): Int =
+        (v * act.resources.displayMetrics.density).toInt()
 
     fun show(
         act: Activity,
@@ -26,6 +36,8 @@ object TaskDialog {
         val etTitle = v.findViewById<EditText>(R.id.etTitle)
         val etNote = v.findViewById<EditText>(R.id.etNote)
         val etDur = v.findViewById<EditText>(R.id.etDur)
+        val etTag = v.findViewById<EditText>(R.id.etTag)
+        val tagChips = v.findViewById<LinearLayout>(R.id.tagChips)
         val tvTime = v.findViewById<TextView>(R.id.tvTime)
         val btnDate = v.findViewById<TextView>(R.id.btnPickDate)
         val btnTime = v.findViewById<TextView>(R.id.btnPickTime)
@@ -41,6 +53,38 @@ object TaskDialog {
         etTitle.setText(src?.title ?: "")
         etNote.setText(src?.note ?: "")
         etDur.setText(dur.toString())
+        etTag.setText(src?.tag ?: "")
+
+        // 用过的标签做成快捷芯片，点一下就填进输入框；再点一次清空
+        fun renderTagChips() {
+            tagChips.removeAllViews()
+            val stats = runCatching { store.tagStats() }.getOrDefault(emptyList())
+            if (stats.isEmpty()) {
+                tagChips.visibility = android.view.View.GONE
+                return
+            }
+            tagChips.visibility = android.view.View.VISIBLE
+            stats.forEach { (name, count) ->
+                val tv = TextView(act)
+                tv.text = "#$name $count"
+                tv.textSize = 11f
+                tv.setPadding(dp(act, 10), dp(act, 5), dp(act, 10), dp(act, 5))
+                tv.setTextColor(
+                    androidx.core.content.ContextCompat.getColor(act, R.color.primary)
+                )
+                tv.setBackgroundResource(R.drawable.bg_chip)
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.marginEnd = dp(act, 6)
+                tv.layoutParams = lp
+                tv.setOnClickListener {
+                    etTag.setText(if (etTag.text.toString() == name) "" else name)
+                }
+                tagChips.addView(tv)
+            }
+        }
+        renderTagChips()
 
         fun renderPrio() {
             listOf(p0, p1, p2).forEachIndexed { i, tv ->
@@ -123,6 +167,7 @@ object TaskDialog {
                     return@setOnClickListener
                 }
                 val note = etNote.text.toString().trim().ifEmpty { null }
+                val tag = cleanTag(etTag.text.toString())
                 val d = etDur.text.toString().toIntOrNull()?.coerceIn(5, 1440) ?: 60
                 // 过去的时段也允许（补记），不再自动顺延
                 val finalStart = selStart
@@ -131,7 +176,8 @@ object TaskDialog {
                 if (src == null) {
                     newId = store.addTask(
                         title, note, prio, selStart, d,
-                        parentId = parentId, inTodo = inTodo, treeRoot = treeRoot
+                        parentId = parentId, inTodo = inTodo, treeRoot = treeRoot,
+                        tag = tag
                     )
                 } else {
                     store.updateTask(
@@ -140,7 +186,8 @@ object TaskDialog {
                             note = note,
                             prio = prio,
                             startMs = selStart,
-                            durMin = d
+                            durMin = d,
+                            tag = tag
                         )
                     )
                 }

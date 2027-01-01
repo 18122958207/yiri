@@ -266,11 +266,19 @@
                                 android:textColor="@color/text" />
 
                             <TextView
+                                android:id="@+id/btnPlanMode"
                                 android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="点行操作"
-                                android:textSize="9sp"
-                                android:textColor="@color/textDim" />
+                                android:layout_height="22dp"
+                                android:layout_marginEnd="4dp"
+                                android:gravity="center"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="8dp"
+                                android:background="@drawable/bg_chip"
+                                android:text="分类"
+                                android:textSize="10sp"
+                                android:textColor="@color/primary" />
+
+
                         </LinearLayout>
 
                         <FrameLayout

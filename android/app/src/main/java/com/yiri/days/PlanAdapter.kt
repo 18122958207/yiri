@@ -24,10 +24,11 @@ class PlanAdapter(
         notifyDataSetChanged()
     }
 
-    inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+    class VH(v: View) : RecyclerView.ViewHolder(v) {
         val time: TextView = v.findViewById(R.id.tvTime)
         val title: TextView = v.findViewById(R.id.tvTitle)
         val state: TextView = v.findViewById(R.id.tvState)
+        val tagView: TextView = v.findViewById(R.id.tvTag)
         val locate: TextView = v.findViewById(R.id.btnLocate)
     }
 
@@ -48,6 +49,9 @@ class PlanAdapter(
             t.resched == 1 -> "重排"
             else -> ""
         }
+        val tag = t.tag?.trim()
+        holder.tagView.text = if (tag.isNullOrEmpty()) "" else "#$tag"
+        holder.tagView.visibility = if (tag.isNullOrEmpty()) View.GONE else View.VISIBLE
         holder.itemView.setOnClickListener { onClick(t) }
         holder.locate.setOnClickListener { onLocate(t) }
     }

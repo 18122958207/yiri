@@ -45,6 +45,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rv: RecyclerView
     private lateinit var rvPlan: RecyclerView
     private lateinit var planAdapter: PlanAdapter
+    private lateinit var groupAdapter: PlanGroupAdapter
+    private lateinit var btnPlanMode: TextView
+    private var planModeApplied: Boolean? = null
     private lateinit var btnEdit: TextView
     private lateinit var btnNow: TextView
     private lateinit var boxDrops: View
@@ -260,6 +263,8 @@ class MainActivity : AppCompatActivity() {
         rv.adapter = adapter
         planAdapter = PlanAdapter({ t -> taskActions(t) }, { t -> locateTask(t) })
         planAdapter.titleOf = { t -> pathTitle(t) }
+        groupAdapter = PlanGroupAdapter({ t -> taskActions(t) }, { t -> locateTask(t) })
+        groupAdapter.titleOf = { t -> pathTitle(t) }
         rvPlan.layoutManager = LinearLayoutManager(this)
         rvPlan.adapter = planAdapter
 
@@ -329,6 +334,18 @@ class MainActivity : AppCompatActivity() {
         rvPlan = findViewById(R.id.rvPlan)
         tvPlanTitle = findViewById(R.id.tvPlanTitle)
         tvPlanEmpty = findViewById(R.id.tvPlanEmpty)
+        btnPlanMode = findViewById(R.id.btnPlanMode)
+        btnPlanMode.setOnClickListener {
+            val toGrouped = !Prefs.planGrouped(this)
+            Prefs.setPlanGrouped(this, toGrouped)
+            planModeApplied = null
+            refresh()
+            Toast.makeText(
+                this,
+                if (toGrouped) "已安排区按标签分类" else "已安排区按时间排序",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
         rv = findViewById(R.id.rvTodo)
         rvRecords = findViewById(R.id.rvRecords)
         pageTodo = findViewById(R.id.pageTodo)
@@ -685,7 +702,8 @@ class MainActivity : AppCompatActivity() {
                 endMin = (s + t.durMin).coerceAtMost(24 * 60),
                 color = Ui.prioColor(this, t.prio),
                 done = t.done,
-                sub = "${T.fmtTime(t.startMs)}–${T.fmtTime(t.startMs + t.durMin.toLong() * 60000)}" +
+                sub = (t.tag?.trim()?.takeIf { it.isNotEmpty() }?.let { "#$it · " } ?: "") +
+                    "${T.fmtTime(t.startMs)}–${T.fmtTime(t.startMs + t.durMin.toLong() * 60000)}" +
                     when {
                         t.done -> " · 已完成"
                         t.resched == 1 -> " · 逾期·已重排"
@@ -701,8 +719,19 @@ class MainActivity : AppCompatActivity() {
         tvTodoEmpty.visibility = if (pending.isEmpty()) View.VISIBLE else View.GONE
 
         val plan = store.scheduledOfDay(day)
-        planAdapter.submit(plan)
-        tvPlanTitle.text = "已安排 ${plan.size}"
+        val grouped = Prefs.planGrouped(this)
+        btnPlanMode.text = if (grouped) "时间" else "分类"
+        if (planModeApplied != grouped) {
+            planModeApplied = grouped
+            rvPlan.adapter = if (grouped) groupAdapter else planAdapter
+        }
+        if (grouped) {
+            groupAdapter.submit(plan)
+            tvPlanTitle.text = "已安排 ${plan.size}"
+        } else {
+            planAdapter.submit(plan)
+            tvPlanTitle.text = "已安排 ${plan.size}"
+        }
         tvPlanEmpty.visibility = if (plan.isEmpty()) View.VISIBLE else View.GONE
 
         // 过去时段也能排（补记），时间轴不再限制落点
@@ -1031,7 +1060,8 @@ class MainActivity : AppCompatActivity() {
         val start = if (b.bodyTime >= 0) T.at(today, b.bodyTime) else null
         val id = store.addTask(
             b.title, b.note, b.prio, start, b.durMin,
-            inTodo = 1, isBody = 0, originId = b.id, forDay = today
+            inTodo = 1, isBody = 0, originId = b.id, forDay = today,
+            tag = b.tag
         )
         pushUndo("已放进待办") { store.deleteTask(id, b.title) }
         refreshTree(); refreshTodo(); Remind.scheduleAll(this, store); syncChanged()
@@ -1070,7 +1100,8 @@ class MainActivity : AppCompatActivity() {
                     store.addTask(
                         b.title, b.note, b.prio, start, b.durMin,
                         inTodo = 1, isBody = 0, originId = b.id, forDay = d,
-                        uuid = if (ou.isNullOrBlank()) null else "$ou@$d"
+                        uuid = if (ou.isNullOrBlank()) null else "$ou@$d",
+                        tag = b.tag
                     )
                 }
             }
@@ -1654,7 +1685,7 @@ class MainActivity : AppCompatActivity() {
                 title, t.note, t.prio, null, t.durMin,
                 parentId = t.parentId, inTodo = 0, isBody = 1,
                 quad = t.quad, cycle = t.cycle, cycleDays = t.cycleDays,
-                cycleN = t.cycleN, bodyTime = t.bodyTime
+                cycleN = t.cycleN, bodyTime = t.bodyTime, tag = t.tag
             )
             pushUndo("已复制一条") { store.deleteBody(store.getTask(newId) ?: t) }
             refreshTree()
@@ -1662,7 +1693,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "已复制「${t.title}」", Toast.LENGTH_SHORT).show()
             return
         }
-        val newId = store.addTask(title, t.note, t.prio, null, t.durMin)
+        val newId = store.addTask(title, t.note, t.prio, null, t.durMin, tag = t.tag)
         pushUndo("已复制一条") { store.deleteTask(newId, title) }
         refresh()
         Remind.scheduleAll(this, store)
@@ -2343,6 +2374,21 @@ class MainActivity : AppCompatActivity() {
         addCard().also { c ->
             addRow(c, "两区比例", Prefs.ratioLabel(this), "ratio") { pickRatio() }
             addRow(c, "两区位置", Prefs.positionLabel(this), "pos") { pickPosition() }
+            addRow(
+                c, "已安排区显示",
+                if (Prefs.planGrouped(this)) "按标签分类" else "按时间",
+                "plan_grouped"
+            ) {
+                Prefs.setPlanGrouped(this, !Prefs.planGrouped(this))
+                planModeApplied = null
+                refresh()
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (Prefs.planGrouped(this)) "已安排区按标签分类" else "已安排区按时间排序",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }.let { settingsBox.addView(it) }
 
         addSection("外观")
@@ -2456,7 +2502,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "2.9.1", "ver") { about() }
+            addRow(c, "版本", "3.0", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 

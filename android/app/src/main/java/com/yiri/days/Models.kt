@@ -40,7 +40,9 @@ data class Task(
     /** 实例属于哪一天（day start ms） */
     val forDay: Long = 0,
     /** 周期任务本体：最近一次完成的时刻 */
-    val lastDoneMs: Long = 0
+    val lastDoneMs: Long = 0,
+    /** 标签（如「数学」），用于按分类看已安排的任务，null/空 = 未分类 */
+    val tag: String? = null
 )
 
 data class Session(

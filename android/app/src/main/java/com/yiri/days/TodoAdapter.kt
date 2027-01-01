@@ -63,6 +63,7 @@ class TodoAdapter(
             ContextCompat.getColor(c, if (overdue) R.color.warn else R.color.textDim)
         )
         val bits = ArrayList<String>()
+        t.tag?.trim()?.takeIf { it.isNotEmpty() }?.let { bits.add("#$it") }
         if (overdue) bits.add(if (t.startMs != null) "逾期后已重排" else "已过期未完成")
         bits.add("${Ui.prioLabel(t.prio)}优先级")
         if (!t.note.isNullOrBlank()) bits.add(t.note)

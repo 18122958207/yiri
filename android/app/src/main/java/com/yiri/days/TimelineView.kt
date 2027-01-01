@@ -495,10 +495,16 @@ class TimelineView @JvmOverloads constructor(
             droppingToPending -> "松手放回待办区"
             hoverZone == DropKind.DELETE -> "松手删除"
             hoverZone == DropKind.COPY -> "松手复制一份"
-            else -> String.format(
-                java.util.Locale.US, "%02d:%02d–%02d:%02d",
-                ghostStart / 60, ghostStart % 60, ghostEnd / 60, ghostEnd % 60
-            )
+            else -> {
+                // ghostStart/End 是「当天第几分钟」，必须用起点换算成钟点再显示，
+                // 否则改了「一天的起始时间」后提示会差出起点那几个小时
+                val a = T.clockOfMin(ghostStart)
+                val b = T.clockOfMin(ghostEnd)
+                String.format(
+                    java.util.Locale.US, "%02d:%02d–%02d:%02d",
+                    a / 60, a % 60, b / 60, b % 60
+                )
+            }
         }
         val tw = ghostText.measureText(label)
         val chipH = dp(22f)
