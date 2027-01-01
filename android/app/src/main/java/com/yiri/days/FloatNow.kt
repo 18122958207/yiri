@@ -129,6 +129,7 @@ object FloatNow {
     private var bigNextBox: LinearLayout? = null
     private var bigBtn1: TextView? = null
     private var bigBtn2: TextView? = null
+    private var bigTempBtn: TextView? = null
 
     private var cardTimerBox: LinearLayout? = null
 
@@ -165,6 +166,13 @@ object FloatNow {
     private var confirmDoneAt = 0L
 
     private val handler = Handler(Looper.getMainLooper())
+    /** 定时关闭到点后自动恢复 */
+    private val restoreRunnable = Runnable {
+        val c = appCtx ?: return@Runnable
+        Prefs.setFloatHideUntil(c, 0L)
+        val st = store
+        if (st != null) sync(c, st)
+    }
     private val ticker = object : Runnable {
         override fun run() {
             tickCount++
@@ -209,8 +217,15 @@ object FloatNow {
         appCtx = c.applicationContext
         store = s
         appForeground = true
-        // 临时关闭的悬浮窗，下次打开 App 时恢复
+        // 临时关闭的悬浮窗，下次打开 App 时恢复；定时关闭则等到时间结束
         if (Prefs.floatTempHidden(c)) Prefs.setFloatTempHidden(c, false)
+        val until = Prefs.floatHideUntil(c)
+        if (until > System.currentTimeMillis()) {
+            hide()
+            scheduleRestore(until - System.currentTimeMillis())
+            return
+        }
+        if (until > 0L) Prefs.setFloatHideUntil(c, 0L)
         if (!Prefs.floatOn(c) || !canDraw(c)) {
             hide()
             return
@@ -229,7 +244,7 @@ object FloatNow {
         appCtx = c.applicationContext
         store = s
         appForeground = false
-        if (Prefs.floatTempHidden(c)) {
+        if (Prefs.floatTempHidden(c) || Prefs.floatHideUntil(c) > System.currentTimeMillis()) {
             hide()
             return
         }
@@ -253,6 +268,13 @@ object FloatNow {
             hide()
             return
         }
+        val until = Prefs.floatHideUntil(c)
+        if (until > System.currentTimeMillis()) {
+            hide()
+            scheduleRestore(until - System.currentTimeMillis())
+            return
+        }
+        if (until > 0L) Prefs.setFloatHideUntil(c, 0L)
         if (Prefs.floatOn(c) && canDraw(c)) {
             // App 在前台时也要有浮窗，只是收成胶囊
             if (!shown) {
@@ -269,6 +291,12 @@ object FloatNow {
     fun show(c: Context) {
         appCtx = c.applicationContext
         if (Prefs.floatTempHidden(c)) return
+        val until = Prefs.floatHideUntil(c)
+        if (until > System.currentTimeMillis()) {
+            scheduleRestore(until - System.currentTimeMillis())
+            return
+        }
+        if (until > 0L) Prefs.setFloatHideUntil(c, 0L)
         if (shown) {
             render()
             return
@@ -332,6 +360,7 @@ object FloatNow {
 
     fun hide() {
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(restoreRunnable)
         val w = wm
         val r = root
         runCatching { if (w != null && r != null) w.removeViewImmediate(r) }
@@ -360,6 +389,7 @@ object FloatNow {
         bigNextBox = null
         bigBtn1 = null
         bigBtn2 = null
+        bigTempBtn = null
         cardTimerBox = null
         cardRows.clear()
         bigRows.clear()
@@ -372,12 +402,30 @@ object FloatNow {
         if (shown) render()
     }
 
-    /** 大面板里的「临时关闭悬浮窗」：只隐藏本次，不关设置，打开一日后恢复 */
+    /** 直接关闭悬浮窗：只隐藏本次，不关设置，打开一日后恢复 */
     fun closeTemporarily() {
         val c = appCtx ?: return
         Prefs.setFloatTempHidden(c, true)
+        Prefs.setFloatHideUntil(c, 0L)
         hide()
-        runCatching { Toast.makeText(c, "悬浮窗已临时关闭", Toast.LENGTH_SHORT).show() }
+        runCatching { Toast.makeText(c, "悬浮窗已关闭", Toast.LENGTH_SHORT).show() }
+    }
+
+    /** 定时关闭悬浮窗，到点自动恢复 */
+    fun hideFor(ms: Long) {
+        val c = appCtx ?: return
+        val until = System.currentTimeMillis() + ms.coerceAtLeast(1000L)
+        Prefs.setFloatTempHidden(c, false)
+        Prefs.setFloatHideUntil(c, until)
+        hide()
+        scheduleRestore(ms)
+        val txt = if (ms >= 3600_000L) "悬浮窗已关闭 1 小时" else "悬浮窗已关闭 30 分钟"
+        runCatching { Toast.makeText(c, txt, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun scheduleRestore(ms: Long) {
+        handler.removeCallbacks(restoreRunnable)
+        handler.postDelayed(restoreRunnable, ms.coerceAtLeast(1000L))
     }
 
     fun styled() {
@@ -397,6 +445,8 @@ object FloatNow {
     internal fun debugCard(): View? = card
     internal fun debugBig(): View? = big
     internal fun toBigForTest() { toBig() }
+    internal fun scPanelViewForTest(): View? = scPanel
+    internal fun scPanelCloseForTest() = closeScPanel()
 
     internal fun debugTexts(): Triple<String, String, String> =
         Triple(tagView?.text?.toString() ?: "", titleView?.text?.toString() ?: "", subView?.text?.toString() ?: "")
@@ -691,26 +741,30 @@ object FloatNow {
                 setPadding((8 * d).toInt(), (9 * d).toInt(), (8 * d).toInt(), (9 * d).toInt())
                 setOnClickListener { onClick() }
             }
+        val lp = { start: Int -> LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = start } }
+        // 第一排：关悬浮窗 / 临时计时
+        val topBtns = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, (10 * d).toInt(), 0, 0)
+        }
+        val closeWin = bigBtn("关悬浮窗", false) { showCloseMenu() }
+        val tempTimer = bigBtn("⏱ 临时计时", false) { bigTempTimer() }
+        bigTempBtn = tempTimer
+        topBtns.addView(closeWin, lp(0))
+        topBtns.addView(tempTimer, lp((6 * d).toInt()))
+        big!!.addView(topBtns)
+        // 第二排：计时 / 完成 / 打开 App
         val b1 = bigBtn("⏱ 计时", true) { bigTimerAction() }
         val b2 = bigBtn("✓ 完成", false) { bigDone() }
         val b3 = bigBtn("↗ App", false) { openApp() }
         bigBtn1 = b1
         bigBtn2 = b2
-        val lp = { start: Int -> LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = start } }
+        btns.setPadding(0, (6 * d).toInt(), 0, 0)
         btns.addView(b1, lp(0))
         btns.addView(b2, lp((6 * d).toInt()))
         btns.addView(b3, lp((6 * d).toInt()))
         big!!.addView(btns)
-
-        val tempClose = TextView(c).apply {
-            text = "临时关闭悬浮窗"
-            textSize = 11.5f
-            gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            setPadding(0, (9 * d).toInt(), 0, 0)
-            setOnClickListener { closeTemporarily() }
-        }
-        big!!.addView(tempClose)
 
         root!!.addView(big, FrameLayout.LayoutParams(
             boxW, FrameLayout.LayoutParams.WRAP_CONTENT
@@ -1068,6 +1122,40 @@ object FloatNow {
         }
     }
 
+    private fun tempTask(c: Context): Long {
+        val st = Store.of(c)
+        val day = T.dayStart(System.currentTimeMillis())
+        st.findTempTask(day, "临时")?.let { return it.id }
+        return runCatching {
+            st.addTask(
+                title = "临时",
+                note = null,
+                prio = 2,
+                startMs = null,
+                durMin = 0,
+                inTodo = 0,
+                isBody = 1,
+                quad = 3
+            )
+        }.getOrDefault(0L)
+    }
+
+    /** 大面板第一排的「临时计时」：无任务时也可开一条独立计时 */
+    private fun bigTempTimer() {
+        val c = appCtx ?: return
+        val id = tempTask(c)
+        if (id <= 0L) return
+        val s = TimerMan.activeFor(c, id)
+        when {
+            s == null -> TimerMan.start(c, id, "临时")
+            s.pausedAt > 0L -> TimerMan.resume(c, id)
+            else -> TimerMan.pause(c, id)
+        }
+        renderTimer()
+        render()
+        onTimerChanged?.invoke()
+    }
+
     /** 大面板底部主按钮：没在计时就开计时，在计时就暂停/继续 */
     private fun bigTimerAction() {
         val c = appCtx ?: return
@@ -1109,6 +1197,14 @@ object FloatNow {
 
     private fun syncBigButtons() {
         val c = appCtx ?: return
+        val st = store
+        val tempId = if (st != null) st.findTempTask(T.dayStart(System.currentTimeMillis()), "临时")?.id ?: 0L else 0L
+        val ts = if (tempId > 0L) TimerMan.activeFor(c, tempId) else null
+        bigTempBtn?.text = when {
+            ts == null -> "⏱ 临时计时"
+            ts.pausedAt > 0L -> "▶ 继续临时计时"
+            else -> "⏸ 暂停临时计时"
+        }
         val b1 = bigBtn1 ?: return
         if (!curHasTask) {
             b1.visibility = View.GONE
@@ -1249,6 +1345,28 @@ object FloatNow {
 
     /** 长按屏幕控制那一行：快速隐藏 / 恢复 */
     private fun showScMenu() {
+        showOverlayMenu(
+            "屏幕控制",
+            ScFloat.hideLabels().mapIndexed { i, label -> label to {
+                ScFloat.hide(i)
+                renderSc()
+            } }
+        )
+    }
+
+    /** 大面板第一排「关悬浮窗」：选定时长或直接关闭 */
+    private fun showCloseMenu() {
+        showOverlayMenu(
+            "关悬浮窗",
+            listOf(
+                "关闭 30 分钟" to { hideFor(30 * 60_000L) },
+                "关闭 1 小时" to { hideFor(60 * 60_000L) },
+                "直接关闭" to { closeTemporarily() }
+            )
+        )
+    }
+
+    private fun showOverlayMenu(title: String, items: List<Pair<String, () -> Unit>>) {
         val c = appCtx ?: return
         val w = wm ?: return
         if (scPanel != null) return
@@ -1266,12 +1384,12 @@ object FloatNow {
             setOnClickListener { }
         }
         cardBox.addView(TextView(c).apply {
-            text = "屏幕控制"
+            text = title
             textSize = 15f
             setTextColor(0xFF17181A.toInt())
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
-        ScFloat.hideLabels().forEachIndexed { i, label ->
+        items.forEach { (label, action) ->
             cardBox.addView(TextView(c).apply {
                 text = label
                 textSize = 14f
@@ -1279,8 +1397,7 @@ object FloatNow {
                 setPadding(0, (11 * d).toInt(), 0, (11 * d).toInt())
                 setOnClickListener {
                     closeScPanel()
-                    ScFloat.hide(i)
-                    renderSc()
+                    action()
                 }
             })
         }

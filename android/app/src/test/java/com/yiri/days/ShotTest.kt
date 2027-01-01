@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.33.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.34.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -779,6 +779,8 @@ class ShotTest {
 
         // ---- 悬浮窗：同一时间多个任务都显示（纯逻辑 + 实渲染卡片） ----
         var tempCloseOk = false
+        val savedTimerCb = FloatNow.onTimerChanged
+        FloatNow.onTimerChanged = null
         runCatching {
             val now0 = System.currentTimeMillis()
             val d0 = T.dayStart(now0)
@@ -856,9 +858,16 @@ class ShotTest {
                     idle(1)
                     save(bv, bv.measuredWidth, bv.measuredHeight, "18-悬浮窗-大面板")
                 }
-                val tc = bv?.let { findTextView(it, "临时关闭悬浮窗") }
-                if (tc != null) {
-                    tc.performClick()
+                val closeBtn = bv?.let { findTextView(it, "关悬浮窗") }
+                val tempBtn = bv?.let { findTextView(it, "⏱ 临时计时") }
+                var directOk = false
+                if (closeBtn != null) {
+                    closeBtn.performClick()
+                    idle(1)
+                    val menuShown = FloatNow.scPanelViewForTest() != null
+                    println("CLOSEMENU shown=$menuShown")
+                    FloatNow.scPanelCloseForTest()
+                    FloatNow.closeTemporarily()
                     idle(1)
                     val hiddenAfter = !FloatNow.isShown()
                     val flag = Prefs.floatTempHidden(ctx)
@@ -870,17 +879,59 @@ class ShotTest {
                     val cleared = !Prefs.floatTempHidden(ctx)
                     if (!FloatNow.isShown()) FloatNow.showForTest(ctx, fs)
                     idle(1)
-                    val restored = cleared && FloatNow.isShown()
-                    tempCloseOk = bigTexts.contains("临时关闭悬浮窗") && hiddenAfter && flag && stayedHidden && restored
-                    println("TEMPCLOSE hidden=$hiddenAfter flag=$flag stayed=$stayedHidden cleared=$cleared restored=$restored ok=$tempCloseOk")
+                    directOk = menuShown && hiddenAfter && flag && stayedHidden && cleared && FloatNow.isShown()
                 }
+                // 定时关闭到点自动恢复
+                var timedOk = false
+                if (FloatNow.isShown()) {
+                    FloatNow.hideFor(60_000L)
+                    idle(1)
+                    val hiddenNow = !FloatNow.isShown()
+                    val until = Prefs.floatHideUntil(ctx) > System.currentTimeMillis()
+                    FloatNow.sync(ctx, fs)
+                    idle(1)
+                    val stayed = !FloatNow.isShown()
+                    idle(61)
+                    val backFlag = Prefs.floatHideUntil(ctx) == 0L
+                    if (!FloatNow.isShown()) FloatNow.showForTest(ctx, fs)
+                    idle(1)
+                    timedOk = hiddenNow && until && stayed && backFlag
+                }
+                // 临时计时：创建「临时」任务并可暂停/继续，不依赖当前日程
+                var tempTimerOk = false
+                if (tempBtn != null) {
+                    tempBtn.performClick()
+                    idle(1)
+                    val list1 = TimerMan.list(ctx)
+                    val s1 = list1.firstOrNull { it.title == "临时" }
+                    val started = s1 != null && s1.pausedAt == 0L
+                    val pausedLabel = FloatNow.debugBig()?.let { findTextView(it, "⏸ 暂停临时计时") } != null
+                    tempBtn.performClick()
+                    idle(1)
+                    val s2 = TimerMan.list(ctx).firstOrNull { it.id == s1?.id }
+                    val paused = s2 != null && s2.pausedAt > 0L
+                    tempBtn.performClick()
+                    idle(1)
+                    val s3 = TimerMan.list(ctx).firstOrNull { it.id == s1?.id }
+                    val resumed = s3 != null && s3.pausedAt == 0L
+                    tempTimerOk = started && pausedLabel && paused && resumed
+                    println("TEMPTIMER id=${s1?.id} started=$started pausedLabel=$pausedLabel paused=$paused resumed=$resumed ok=$tempTimerOk")
+                    runCatching { TimerMan.stop(ctx, s1?.taskId ?: 0L) }
+                }
+                tempCloseOk = bigTexts.contains("关悬浮窗") && bigTexts.contains("⏱ 临时计时") &&
+                    bigTexts.contains("✓ 完成") && bigTexts.contains("↗ App") &&
+                    directOk && timedOk && tempTimerOk
+                println("TEMPCLOSE direct=$directOk timed=$timedOk tempTimer=$tempTimerOk ok=$tempCloseOk")
                 runCatching { FloatNow.hide() }
                 Prefs.setFloatTempHidden(ctx, false)
+                Prefs.setFloatHideUntil(ctx, 0L)
                 Prefs.setFloatOn(ctx, false)
             } else {
                 println("FLOATCARD skipped near boundary")
             }
         }.onFailure { println("FLOAT FAIL $it") }
+        runCatching { FloatNow.hide() }
+        FloatNow.onTimerChanged = savedTimerCb
 
         // ---- 设置页：统一同步 + 我的设备 ----
         var syncUiOk = false
