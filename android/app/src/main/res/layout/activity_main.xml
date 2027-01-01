@@ -35,6 +35,8 @@
                     android:textSize="22sp"
                     android:textColor="@color/textDim" />
 
+
+
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -89,6 +91,21 @@
                     android:text="@string/more"
                     android:textSize="18sp"
                     android:textColor="@color/textDim" />
+
+                <TextView
+                    android:id="@+id/btnUndo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="2dp"
+                    android:paddingStart="9dp"
+                    android:paddingEnd="9dp"
+                    android:gravity="center"
+                    android:background="@drawable/bg_chip_sel"
+                    android:text="↶ 撤销"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/primary"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <LinearLayout
@@ -159,21 +176,6 @@
                             android:layout_height="wrap_content" />
                     </ScrollView>
 
-                    <TextView
-                        android:id="@+id/boxCopy"
-                        android:layout_width="wrap_content"
-                        android:layout_height="30dp"
-                        android:layout_gravity="top|center_horizontal"
-                        android:layout_margin="8dp"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
-                        android:gravity="center"
-                        android:background="@drawable/bg_copy_zone"
-                        android:text="复制到这里"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/primary"
-                        android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/btnCopy"
@@ -636,4 +638,52 @@
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
+
+
+            <LinearLayout
+                android:id="@+id/boxDrops"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical|end"
+                android:layout_marginEnd="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/dropDelete"
+                    android:layout_width="64dp"
+                    android:layout_height="40dp"
+                    android:layout_marginBottom="7dp"
+                    android:gravity="center"
+                    android:background="@drawable/bg_drop_del"
+                    android:text="删除"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/warn" />
+
+                <TextView
+                    android:id="@+id/dropCopy"
+                    android:layout_width="64dp"
+                    android:layout_height="40dp"
+                    android:layout_marginBottom="7dp"
+                    android:gravity="center"
+                    android:background="@drawable/bg_copy_zone"
+                    android:text="复制"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/primary" />
+
+                <TextView
+                    android:id="@+id/dropPending"
+                    android:layout_width="64dp"
+                    android:layout_height="40dp"
+                    android:gravity="center"
+                    android:background="@drawable/bg_copy_zone"
+                    android:text="待办"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/primary" />
+            </LinearLayout>
+
+
 </FrameLayout>

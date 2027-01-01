@@ -46,7 +46,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var planAdapter: PlanAdapter
     private lateinit var btnEdit: TextView
     private lateinit var btnNow: TextView
-    private lateinit var boxCopy: View
+    private lateinit var boxDrops: View
+    private lateinit var dropDelete: TextView
+    private lateinit var dropCopy: TextView
+    private lateinit var dropPending: TextView
+    private var btnUndo: TextView? = null
+    private var undoAction: (() -> Unit)? = null
+    private var undoRunnable: Runnable? = null
+    private var hoverZone = DropKind.NONE
     private var editOn = false
     private lateinit var tvPlanTitle: TextView
     private lateinit var tvPlanEmpty: TextView
@@ -170,9 +177,10 @@ class MainActivity : AppCompatActivity() {
                 Remind.scheduleAll(this, store)
                 Toast.makeText(this, "「${t.title}」已安排在 ${T.fmtTime(start)}", Toast.LENGTH_SHORT).show()
             },
-            copyRect = { copyZoneRect() },
-            onCopy = { t -> copyTask(t) },
-            onDragState = { on -> showCopyZone(on) }
+            zones = { dropZones() },
+            onZone = { t, kind -> handleZone(t, kind) },
+            onZoneHover = { kind -> setHover(kind) },
+            onDragState = { on -> showDropUi(on) }
         )
 
         adapter = TodoAdapter(
@@ -203,9 +211,10 @@ class MainActivity : AppCompatActivity() {
         timeline.onBlockMove = { b, startMin -> moveBlock(b, startMin) }
         timeline.onBlockResize = { b, s, e -> resizeBlock(b, s, e) }
         timeline.onBlockToPending = { b -> dropBackToPending(b) }
-        timeline.onBlockCopy = { b -> copyBlock(b) }
-        timeline.copyRect = { copyZoneRect() }
-        timeline.onDragState = { on -> showCopyZone(on) }
+        timeline.dropZones = { dropZones() }
+        timeline.onZoneDrop = { b, kind -> handleBlockZone(b, kind) }
+        timeline.onZoneHover = { kind -> setHover(kind) }
+        timeline.onDragState = { on -> showDropUi(on) }
 
         timelineR.editable = false
         timelineR.onBlockClick = { b ->
@@ -292,7 +301,11 @@ class MainActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
-        boxCopy = findViewById(R.id.boxCopy)
+        boxDrops = findViewById(R.id.boxDrops)
+        dropDelete = findViewById(R.id.dropDelete)
+        dropCopy = findViewById(R.id.dropCopy)
+        dropPending = findViewById(R.id.dropPending)
+        // 撤销按钮改为浮动生成，见 ensureUndo()
         btnNow = findViewById(R.id.btnNow)
         btnNow.setOnClickListener { backToNow() }
         btnDueDone.setOnClickListener { finishDue() }
@@ -311,6 +324,7 @@ class MainActivity : AppCompatActivity() {
     // ---------------- 页面 ----------------
 
     private fun switchPage(p: Page) {
+        if (page != p) hideUndo()
         page = p
         pageTodo.visibility = if (p == Page.TODO) View.VISIBLE else View.GONE
         pageReview.visibility = if (p == Page.REVIEW) View.VISIBLE else View.GONE
@@ -466,6 +480,8 @@ class MainActivity : AppCompatActivity() {
             TimerMan.stop(this)
             timer.hide()
         }
+        val old = t
+        pushUndo("已标记完成") { store.restoreSnapshot(old) }
         store.setDone(t.id, true, t.title)
         refresh()
         Remind.scheduleAll(this, store)
@@ -725,7 +741,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun moveBlock(b: TimelineView.Block, startMin: Int) {
         val t = store.getTask(b.id) ?: return
+        val old = t
         val s = T.at(day, startMin.coerceIn(0, 1439))
+        pushUndo("已改时间") { store.restoreSnapshot(old) }
         store.schedule(t.id, s, t.durMin, t.title)
         refresh()
         Remind.scheduleAll(this, store)
@@ -734,7 +752,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun resizeBlock(b: TimelineView.Block, startMin: Int, endMin: Int) {
         val t = store.getTask(b.id) ?: return
+        val old = t
         val st = startMin.coerceIn(0, 1439)
+        pushUndo("已改时长") { store.restoreSnapshot(old) }
         val dur = (endMin - st).coerceIn(5, 1440)
         val s = T.at(day, st)
         store.schedule(t.id, s, dur, t.title)
@@ -747,52 +767,178 @@ class MainActivity : AppCompatActivity() {
         ).show()
     }
 
-    // ---------------- 复制投放区 ----------------
+    // ---------------- 拖动投放框：删除 / 复制 / 待办 ----------------
 
-    /** 复制投放区在屏幕上的矩形；拖动过程中才有意义 */
-    private var copyZoneOn = false
-
-    private fun copyZoneRect(): android.graphics.Rect? {
-        if (!copyZoneOn) return null
-        val base = IntArray(2)
-        boxTimeline.getLocationOnScreen(base)
-        val bw = if (boxTimeline.width > 0) boxTimeline.width else resources.displayMetrics.widthPixels
-        val w = if (boxCopy.width > 0) boxCopy.width else Ui.dp(this, 150f).toInt()
-        val h = if (boxCopy.height > 0) boxCopy.height else Ui.dp(this, 30f).toInt()
-        val top = base[1] + Ui.dp(this, 8f).toInt()
-        val cx = base[0] + bw / 2 - w / 2
-        // 判定范围比视觉稍大一圈，手指不用对得特别准
-        val pad = Ui.dp(this, 12f).toInt()
-        return android.graphics.Rect(cx - pad, top - pad, cx + w + pad, top + h + pad)
+    private fun screenRect(v: View, pad: Int): android.graphics.Rect {
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return android.graphics.Rect(loc[0] - pad, loc[1] - pad,
+            loc[0] + v.width + pad, loc[1] + v.height + pad)
     }
 
-    private fun showCopyZone(on: Boolean) {
-        copyZoneOn = on
-        boxCopy.animate().cancel()
-        if (on) {
-            boxCopy.visibility = View.VISIBLE
-            boxCopy.alpha = 0f
-            boxCopy.animate().alpha(1f).setDuration(120).start()
-        } else {
-            boxCopy.animate().alpha(0f).setDuration(100).withEndAction {
-                if (boxCopy.alpha < 0.1f) boxCopy.visibility = View.GONE
-            }.start()
+    private fun dropZones(): List<DropZone> {
+        if (boxDrops.visibility != View.VISIBLE) return emptyList()
+        val pad = Ui.dp(this, 10f).toInt()
+        if (dropDelete.width > 0 && dropDelete.height > 0) {
+            // 三个框同一列：用容器的 x / 宽，避免个别框刚出现时坐标还没落定
+            val base = IntArray(2)
+            boxDrops.getLocationOnScreen(base)
+            val bx = base[0]
+            val bw = boxDrops.width
+            return listOf(
+                DropKind.DELETE to dropDelete,
+                DropKind.COPY to dropCopy,
+                DropKind.PENDING to dropPending
+            ).map { (kind, v) ->
+                val top = base[1] + v.top
+                DropZone(kind, android.graphics.Rect(bx - pad, top - pad, bx + bw + pad, top + v.height + pad))
+            }
         }
+        // 刚显示还没走完 layout：按时间轴右边缘估算，保证第一次拖动也能落进框
+        val base = IntArray(2)
+        boxTimeline.getLocationOnScreen(base)
+        val w = Ui.dp(this, 64f).toInt()
+        val h = Ui.dp(this, 40f).toInt()
+        val gap = Ui.dp(this, 7f).toInt()
+        val x = base[0] + boxTimeline.width - Ui.dp(this, 10f).toInt() - w
+        val total = h * 3 + gap * 2
+        var y = base[1] + boxTimeline.height / 2 - total / 2
+        val out = ArrayList<DropZone>(3)
+        listOf(DropKind.DELETE, DropKind.COPY, DropKind.PENDING).forEach { k ->
+            out.add(DropZone(k, android.graphics.Rect(x - pad, y - pad, x + w + pad, y + h + pad)))
+            y += h + gap
+        }
+        return out
+    }
+
+    /** 拖动开始：三框浮出、待办区收起，时间轴占满整块 */
+    private fun showDropUi(on: Boolean) {
+        if (on) {
+            boxDrops.visibility = View.VISIBLE
+            boxDrops.alpha = 0f
+            boxDrops.animate().alpha(1f).setDuration(120).start()
+            if (boxBottom.visibility != View.GONE) {
+                boxBottom.visibility = View.GONE
+                (boxTimeline.layoutParams as LinearLayout.LayoutParams).weight = 1f
+                splitBox.requestLayout()
+            }
+            setHover(DropKind.NONE)
+        } else {
+            boxDrops.animate().cancel()
+            boxDrops.visibility = View.GONE
+            setHover(DropKind.NONE)
+            if (boxBottom.visibility == View.GONE) {
+                boxBottom.visibility = View.VISIBLE
+                applySplit()
+            }
+        }
+    }
+
+    /** 手指悬停在哪个框上，就把哪个框点亮 */
+    private fun setHover(kind: Int) {
+        if (kind == hoverZone) return
+        hoverZone = kind
+        dropDelete.setBackgroundResource(if (kind == DropKind.DELETE) R.drawable.bg_drop_del_on else R.drawable.bg_drop_del)
+        dropCopy.setBackgroundResource(if (kind == DropKind.COPY) R.drawable.bg_drop_on else R.drawable.bg_copy_zone)
+        dropPending.setBackgroundResource(if (kind == DropKind.PENDING) R.drawable.bg_drop_on else R.drawable.bg_copy_zone)
+        val big = Ui.dp(this, 1.06f)
+        listOf(dropDelete, dropCopy, dropPending).forEach { it.scaleX = 1f; it.scaleY = 1f }
+        when (kind) {
+            DropKind.DELETE -> { dropDelete.scaleX = big; dropDelete.scaleY = big }
+            DropKind.COPY -> { dropCopy.scaleX = big; dropCopy.scaleY = big }
+            DropKind.PENDING -> { dropPending.scaleX = big; dropPending.scaleY = big }
+        }
+    }
+
+    // ---------------- 撤销 ----------------
+
+    /** 每次操作后左上角冒出一个「撤销」，几秒后自动消失 */
+    private fun pushUndo(tip: String, action: () -> Unit) {
+        undoAction = action
+        val b = ensureUndo()
+        b.animate().cancel()
+        b.text = "↶ 撤销"
+        b.alpha = 1f
+        b.visibility = View.VISIBLE
+        b.bringToFront()
+        undoRunnable?.let { handler.removeCallbacks(it) }
+        val r = Runnable { hideUndo() }
+        undoRunnable = r
+        handler.postDelayed(r, 7000)
+    }
+
+    private fun ensureUndo(): TextView {
+        btnUndo?.let { return it }
+        val v = TextView(this)
+        v.textSize = 12f
+        v.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        v.setTextColor(ContextCompat.getColor(this, R.color.primary))
+        v.setBackgroundResource(R.drawable.bg_chip_sel)
+        v.setPadding(30, 12, 30, 12)
+        v.elevation = 12f
+        v.setOnClickListener { runUndo() }
+        val lp = android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        lp.leftMargin = 24
+        lp.topMargin = 150
+        findViewById<android.widget.FrameLayout>(R.id.root).addView(v, lp)
+        btnUndo = v
+        return v
+    }
+
+    private fun hideUndo() {
+        undoRunnable?.let { handler.removeCallbacks(it) }
+        undoRunnable = null
+        undoAction = null
+        btnUndo?.animate()?.cancel()
+        btnUndo?.visibility = View.GONE
+    }
+
+    private fun runUndo() {
+        android.util.Log.d("YIRI", "runUndo has=${undoAction != null}")
+        val a = undoAction ?: return
+        hideUndo()
+        a()
+        refresh()
+        Remind.scheduleAll(this, store)
+        Toast.makeText(this, "已撤销", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 删除（带撤销） */
+    private fun deleteTaskUndo(t: Task) {
+        val snap = t
+        pushUndo("已删除") { store.insertSnapshot(snap) }
+        store.deleteTask(t.id, t.title)
+        refresh()
+        Remind.scheduleAll(this, store)
+        Toast.makeText(this, "已删除「${t.title}」", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 待办行掉进某个框 */
+    private fun handleZone(t: Task, kind: Int) {
+        when (kind) {
+            DropKind.DELETE -> deleteTaskUndo(t)
+            DropKind.COPY -> copyTask(t)
+            DropKind.PENDING -> toPendingUndo(t)
+        }
+    }
+
+    private fun handleBlockZone(b: TimelineView.Block, kind: Int) {
+        val t = store.getTask(b.id) ?: return
+        handleZone(t, kind)
     }
 
     /** 复制一条同样的任务进「自由」区 */
     private fun copyTask(t: Task) {
         val title = if (t.title.endsWith("（副本）")) t.title else t.title + "（副本）"
-        store.addTask(title, t.note, t.prio, null, t.durMin)
+        val newId = store.addTask(title, t.note, t.prio, null, t.durMin)
+        pushUndo("已复制一条") { store.deleteTask(newId, title) }
         refresh()
         Remind.scheduleAll(this, store)
         Toast.makeText(this, "已复制「${t.title}」到自由区", Toast.LENGTH_SHORT).show()
-    }
-
-    /** 时间轴上的块拖进复制框：复制成一条自由待办，原任务不动 */
-    private fun copyBlock(b: TimelineView.Block) {
-        val t = store.getTask(b.id) ?: return
-        copyTask(t)
     }
 
     // ---------------- 定位到时间轴 ----------------
@@ -818,6 +964,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun dropBackToPending(b: TimelineView.Block) {
         val t = store.getTask(b.id) ?: return
+        toPendingUndo(t)
+    }
+
+    /** 挪回待办区（带撤销） */
+    private fun toPendingUndo(t: Task) {
+        if (t.startMs == null) {
+            Toast.makeText(this, "「${t.title}」本来就在待办区", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val old = t
+        pushUndo("已放回待办区") { store.restoreSnapshot(old) }
         store.moveToPending(t.id, t.title)
         refresh()
         Remind.scheduleAll(this, store)
@@ -835,6 +992,16 @@ class MainActivity : AppCompatActivity() {
     private var swDownT = 0L
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        // 拖动一旦开始就由这里接管：拖动中待办区会被收起，行 view 会被摘掉，
+        // 不接管的话手势当场断掉（CANCEL），拖到框里也落不下去
+        if (todoDrag.isActive()) {
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_MOVE -> todoDrag.move(ev.rawX, ev.rawY)
+                android.view.MotionEvent.ACTION_UP -> todoDrag.end(ev.rawX, ev.rawY)
+                android.view.MotionEvent.ACTION_CANCEL -> todoDrag.cancel()
+            }
+            return true
+        }
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 swDownX = ev.x
@@ -981,9 +1148,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setMessage("删除「${t.title}」？")
             .setPositiveButton("删除") { _, _ ->
-                store.deleteTask(t.id, t.title)
-                refresh()
-                Remind.scheduleAll(this, store)
+                deleteTaskUndo(t)
             }
             .setNegativeButton("取消", null)
             .show()
@@ -1398,7 +1563,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "1.7", "ver") { about() }
+            addRow(c, "版本", "1.8", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 

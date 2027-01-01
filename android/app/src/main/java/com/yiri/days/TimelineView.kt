@@ -96,9 +96,12 @@ class TimelineView @JvmOverloads constructor(
     /** 拖动开始时通知外面显示"复制投放区"，结束时隐藏 */
     var onDragState: ((Boolean) -> Unit)? = null
 
-    /** 复制投放区的屏幕矩形：拖到这里松手 = 复制一份到自由待办 */
-    var copyRect: (() -> android.graphics.Rect?)? = null
-    var onBlockCopy: ((Block) -> Unit)? = null
+    /** 拖动时右侧三个投放框（删除 / 复制 / 待办） */
+    var dropZones: (() -> List<DropZone>)? = null
+    /** 松手落在某个投放框上 */
+    var onZoneDrop: ((Block, Int) -> Unit)? = null
+    /** 手指当前悬停在哪个投放框上（0 = 没有），用来点亮框 */
+    var onZoneHover: ((Int) -> Unit)? = null
 
     /** 定位后高亮的块 id（0 = 不高亮） */
     var flashId: Long = 0
@@ -190,6 +193,7 @@ class TimelineView @JvmOverloads constructor(
     private var ghostEnd = 0
     private var grabOffsetMin = 0
     private var droppingToPending = false
+    private var hoverZone = DropKind.NONE
 
     private val longPress = Runnable {
         val b = pressed ?: return@Runnable
@@ -349,13 +353,6 @@ class TimelineView @JvmOverloads constructor(
             canvas.drawCircle(x, y, dp(3.5f), dotPaint)
         }
 
-        if (mode == 1 && droppingToPending) {
-            nowPaint.color = ContextCompat.getColor(context, R.color.warn)
-            nowPaint.alpha = 200
-            canvas.drawRect(left, 0f, right, height.toFloat(), nowPaint)
-            nowPaint.alpha = 255
-        }
-
         if (dragMin in 0..1440) {
             val y = yOf(dragMin)
             nowPaint.color = accentColor
@@ -439,11 +436,15 @@ class TimelineView @JvmOverloads constructor(
         ghostStroke.color = accentColor
         canvas.drawRoundRect(rect, dp(6f), dp(6f), ghostStroke)
 
-        val label = if (droppingToPending) "松手放回待办区"
-        else String.format(
-            java.util.Locale.US, "%02d:%02d–%02d:%02d",
-            ghostStart / 60, ghostStart % 60, ghostEnd / 60, ghostEnd % 60
-        )
+        val label = when {
+            droppingToPending -> "松手放回待办区"
+            hoverZone == DropKind.DELETE -> "松手删除"
+            hoverZone == DropKind.COPY -> "松手复制一份"
+            else -> String.format(
+                java.util.Locale.US, "%02d:%02d–%02d:%02d",
+                ghostStart / 60, ghostStart % 60, ghostEnd / 60, ghostEnd % 60
+            )
+        }
         val tw = ghostText.measureText(label)
         val chipH = dp(22f)
         val chip = RectF(
@@ -476,15 +477,20 @@ class TimelineView @JvmOverloads constructor(
                 if (hit != null && editMode && editable) {
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
-                if (hit != null && editMode && editable && !hit.second.done) {
-                    val (rect, b) = hit
-                    val topDist = e.y - rect.top
-                    val botDist = rect.bottom - e.y
-                    if (rect.height() > dp(30f) && topDist <= handleBand) {
-                        pendingResize = 2
-                    } else if (rect.height() > dp(30f) && botDist <= handleBand) {
-                        pendingResize = 3
+                if (hit != null && editable && !hit.second.done) {
+                    if (editMode) {
+                        val (rect, _) = hit
+                        val topDist = e.y - rect.top
+                        val botDist = rect.bottom - e.y
+                        if (rect.height() > dp(30f) && topDist <= handleBand) {
+                            pendingResize = 2
+                        } else if (rect.height() > dp(30f) && botDist <= handleBand) {
+                            pendingResize = 3
+                        } else {
+                            handler.postDelayed(longPress, 380)
+                        }
                     } else {
+                        // 正常模式也能拖：只长按拖动，不启用上下手柄；手指一滑就交给滚动
                         handler.postDelayed(longPress, 380)
                     }
                 }
@@ -494,7 +500,12 @@ class TimelineView @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 lastRawY = e.rawY
                 if (mode != 0) {
-                    if (mode == 1) droppingToPending = inPending(e.rawX, e.rawY)
+                    val z = if (mode == 1) zoneAt(e.rawX, e.rawY) else DropKind.NONE
+                    droppingToPending = z == DropKind.PENDING
+                    if (z != hoverZone) {
+                        hoverZone = z
+                        onZoneHover?.invoke(z)
+                    }
                     applyDrag(e.rawY)
                     autoScroll(e.rawX, e.rawY)
                     invalidate()
@@ -584,7 +595,7 @@ class TimelineView @JvmOverloads constructor(
 
     private fun autoScroll(rawX: Float, rawY: Float) {
         val sc = scrollHost ?: return
-        if (inCopy(rawX, rawY)) return
+        if (zoneAt(rawX, rawY) != DropKind.NONE) return
         val loc = IntArray(2)
         sc.getLocationOnScreen(loc)
         val top = loc[1]
@@ -596,30 +607,32 @@ class TimelineView @JvmOverloads constructor(
         }
     }
 
-    private fun inCopy(rawX: Float, rawY: Float): Boolean {
-        val r = copyRect?.invoke() ?: return false
-        return r.contains(rawX.toInt(), rawY.toInt())
-    }
-
-    private fun inPending(rawX: Float, rawY: Float): Boolean {
-        val pr = pendingRect ?: return false
-        return pr.contains(rawX.toInt(), rawY.toInt())
+    /** 手指落在哪个投放框上（屏幕绝对坐标） */
+    private fun zoneAt(rawX: Float, rawY: Float): Int {
+        var kind = DropKind.NONE
+        dropZones?.invoke()?.forEach {
+            if (it.rect.contains(rawX.toInt(), rawY.toInt())) kind = it.kind
+        }
+        return kind
     }
 
     private fun commit(e: MotionEvent) {
         val a = active ?: return
-        if (inCopy(e.rawX, e.rawY)) {
-            onBlockCopy?.invoke(a)
+        runCatching {
+            val loc = IntArray(2)
+            getLocationOnScreen(loc)
+            android.util.Log.d("YIRI", "commit raw=${e.rawX},${e.rawY} loc=${loc[1]} pad=$padTop hh=$hourHeightPx ghost=$ghostStart zones=${dropZones?.invoke()?.joinToString { "${it.kind}:${it.rect}" }}")
+        }
+        val zone = zoneAt(e.rawX, e.rawY)
+        if (zone != DropKind.NONE) {
+            onZoneDrop?.invoke(a, zone)
             return
         }
         if (mode == 1) {
-            if (inPending(e.rawX, e.rawY)) {
-                onBlockToPending?.invoke(a)
-            } else if (ghostStart != a.startMin) {
+            if (ghostStart != a.startMin) {
                 onBlockMove?.invoke(a, ghostStart)
             }
         } else {
-            if (inPending(e.rawX, e.rawY)) return
             if (ghostStart != a.startMin || ghostEnd != a.endMin) {
                 onBlockResize?.invoke(a, ghostStart, ghostEnd)
             }
@@ -627,10 +640,14 @@ class TimelineView @JvmOverloads constructor(
     }
 
     private fun resetDrag() {
-        if (mode != 0) onDragState?.invoke(false)
+        if (mode != 0) {
+            onDragState?.invoke(false)
+            onZoneHover?.invoke(DropKind.NONE)
+        }
         mode = 0
         active = null
         droppingToPending = false
+        hoverZone = DropKind.NONE
         pressed = null
         pressedRect = null
         pendingResize = 0

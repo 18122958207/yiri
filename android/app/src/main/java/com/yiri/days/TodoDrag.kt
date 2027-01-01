@@ -24,16 +24,20 @@ class TodoDrag(
     private val scroll: ScrollView,
     private val timeline: TimelineView,
     private val onDrop: (Task, Int) -> Unit,
-    /** 复制投放区的屏幕矩形（拖到这里松手 = 复制一份到自由待办） */
-    private val copyRect: () -> android.graphics.Rect? = { null },
-    private val onCopy: (Task) -> Unit = {},
-    /** 拖动开始 / 结束时通知外面把复制区亮出来 / 收起来 */
+    /** 拖动时右侧三个投放框（删除 / 复制 / 待办） */
+    private val zones: () -> List<DropZone> = { emptyList() },
+    /** 松手落在某个投放框上 */
+    private val onZone: (Task, Int) -> Unit = { _, _ -> },
+    /** 手指悬停在哪个框上（0 = 没有），用来点亮框 */
+    private val onZoneHover: (Int) -> Unit = {},
+    /** 拖动开始 / 结束时通知外面把待办区收起、时间轴展开 */
     private val onDragState: (Boolean) -> Unit = {}
 ) {
 
     private var ghost: TextView? = null
     private var task: Task? = null
     private var active = false
+    private var hoverZone = DropKind.NONE
     private var ghostW = 0
     private var ghostH = 0
     private val rootLoc = IntArray(2)
@@ -65,6 +69,7 @@ class TodoDrag(
         ghostH = chip.measuredHeight
         root.addView(chip, FrameLayout.LayoutParams(ghostW, ghostH))
         ghost = chip
+        hoverZone = DropKind.NONE
         onDragState(true)
         move(rawX, rawY)
         if (root.height > 0) chip.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
@@ -92,25 +97,33 @@ class TodoDrag(
         }
 
         timeline.dragMin = if (hitTimeline(rawY)) timeline.minuteAtScreen(rawY) else -1
+        val z = zoneAt(rawX, rawY)
+        if (z != hoverZone) {
+            hoverZone = z
+            onZoneHover(z)
+        }
     }
 
     fun end(rawX: Float, rawY: Float) {
         val t = task
-        val onCopyZone = inCopy(rawX, rawY)
+        val zone = zoneAt(rawX, rawY)
         val hit = hitTimeline(rawY)
         val minute = if (hit) timeline.minuteAtScreen(rawY) else -1
         cleanup()
         when {
             t == null -> {}
-            onCopyZone -> onCopy(t)
+            zone != DropKind.NONE -> onZone(t, zone)
             minute >= 0 -> onDrop(t, minute)
         }
     }
 
-    private fun inCopy(rawX: Float, rawY: Float): Boolean {
-        val r = copyRect() ?: return false
-        return r.contains(rawX.toInt(), rawY.toInt())
+    private fun zoneAt(rawX: Float, rawY: Float): Int {
+        var kind = DropKind.NONE
+        zones().forEach { if (it.rect.contains(rawX.toInt(), rawY.toInt())) kind = it.kind }
+        return kind
     }
+
+    fun isActive(): Boolean = active
 
     fun cancel() {
         cleanup()
@@ -123,6 +136,10 @@ class TodoDrag(
         task = null
         active = false
         timeline.dragMin = -1
+        if (hoverZone != DropKind.NONE) {
+            hoverZone = DropKind.NONE
+            onZoneHover(DropKind.NONE)
+        }
         if (was) onDragState(false)
     }
 

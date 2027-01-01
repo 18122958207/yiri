@@ -258,6 +258,53 @@ class Store private constructor(appCtx: Context) {
         }
     }
 
+    /** 撤销用：把一条任务的时间/完成状态等整体写回快照 */
+    fun restoreSnapshot(t: Task) {
+        val cv = ContentValues().apply {
+            put("title", t.title)
+            put("note", t.note)
+            put("prio", t.prio)
+            if (t.startMs == null) putNull("start_ms") else put("start_ms", t.startMs)
+            put("dur_min", t.durMin)
+            put("done", if (t.done) 1 else 0)
+            if (t.doneAt == null) putNull("done_at") else put("done_at", t.doneAt)
+            put("flag", t.flag)
+            put("src_id", t.srcId)
+            put("resched", t.resched)
+            put("backdated", t.backdated)
+            put("updated_ms", System.currentTimeMillis())
+        }
+        write.update("tasks", cv, "_id = ?", arrayOf(t.id.toString()))
+        addRecord("undo", t.id, t.title, System.currentTimeMillis(), "撤销回原样")
+    }
+
+    /** 撤销删除：把整条任务按原 id 塞回去（id 被占用就换新 id） */
+    fun insertSnapshot(t: Task): Long {
+        val now = System.currentTimeMillis()
+        fun cv(withId: Boolean) = ContentValues().apply {
+            if (withId) put("_id", t.id)
+            put("title", t.title)
+            put("note", t.note)
+            put("prio", t.prio)
+            if (t.startMs == null) putNull("start_ms") else put("start_ms", t.startMs)
+            put("dur_min", t.durMin)
+            put("done", if (t.done) 1 else 0)
+            if (t.doneAt == null) putNull("done_at") else put("done_at", t.doneAt)
+            put("flag", t.flag)
+            put("src_id", t.srcId)
+            put("resched", t.resched)
+            put("backdated", t.backdated)
+            put("created_ms", t.createdMs)
+            put("updated_ms", now)
+            put("uuid", T.uuid())
+        }
+        var id = write.insert("tasks", null, cv(true))
+        if (id < 0) id = write.insert("tasks", null, cv(false))
+        if (id < 0) id = write.insert("tasks", null, cv(false))
+        addRecord("undo", id, t.title, now, "撤销删除")
+        return id
+    }
+
     fun deleteTask(id: Long, title: String) {
         write.delete("tasks", "_id = ?", arrayOf(id.toString()))
         addRecord("delete", id, title, System.currentTimeMillis(), "删除任务")
