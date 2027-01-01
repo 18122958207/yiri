@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一日悬浮窗</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; overflow: hidden; font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif; color: #f3f6fb; user-select: none; }
+  body { padding: 6px; }
+  .card {
+    width: 100%;
+    background: linear-gradient(160deg, rgba(27,32,43,.97), rgba(17,21,29,.97));
+    border: 1px solid rgba(255,255,255,.13);
+    border-radius: 18px;
+    box-shadow: 0 14px 36px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.08);
+    padding: 11px 13px 12px;
+    -webkit-app-region: drag;
+    backdrop-filter: blur(14px);
+  }
+  .head { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #36d07f; box-shadow: 0 0 8px rgba(54,208,127,.8); flex: none; }
+  .brand { font-size: 12px; font-weight: 700; color: #9aa6b8; letter-spacing: .5px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hbtn { -webkit-app-region: no-drag; width: 22px; height: 22px; border-radius: 7px; border: none; background: rgba(255,255,255,.08); color: #c9d2df; font-size: 13px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
+  .hbtn:hover { background: rgba(255,255,255,.17); color: #fff; }
+  .tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: #7fe0aa; margin-bottom: 4px; }
+  .tag.blue { color: #8ab4ff; }
+  .sub { font-size: 11.5px; color: #8e99aa; margin-top: 2px; }
+  .timer { display: flex; align-items: center; gap: 10px; padding: 4px 0 7px; }
+  .timer .tmain { flex: 1; min-width: 0; }
+  .timer .ttitle { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .timer .telapsed { font-size: 23px; font-weight: 800; letter-spacing: .5px; color: #ffd479; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .rows { display: flex; flex-direction: column; gap: 5px; }
+  .row { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.06); border-radius: 10px; padding: 7px 8px 7px 10px; }
+  .row .rt { flex: 1; min-width: 0; }
+  .row .rtitle { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .rtime { font-size: 11px; color: #8e99aa; margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .ok { -webkit-app-region: no-drag; flex: none; width: 26px; height: 26px; border-radius: 50%; border: none; background: rgba(54,208,127,.18); color: #62e3a0; font-size: 14px; font-weight: 800; cursor: pointer; display: grid; place-items: center; transition: .15s; }
+  .ok:hover { background: #2fc47a; color: #082817; transform: scale(1.06); }
+  .ok.big { width: 34px; height: 34px; font-size: 16px; }
+  .empty { padding: 7px 2px 4px; }
+  .empty .etitle { font-size: 14px; font-weight: 700; color: #d8e0ec; }
+  .empty .esub { font-size: 12px; color: #8e99aa; margin-top: 3px; }
+</style>
+</head>
+<body>
+<div class="card" id="card" title="双击打开一日">
+  <div class="head">
+    <span class="dot"></span>
+    <span class="brand" id="brand">一日 · 悬浮窗</span>
+    <button class="hbtn" id="btnOpen" title="打开主界面">↗</button>
+    <button class="hbtn" id="btnHide" title="隐藏悬浮窗">×</button>
+  </div>
+  <div id="body"></div>
+</div>
+<script>
+let data = null;
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function dayStart(ts, h) {
+  const d = new Date(ts);
+  d.setHours(h, 0, 0, 0);
+  if (ts < d.getTime()) d.setDate(d.getDate() - 1);
+  return d.getTime();
+}
+function hm(ms) { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function fmtElapsed(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  return (h > 0 ? String(h).padStart(2, '0') + ':' : '') + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+}
+
+function render() {
+  if (!data) return;
+  const h = data.settings.dayStartHour || 0;
+  const now = Date.now();
+  const today = dayStart(now, h);
+  const timer = data.timer;
+  const timerTask = timer ? data.tasks.find(t => t.id === timer.taskId) : null;
+  const running = timer && timerTask && !timerTask.done ? timer : null;
+  const all = data.tasks.filter(t => t.isBody !== 1 && !t.done && t.startMs != null && (!running || t.id !== timerTask.id));
+  const ongoing = all.filter(t => t.startMs <= now && t.startMs + (t.durMin || 60) * 60000 > now)
+    .sort((a, b) => a.startMs - b.startMs);
+  const upcomingAll = all.filter(t => t.startMs > now && t.startMs < today + 86400000)
+    .sort((a, b) => a.startMs - b.startMs);
+  let upcoming = [];
+  if (upcomingAll.length) {
+    const first = upcomingAll[0].startMs;
+    upcoming = upcomingAll.filter(t => Math.abs(t.startMs - first) <= 60000).slice(0, 4);
+  }
+  const body = document.getElementById('body');
+  let html = '';
+
+  if (running) {
+    const elapsed = (running.accumMs || 0) + (running.running ? Math.max(0, now - running.startMs) : 0);
+    html += `<div class="timer">
+      <div class="tmain">
+        <div class="ttitle">${esc(timerTask.title)}</div>
+        <div class="telapsed" id="elapsed">${fmtElapsed(elapsed)}</div>
+        <div class="sub">${running.running ? '正在计时' : '已暂停'}</div>
+      </div>
+      ${timerTask.isBody === 1 ? '' : `<button class="ok big" data-complete="${timerTask.id}" title="完成">✓</button>`}
+    </div>`;
+  }
+
+  if (ongoing.length) {
+    if (running) html += `<div class="sub" style="margin:2px 0 6px;border-top:1px solid rgba(255,255,255,.08);padding-top:7px">同时进行的日程</div>`;
+    html += `<div class="tag"><span>现在</span>${ongoing.length > 1 ? `<span>· 共 ${ongoing.length} 项同时进行</span>` : ''}</div><div class="rows">`;
+    for (const t of ongoing) {
+      const end = t.startMs + (t.durMin || 60) * 60000;
+      html += `<div class="row">
+        <div class="rt"><div class="rtitle">${esc(t.title)}</div><div class="rtime">${hm(t.startMs)}–${hm(end)} · 还剩 ${Math.max(1, Math.ceil((end - now) / 60000))} 分钟</div></div>
+        <button class="ok" data-complete="${t.id}" title="完成">✓</button>
+      </div>`;
+    }
+    html += `</div>`;
+  } else if (upcoming.length) {
+    const first = upcoming[0].startMs;
+    const mins = Math.max(1, Math.ceil((first - now) / 60000));
+    const same = upcoming.length > 1;
+    html += `<div class="tag blue"><span>接下来</span></div><div class="rows">`;
+    for (const t of upcoming) {
+      const end = t.startMs + (t.durMin || 60) * 60000;
+      html += `<div class="row">
+        <div class="rt"><div class="rtitle">${esc(t.title)}</div><div class="rtime">${hm(t.startMs)}–${hm(end)}</div></div>
+        <button class="ok" data-complete="${t.id}" title="完成">✓</button>
+      </div>`;
+    }
+    html += `</div><div class="sub" style="margin-top:6px">${hm(first)} 开始 · 还有 ${mins} 分钟${same ? ' · 共 ' + upcoming.length + ' 项同时开始' : ''}</div>`;
+  } else if (!running) {
+    html += `<div class="empty"><div class="etitle">空档</div><div class="esub">点开一日，给今天排一项吧</div></div>`;
+  }
+
+  body.innerHTML = html;
+  const width = Math.max(300, Math.min(560, Number(data.settings.floatWidth) || 380));
+  document.getElementById('card').style.opacity = String(Math.max(0.35, Math.min(1, Number(data.settings.floatOpacity) || 0.96)));
+  requestAnimationFrame(() => {
+    const hgt = Math.ceil(document.getElementById('card').getBoundingClientRect().height) + 14;
+    window.yiri.floatResize({ width, height: hgt });
+  });
+}
+
+function tick() {
+  if (!data) return;
+  const timer = data.timer;
+  if (timer && timer.running) {
+    const el = document.getElementById('elapsed');
+    if (el) {
+      const t = data.tasks.find(x => x.id === timer.taskId);
+      if (t) el.textContent = fmtElapsed((timer.accumMs || 0) + Math.max(0, Date.now() - timer.startMs));
+    }
+  }
+  if (Math.floor(Date.now() / 1000) % 5 === 0) render();
+}
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-complete]');
+  if (btn) {
+    e.stopPropagation();
+    window.yiri.floatComplete(Number(btn.getAttribute('data-complete')));
+    return;
+  }
+  if (e.target.closest('#btnHide')) { window.yiri.floatHide(); return; }
+  if (e.target.closest('#btnOpen')) { window.yiri.floatOpenMain(); return; }
+});
+document.getElementById('card').addEventListener('dblclick', (e) => {
+  if (e.target.closest('button')) return;
+  window.yiri.floatOpenMain();
+});
+
+window.yiri.onDataChanged((d) => { data = d; render(); });
+window.yiri.load().then(d => { data = d; render(); });
+setInterval(tick, 500);
+setInterval(render, 15000);
+</script>
+</body>
+</html>
