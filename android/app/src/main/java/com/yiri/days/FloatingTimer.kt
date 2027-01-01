@@ -161,8 +161,8 @@ class FloatingTimer(
         onChange()
         android.widget.Toast.makeText(
             act,
-            if (complete) "已完成 · 用时 ${T.fmtMinutes((ms / 60000).toInt())}"
-            else "计时结束 · 用时 ${T.fmtMinutes((ms / 60000).toInt())}",
+            if (complete) "已完成 · 用时 ${T.fmtDurCn(ms)}"
+            else "计时结束 · 用时 ${T.fmtDurCn(ms)}",
             android.widget.Toast.LENGTH_SHORT
         ).show()
     }

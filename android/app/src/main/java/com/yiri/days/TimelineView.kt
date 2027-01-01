@@ -468,32 +468,90 @@ class TimelineView @JvmOverloads constructor(
         }
     }
 
-    /** 右栏：专注时段（半透明色条 + 左竖条）与完成时间（圆点 + 文字） */
+    /**
+     * 右栏：专注时段（半透明色条 + 左竖条）与完成时间（圆点 + 文字）。
+     * 专注时段互相重叠时跟左栏一样自动分列，一列一条，宽度均分；完成圆点仍占满整栏。
+     */
     private fun drawTrack(canvas: Canvas, l: Float, r: Float) {
         trackHits.clear()
         if (track.isEmpty()) return
-        val w = (r - l) * 0.92f
-        track.forEach { t ->
-            val top = yOf(t.startMin.coerceIn(0, 1440)) + dp(1.5f)
-            val bottom = max(yOf(t.endMin.coerceIn(0, 1440)), top + dp(14f)) - dp(1.5f)
-            val rect = RectF(l, top, l + w, bottom)
+        val full = (r - l) * 0.92f
+        val bars = ArrayList<Track>()
+        val dots = ArrayList<Track>()
+        track.forEach { if (it.marked) dots.add(it) else bars.add(it) }
+        bars.sortBy { it.startMin }
+
+        // 按重叠关系分列（只在同一段互相压着的记录之间分）
+        val rectOf = HashMap<Int, RectF>()
+        var i = 0
+        while (i < bars.size) {
+            var clusterEnd = bars[i].endMin
+            var j = i + 1
+            while (j < bars.size && bars[j].startMin < clusterEnd) {
+                clusterEnd = max(clusterEnd, bars[j].endMin)
+                j++
+            }
+            val n = j - i
+            val laneEnds = ArrayList<Int>()
+            val laneOf = IntArray(n)
+            for (k in 0 until n) {
+                val t = bars[i + k]
+                var lane = laneEnds.indexOfFirst { it <= t.startMin }
+                if (lane < 0) {
+                    laneEnds.add(t.endMin)
+                    lane = laneEnds.size - 1
+                } else {
+                    laneEnds[lane] = t.endMin
+                }
+                laneOf[k] = lane
+            }
+            val lanes = max(1, laneEnds.size)
+            val laneW = full / lanes
+            for (k in 0 until n) {
+                val t = bars[i + k]
+                val top = yOf(t.startMin.coerceIn(0, 1440)) + dp(1.5f)
+                val bottom = max(yOf(t.endMin.coerceIn(0, 1440)), top + dp(14f)) - dp(1.5f)
+                val left = l + laneW * laneOf[k]
+                rectOf[i + k] = RectF(left, top, left + laneW - dp(1.5f), bottom)
+            }
+            i = j
+        }
+
+        bars.forEachIndexed { idx, t ->
+            val rect = rectOf[idx] ?: return@forEachIndexed
             trackHits.add(rect to t)
             blockPaint.color = t.color
-            blockPaint.alpha = if (t.marked) 0 else 46
+            blockPaint.alpha = 46
             canvas.drawRoundRect(rect, dp(4f), dp(4f), blockPaint)
             blockPaint.alpha = 255
-            if (!t.marked) {
-                blockPaint.color = t.color
-                canvas.drawRoundRect(RectF(l, top, l + dp(2.5f), bottom), dp(1.5f), dp(1.5f), blockPaint)
-            } else {
-                dotPaint.color = t.color
-                canvas.drawCircle(l + dp(4f), (top + bottom) / 2f, dp(3.2f), dotPaint)
-            }
+            blockPaint.color = t.color
+            canvas.drawRoundRect(
+                RectF(rect.left, rect.top, rect.left + dp(2.5f), rect.bottom),
+                dp(1.5f), dp(1.5f), blockPaint
+            )
+            val ty = (rect.top + rect.bottom) / 2f + dp(3.4f)
+            val old = subPaint.textSize
+            if (rect.width() < dp(76f)) subPaint.textSize = dp(9.5f)
+            canvas.save()
+            canvas.clipRect(rect.left + dp(1f), rect.top, rect.right - dp(2f), rect.bottom + dp(2f))
+            subPaint.color = ContextCompat.getColor(context, R.color.text)
+            canvas.drawText(t.label, rect.left + dp(9f), ty, subPaint)
+            subPaint.color = ContextCompat.getColor(context, R.color.textDim)
+            canvas.restore()
+            subPaint.textSize = old
+        }
+
+        dots.forEach { t ->
+            val top = yOf(t.startMin.coerceIn(0, 1440)) + dp(1.5f)
+            val bottom = max(yOf(t.endMin.coerceIn(0, 1440)), top + dp(14f)) - dp(1.5f)
+            val rect = RectF(l, top, l + full, bottom)
+            trackHits.add(rect to t)
+            dotPaint.color = t.color
+            canvas.drawCircle(l + dp(4f), (top + bottom) / 2f, dp(3.2f), dotPaint)
             val ty = (top + bottom) / 2f + dp(3.4f)
             canvas.save()
-            canvas.clipRect(l + dp(1f), top, l + w - dp(2f), bottom + dp(2f))
-            subPaint.color = if (t.marked) ContextCompat.getColor(context, R.color.doneGreen)
-            else ContextCompat.getColor(context, R.color.text)
+            canvas.clipRect(l + dp(1f), top, l + full - dp(2f), bottom + dp(2f))
+            subPaint.color = ContextCompat.getColor(context, R.color.doneGreen)
             canvas.drawText(t.label, l + dp(9f), ty, subPaint)
             subPaint.color = ContextCompat.getColor(context, R.color.textDim)
             canvas.restore()

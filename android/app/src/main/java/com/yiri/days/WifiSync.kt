@@ -40,6 +40,12 @@ object WifiSync {
     private const val GROUP = "224.0.0.167"
     private const val PEER_TTL = 40_000L
     private const val HEARTBEAT_GAP = 25_000L
+    // 连续改动合并成一次同步：改一条任务不必立刻跑一次网络往返
+    private const val NUDGE_DELAY = 700L
+    // 增量同步留的余量：按「上次水位往前 5 分钟」取，时钟差几秒也不会漏行
+    private const val SYNC_SLACK = 5 * 60_000L
+    // 每 10 分钟做一次整库对拉兜底，防止中间漏掉哪条
+    private const val FULL_GAP = 10 * 60_000L
 
     private var ctx: Context? = null
     private var store: Store? = null
@@ -56,6 +62,12 @@ object WifiSync {
     private val main = Handler(Looper.getMainLooper())
     private var busy = false
     private var pending = false
+    private var pendingFull = false
+    private var nudgeQueued = false
+    private val nudgeTask = Runnable {
+        nudgeQueued = false
+        startSync(false)
+    }
     private var lastSync = 0L
     private var lastScan = 0L
     @Volatile private var scanBusy = false
@@ -134,19 +146,41 @@ object WifiSync {
         return sb.toString()
     }
 
-    /** 有一处改动就调一次：立刻推给附近的设备 */
+    /** 有一处改动就调一次：合并 0.7 秒内的连续改动，只推一次 */
     fun nudge() {
         if (!running) return
-        if (busy) { pending = true; return }
+        if (nudgeQueued) return
+        nudgeQueued = true
+        main.postDelayed(nudgeTask, NUDGE_DELAY)
+    }
+
+    /** 手动点「扫描 / 同步」走这条：不等防抖、并且做一次整库对拉 */
+    fun syncNow() {
+        if (!running) return
+        startSync(true)
+    }
+
+    private fun startSync(forceFull: Boolean) {
+        if (!running) return
+        if (busy) {
+            pending = true
+            pendingFull = pendingFull || forceFull
+            return
+        }
         busy = true
         Thread {
             try {
-                doSync()
+                doSync(forceFull)
             } catch (e: Exception) {
                 emit("同步失败：" + (e.message ?: "网络异常"))
             } finally {
                 busy = false
-                if (pending) { pending = false; nudge() }
+                if (pending) {
+                    pending = false
+                    val pf = pendingFull
+                    pendingFull = false
+                    if (pf) startSync(true) else nudge()
+                }
             }
         }.also { it.isDaemon = true; it.start() }
     }
@@ -213,7 +247,7 @@ object WifiSync {
                                 main.post { onMerged?.invoke(r) }
                             }
                         }
-                        respond(out, 200, st.exportJsonString())
+                        respond(out, 200, st.syncJsonSince(serverSince(prefsCtx = c, st = st)))
                     }
                     else -> respond(out, 404, "no")
                 }
@@ -525,9 +559,28 @@ object WifiSync {
 
     // ---------------- 客户端 ----------------
 
-    private fun doSync() {
+    /** 这次往对方发的起点：0 表示整库 */
+    private fun clientSince(c: Context, st: Store, forceFull: Boolean): Long {
+        val mark = Prefs.syncMark(c)
+        val now = System.currentTimeMillis()
+        val needFull = forceFull || mark <= 0L || now - Prefs.lastFullSync(c) > FULL_GAP
+        fullThisRound = needFull
+        return if (needFull) 0L else (mark - SYNC_SLACK).coerceAtLeast(0L)
+    }
+
+    /** 服务端这次回给对方的内容起点 */
+    private fun serverSince(prefsCtx: Context, st: Store): Long {
+        val mark = Prefs.syncMark(prefsCtx)
+        return if (mark <= 0L) 0L else (mark - SYNC_SLACK).coerceAtLeast(0L)
+    }
+
+    private var fullThisRound = false
+
+    private fun doSync(forceFull: Boolean) {
         val c = ctx ?: return
         val st = store ?: return
+        val since = clientSince(c, st, forceFull)
+        val mine = if (since <= 0L) st.exportJsonString() else st.syncJsonSince(since)
         val targets = LinkedHashSet<String>()
         synchronized(peers) { targets.addAll(peers.keys) }
         // 网关/热点地址先快速探一下（250ms 一个，并行），通了才算
@@ -552,12 +605,11 @@ object WifiSync {
         for (ip in targets) {
             var conn: HttpURLConnection? = null
             try {
-                val mine = st.exportJsonString()
                 conn = (URL("http://$ip:$HTTP_PORT/sync").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     doOutput = true
-                    connectTimeout = 4000
-                    readTimeout = 12_000
+                    connectTimeout = 3_000
+                    readTimeout = 10_000
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("X-Yiri-Code", Prefs.pairCode(c))
                 }
@@ -569,6 +621,9 @@ object WifiSync {
                         ok++
                         lastSync = System.currentTimeMillis()
                         Prefs.setLastSyncAt(c, lastSync)
+                        // 水位推进到「本机当前最新」：下次只传这之后改过的行
+                        Prefs.setSyncMark(c, st.maxUpdatedMs())
+                        if (fullThisRound) Prefs.setLastFullSync(c, lastSync)
                         main.post { onMerged?.invoke(r) }
                     }
                 }

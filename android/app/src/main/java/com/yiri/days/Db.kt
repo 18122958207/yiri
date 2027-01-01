@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 12
+        const val VERSION = 14
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -59,7 +59,8 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "paused_at INTEGER DEFAULT 0," +
                 "uuid TEXT," +
                 "rev INTEGER DEFAULT 0," +
-                "rev_dev TEXT)"
+                "rev_dev TEXT," +
+                "updated_ms INTEGER DEFAULT 0)"
         )
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS records(" +
@@ -71,7 +72,8 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "detail TEXT," +
                 "uuid TEXT," +
                 "rev INTEGER DEFAULT 0," +
-                "rev_dev TEXT)"
+                "rev_dev TEXT," +
+                "updated_ms INTEGER DEFAULT 0)"
         )
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS memos(" +
@@ -90,6 +92,17 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "kind TEXT," +
                 "deleted_ms INTEGER)"
         )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS trash(" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "kind TEXT," +
+                "uuid TEXT," +
+                "title TEXT," +
+                "detail TEXT," +
+                "json TEXT," +
+                "deleted_ms INTEGER)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_trash_ms ON trash(deleted_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_start ON tasks(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_start ON sessions(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_ts ON records(ts_ms)")
@@ -101,6 +114,10 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_task ON sessions(task_id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_uuid ON sessions(uuid)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_task ON records(task_id)")
+        // v3.14：增量同步按 updated_ms 取「上次同步之后改过的行」
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_upd ON sessions(updated_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_upd ON records(updated_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_memo_upd ON memos(updated_ms)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -119,6 +136,17 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "kind TEXT," +
                 "deleted_ms INTEGER)"
         )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS trash(" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "kind TEXT," +
+                "uuid TEXT," +
+                "title TEXT," +
+                "detail TEXT," +
+                "json TEXT," +
+                "deleted_ms INTEGER)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_trash_ms ON trash(deleted_ms)")
         ensure(db, "tasks", mapOf(
             "title" to "TEXT", "note" to "TEXT", "tag" to "TEXT", "prio" to "INTEGER DEFAULT 1",
             "start_ms" to "INTEGER", "dur_min" to "INTEGER DEFAULT 60",
@@ -144,12 +172,14 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
             "task_id" to "INTEGER DEFAULT 0", "title" to "TEXT",
             "start_ms" to "INTEGER", "end_ms" to "INTEGER", "paused_ms" to "INTEGER DEFAULT 0",
             "paused_at" to "INTEGER DEFAULT 0", "uuid" to "TEXT",
-            "rev" to "INTEGER DEFAULT 0", "rev_dev" to "TEXT"
+            "rev" to "INTEGER DEFAULT 0", "rev_dev" to "TEXT",
+            "updated_ms" to "INTEGER DEFAULT 0"
         ))
         ensure(db, "records", mapOf(
             "kind" to "TEXT", "task_id" to "INTEGER DEFAULT 0",
             "title" to "TEXT", "ts_ms" to "INTEGER", "detail" to "TEXT",
-            "uuid" to "TEXT", "rev" to "INTEGER DEFAULT 0", "rev_dev" to "TEXT"
+            "uuid" to "TEXT", "rev" to "INTEGER DEFAULT 0", "rev_dev" to "TEXT",
+            "updated_ms" to "INTEGER DEFAULT 0"
         ))
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_start ON tasks(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_start ON sessions(start_ms)")

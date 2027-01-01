@@ -851,7 +851,7 @@ object FloatNow {
         runCatching {
             android.widget.Toast.makeText(
                 c,
-                (if (complete) "已完成 · " else "计时结束 · ") + "用时 " + T.fmtMinutes((ms / 60000).toInt()),
+                (if (complete) "已完成 · " else "计时结束 · ") + "用时 " + T.fmtDurCn(ms),
                 android.widget.Toast.LENGTH_SHORT
             ).show()
         }
@@ -975,7 +975,7 @@ object FloatNow {
         runCatching {
             val st2 = st.statsOfDay(day)
             val focusMin = (TimerMan.list(c).sumOf { it.elapsed() } + 0L) / 60000L
-            bigStat?.text = "今天 完成 ${st2.second}/${st2.first} · 专注 ${st2.third / 60000} 分" +
+            bigStat?.text = "今天 完成 ${st2.second}/${st2.first} · 专注 ${T.fmtDurCn(st2.third)}" +
                 if (focusMin > 0) "（另有 $focusMin 分在计时）" else ""
         }
         renderNext()

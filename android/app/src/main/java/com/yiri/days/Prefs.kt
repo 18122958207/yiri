@@ -162,6 +162,16 @@ object Prefs {
     }
 
     /** 局域网同步开关（手机与平板连同一个 WiFi 就自动互传） */
+    /** 增量同步的水位：上次同步时本机最新的 updated_ms */
+    fun syncMark(c: Context): Long = sp(c).getLong("sync_mark", 0L)
+
+    fun setSyncMark(c: Context, v: Long) = sp(c).edit().putLong("sync_mark", v).apply()
+
+    /** 上次做「整库对拉」的时间，用来定期兜底对齐 */
+    fun lastFullSync(c: Context): Long = sp(c).getLong("full_sync_at", 0L)
+
+    fun setLastFullSync(c: Context, v: Long) = sp(c).edit().putLong("full_sync_at", v).apply()
+
     fun lanSync(c: Context): Boolean = sp(c).getBoolean("lan_sync", true)
 
     fun setLanSync(c: Context, on: Boolean) {

@@ -289,7 +289,7 @@ class WatchActivity : AppCompatActivity() {
             background = round(0xFF141B26.toInt(), 12)
         }
         row.addView(TextView(this).apply {
-            text = "专注 " + if (focusMs < 60_000L) "0 分" else ((focusMs / 60_000L).toString() + " 分")
+            text = "专注 " + T.fmtDurCn(focusMs)
             setTextColor(0xFF7C838F.toInt())
             textSize = 10f
         }, LinearLayout.LayoutParams(0, -2, 1f))

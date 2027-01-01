@@ -35,7 +35,7 @@ internal fun MainActivity.refreshTodo() {
         tvDate.text = T.fmtDate(day)
         val tasks = store.tasksOfDay(day)
         val st = store.statsOfDay(day)
-        tvSub.text = "${T.relativeDay(day)} · 完成 ${st.second}/${st.first} · 专注 ${st.third / 60000} 分"
+        tvSub.text = "${T.relativeDay(day)} · 完成 ${st.second}/${st.first} · 专注 ${T.fmtDurCn(st.third)}"
 
         findTodayButton()
 

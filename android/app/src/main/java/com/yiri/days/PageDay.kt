@@ -38,7 +38,7 @@ internal fun MainActivity.refreshReview() {
         val focus = sessions.sumOf { s -> ((s.endMs ?: nowMs) - s.startMs - s.pausedMs).coerceAtLeast(0L) }
 
         tvDateR.text = T.fmtDate(day)
-        tvSubR.text = "回看 · 计划 ${planned.size} 项 · 专注 ${focus / 60000} 分 · 完成 ${done.size} 项"
+        tvSubR.text = "回看 · 计划 ${planned.size} 项 · 专注 ${T.fmtDurCn(focus)} · 完成 ${done.size} 项"
 
         // 左栏：今天计划要做的
         timelineR.blocks = planned.map { t ->
@@ -62,12 +62,12 @@ internal fun MainActivity.refreshReview() {
         val timedIds = sessions.map { it.taskId }.toSet()
         sessions.forEach { s ->
             val end = s.endMs ?: nowMs
-            val min = ((end - s.startMs - s.pausedMs) / 60000).toInt()
+            val durMs = (end - s.startMs - s.pausedMs).coerceAtLeast(0L)
             val a = T.minutesOf(s.startMs)
             tracks.add(
                 TimelineView.Track(
                     a, T.minutesOf(end).coerceAtLeast(a + 6),
-                    (if (s.endMs == null) "⏱ " else "") + s.title + " · " + T.fmtMinutes(min),
+                    (if (s.endMs == null) "⏱ " else "") + s.title + " · " + T.fmtDurCn(durMs),
                     Prefs.accentColor(this),
                     tag = s
                 )
@@ -154,18 +154,18 @@ internal fun MainActivity.buildReviewStat(
         val list = value.entries.sortedByDescending { it.value }
         donut.setData(
             list.map { DonutView.Slice(it.key, it.value.toFloat(), colorOf[it.key] ?: palette[0]) },
-            if (statMetric == 0) T.fmtMinutes((focus / 60000).toInt()) else "${done.size} 项",
+            if (statMetric == 0) T.fmtDurCn(focus) else "${done.size} 项",
             if (statMetric == 0) "专注" else "完成"
         )
         list.take(5).forEach { e ->
             val pct = (e.value / total * 100).toInt()
-            val v = if (statMetric == 0) T.fmtMinutes(e.value.toInt()) else "${e.value.toInt()} 项"
+            val v = if (statMetric == 0) T.fmtDurCn((e.value * 60000L).toLong()) else "${e.value.toInt()} 项"
             box.addView(statLine(e.key, colorOf[e.key], v, pct))
         }
         if (list.size > 5) {
             box.addView(statLine("另外 ${list.size - 5} 类", null, ""))
         }
-        box.addView(statLine("完成 ${done.size} 项 · 专注 ${T.fmtMinutes((focus / 60000).toInt())}", null, ""))
+        box.addView(statLine("完成 ${done.size} 项 · 专注 ${T.fmtDurCn(focus)}", null, ""))
     }
 
     /** 统计右列的一行：圆点 + 名称 + 数值（· 百分比） */
@@ -348,7 +348,7 @@ internal fun MainActivity.backfillTimerDialog(defaultStartMin: Int? = null) {
                 val taskId = picked?.takeIf { it.title == title }?.id ?: 0L
                 val id = store.addManualSession(taskId, title, st, en)
                 if (id > 0) {
-                    Toast.makeText(c, "已记一条：" + title + " " + T.fmtMinutes(d), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(c, "已记一条：" + title + " " + T.fmtDurCn(en - st), Toast.LENGTH_SHORT).show()
                     dlg.dismiss()
                     onDataChanged()
                 } else {
@@ -664,9 +664,9 @@ internal fun MainActivity.editEntry(e: ReviewEntry) {
 internal fun MainActivity.sessionMenu(s: Session) {
         val c = this
         val end = s.endMs ?: System.currentTimeMillis()
-        val min = ((end - s.startMs - s.pausedMs) / 60000).toInt().coerceAtLeast(0)
+        val durMs = (end - s.startMs - s.pausedMs).coerceAtLeast(0L)
         val head = s.title + "  " + T.fmtTime(s.startMs) + "–" +
-            (if (s.endMs == null) "进行中" else T.fmtTime(end)) + "  ·  " + T.fmtMinutes(min)
+            (if (s.endMs == null) "进行中" else T.fmtTime(end)) + "  ·  " + T.fmtDurCn(durMs)
         val items = arrayOf("调整这条记录", "在同一点再加一条", "删除这条记录")
         AlertDialog.Builder(c)
             .setTitle(head)
@@ -676,7 +676,7 @@ internal fun MainActivity.sessionMenu(s: Session) {
                     1 -> backfillTimerDialog(T.minutesOf(s.startMs))
                     2 -> AlertDialog.Builder(c)
                         .setTitle("删除这条记录？")
-                        .setMessage(s.title + " · " + T.fmtMinutes(min) + "\n删掉后专注时长与统计会一起减掉，可以马上撤销。")
+                        .setMessage(s.title + " · " + T.fmtDurCn(durMs) + "\n删掉后专注时长与统计会一起减掉，可以马上撤销。")
                         .setPositiveButton("删除") { _, _ ->
                             store.deleteSession(s.id)
                             pushUndo("已删除记录") { store.restoreSession(s) }

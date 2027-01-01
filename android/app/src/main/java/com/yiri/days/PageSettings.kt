@@ -240,6 +240,16 @@ internal fun MainActivity.buildSettings() {
             lanStatusView = addRow(c, "局域网状态", WifiSync.statusText(this), "lan_state") {
                 lanSyncMenu()
             }
+            addRow(c, "立即同步", "点一下马上和另一台对齐", "sync_now") {
+                if (!WifiSync.isRunning()) startLanSync()
+                if (!WifiSync.isRunning()) {
+                    Toast.makeText(this, "先打开「自动同步（WiFi）」", Toast.LENGTH_SHORT).show()
+                } else {
+                    WifiSync.scanNow()
+                    WifiSync.syncNow()
+                    Toast.makeText(this, "正在同步…", Toast.LENGTH_SHORT).show()
+                }
+            }
             addRow(c, "自动同步（WiFi）", if (Prefs.lanSync(this)) "开" else "关", "lan") {
                 val on = !Prefs.lanSync(this)
                 Prefs.setLanSync(this, on)
@@ -401,6 +411,7 @@ internal fun MainActivity.buildSettings() {
 
         addSection("数据")
         addCard().also { c ->
+            addRow(c, "垃圾桶", "删掉的任务 / 备忘 / 计时可找回 · 留 30 天", "trash") { showTrash() }
             addRow(c, "本机自动备份", "每天一份 · 留 7 天", "auto_bak") { showBackups() }
             addRow(c, "立刻备份一份", "", "bak_now") {
                 Thread {
@@ -421,7 +432,7 @@ internal fun MainActivity.buildSettings() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.12.0", "ver") { about() }
+            addRow(c, "版本", "3.15.0", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -494,6 +505,110 @@ internal fun MainActivity.addRow(
         return valView
     }
 
+    /** 等当前弹窗关掉再重建垃圾桶列表，否则新弹窗会被旧的挡住，列表看着没变 */
+    private fun MainActivity.reopenTrash() {
+        window?.decorView?.postDelayed({ runCatching { showTrash() } }, 260L)
+    }
+
+internal fun MainActivity.showTrash() {
+        store.trashPrune(30)
+        val list = store.trashList()
+        if (list.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("垃圾桶")
+                .setMessage("垃圾桶是空的。\n删掉的任务、备忘、计时和一日记录会先放到这里，可以在 30 天内找回。")
+                .setPositiveButton("知道了", null)
+                .show()
+            return
+        }
+        val dp = resources.displayMetrics.density
+        val sv = ScrollView(this)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val names = list.map { it.title.ifBlank { "（无标题）" } }.toTypedArray()
+        list.forEach { item ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (10 * dp).toInt())
+                isClickable = true
+            }
+            val kindText = when (item.kind) {
+                "memo" -> "备忘"
+                "session" -> "计时"
+                "record" -> "记录"
+                else -> "任务"
+            }
+            val tv1 = TextView(this).apply {
+                text = item.title.ifBlank { "（无标题）" }
+                textSize = 15f
+                setTextColor(ContextCompat.getColor(this@showTrash, R.color.text))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            val tv2 = TextView(this).apply {
+                text = kindText + " · " + T.fmtDate(item.deletedMs) + " 删除" +
+                    (if (item.detail.isBlank()) "" else " · " + item.detail)
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@showTrash, R.color.textDim))
+                setPadding(0, (2 * dp).toInt(), 0, 0)
+            }
+            row.addView(tv1)
+            row.addView(tv2)
+            row.setOnClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle(item.title.ifBlank { "（无标题）" })
+                    .setItems(arrayOf("放回去", "永久删除")) { _, which ->
+                        if (which == 0) {
+                            val ok = store.trashRestore(item.id)
+                            store.trashPrune(30)
+                            refresh(); onDataChanged()
+                            Toast.makeText(
+                                this,
+                                if (ok) "已放回：" + item.title.ifBlank { kindText } else "放回失败",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            reopenTrash()
+                        } else {
+                            AlertDialog.Builder(this)
+                                .setTitle("永久删除？")
+                                .setMessage("这一条会彻底消失，之后不能再找回。")
+                                .setPositiveButton("永久删除") { _, _ ->
+                                    store.trashPurge(item.id)
+                                    reopenTrash()
+                                }
+                                .setNegativeButton("取消", null)
+                                .show()
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            box.addView(row)
+            val line = View(this).apply {
+                setBackgroundColor(ContextCompat.getColor(this@showTrash, R.color.line))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, (0.7 * dp).toInt()
+                )
+            }
+            box.addView(line)
+        }
+        sv.addView(box)
+        AlertDialog.Builder(this)
+            .setTitle("垃圾桶 · " + list.size + " 条")
+            .setView(sv)
+            .setPositiveButton("关闭", null)
+            .setNegativeButton("清空垃圾桶") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("清空垃圾桶？")
+                    .setMessage("里面的 " + list.size + " 条会全部彻底删除。")
+                    .setPositiveButton("清空") { _, _ ->
+                        store.trashClear()
+                        Toast.makeText(this, "已清空", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            .show()
+    }
+
 internal fun MainActivity.showBackups() {
         val list = store.backups()
         if (list.isEmpty()) {
@@ -535,8 +650,8 @@ internal fun MainActivity.maybeGuide() {
         val msg = "\n待办：长按任务条最左端拖动，拖到右方圈圈上松手\n" +
             "　· 上＝删除　右＝复制　下＝放回待办　左＝取消\n\n" +
             "时间轴：拖动任务改时间；已完成的任务可长按拖动复制到待办\n\n" +
-            "悬浮窗（卡片态）：按住 0.75 秒后卡片锁住，上滑＝完成、下滑＝开始/结束计时\n" +
-            "　滑太远＝不操作；拖到屏幕中间松手＝打开 App 并定位当前任务\n\n" +
+            "悬浮窗：点卡片展开面板（计时 / 完成 / 打开 App）；有计时时卡片上直接有 ⏸ 和 ■\n" +
+            "　长按只是拖动换位置；拖到屏幕边缘收成胶囊，拖到中间松手＝打开 App 并定位当前任务\n\n" +
             "所有「完成」都要再确认一次，误触不会把任务结掉"
         AlertDialog.Builder(this)
             .setTitle("几处手势")
