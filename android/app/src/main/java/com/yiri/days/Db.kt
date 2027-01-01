@@ -1,0 +1,89 @@
+package com.yiri.days
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+
+/**
+ * 数据库。升级策略：逐列比对并 ALTER TABLE 补列，任何版本升级都不会丢已有数据。
+ */
+class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
+
+    companion object {
+        const val VERSION = 2
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS tasks(" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "title TEXT NOT NULL," +
+                "note TEXT," +
+                "prio INTEGER DEFAULT 1," +
+                "start_ms INTEGER," +
+                "dur_min INTEGER DEFAULT 60," +
+                "done INTEGER DEFAULT 0," +
+                "done_at INTEGER," +
+                "flag INTEGER DEFAULT 0," +
+                "src_id INTEGER DEFAULT 0," +
+                "created_ms INTEGER," +
+                "updated_ms INTEGER)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS sessions(" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "task_id INTEGER DEFAULT 0," +
+                "title TEXT," +
+                "start_ms INTEGER," +
+                "end_ms INTEGER," +
+                "paused_ms INTEGER DEFAULT 0)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS records(" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "kind TEXT," +
+                "task_id INTEGER DEFAULT 0," +
+                "title TEXT," +
+                "ts_ms INTEGER," +
+                "detail TEXT)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_start ON tasks(start_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_start ON sessions(start_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_ts ON records(ts_ms)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        ensure(db, "tasks", mapOf(
+            "title" to "TEXT", "note" to "TEXT", "prio" to "INTEGER DEFAULT 1",
+            "start_ms" to "INTEGER", "dur_min" to "INTEGER DEFAULT 60",
+            "done" to "INTEGER DEFAULT 0", "done_at" to "INTEGER",
+            "flag" to "INTEGER DEFAULT 0", "src_id" to "INTEGER DEFAULT 0",
+            "created_ms" to "INTEGER", "updated_ms" to "INTEGER"
+        ))
+        ensure(db, "sessions", mapOf(
+            "task_id" to "INTEGER DEFAULT 0", "title" to "TEXT",
+            "start_ms" to "INTEGER", "end_ms" to "INTEGER", "paused_ms" to "INTEGER DEFAULT 0"
+        ))
+        ensure(db, "records", mapOf(
+            "kind" to "TEXT", "task_id" to "INTEGER DEFAULT 0",
+            "title" to "TEXT", "ts_ms" to "INTEGER", "detail" to "TEXT"
+        ))
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_start ON tasks(start_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_start ON sessions(start_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_ts ON records(ts_ms)")
+    }
+
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // 降级不销毁数据
+    }
+
+    private fun ensure(db: SQLiteDatabase, table: String, columns: Map<String, String>) {
+        val exists = HashSet<String>()
+        db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            while (c.moveToNext()) exists.add(c.getString(1))
+        }
+        columns.forEach { (name, type) ->
+            if (!exists.contains(name)) db.execSQL("ALTER TABLE $table ADD COLUMN $name $type")
+        }
+    }
+}

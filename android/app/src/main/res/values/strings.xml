@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">一日</string>
+    <string name="todo">待办</string>
+    <string name="timeline">日程</string>
+    <string name="add">＋</string>
+    <string name="prev">‹</string>
+    <string name="next">›</string>
+    <string name="more">⋮</string>
+</resources>

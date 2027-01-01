@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#F5F6F8</color>
+    <color name="panel">#FFFFFF</color>
+    <color name="panel2">#EEF1F6</color>
+    <color name="text">#17181A</color>
+    <color name="textDim">#878D99</color>
+    <color name="line">#E1E5EC</color>
+    <color name="primary">#2F6BFF</color>
+    <color name="primarySoft">#E8EEFF</color>
+    <color name="accent">#FF6B57</color>
+    <color name="prioHigh">#FF5A52</color>
+    <color name="prioMid">#2F6BFF</color>
+    <color name="prioLow">#9AA1AC</color>
+    <color name="now">#FF5A52</color>
+    <color name="done">#B9BEC7</color>
+    <color name="shadow">#14000000</color>
+    <color name="floatBg">#1E2230</color>
+    <color name="floatText">#FFFFFF</color>
+    <color name="accent0">#2F6BFF</color>
+    <color name="accent1">#7B5CF5</color>
+    <color name="accent2">#1FA97A</color>
+    <color name="accent3">#F08A24</color>
+    <color name="doneGreen">#22A06B</color>
+    <color name="warn">#FF5A52</color>
+    <color name="warnSoft">#FFECEA</color>
+    <color name="navBg">#FFFFFF</color>
+</resources>

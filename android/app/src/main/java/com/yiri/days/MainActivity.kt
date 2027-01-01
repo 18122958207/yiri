@@ -1,0 +1,930 @@
+package com.yiri.days
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import java.io.File
+import kotlin.math.max
+
+class MainActivity : AppCompatActivity() {
+
+    private enum class Page { TODO, REVIEW, SETTINGS }
+
+    private lateinit var store: Store
+    private lateinit var timeline: TimelineView
+    private lateinit var scroll: ScrollView
+    private lateinit var cardTodo: View
+    private lateinit var adapter: TodoAdapter
+    private lateinit var rv: RecyclerView
+
+    private lateinit var timelineR: TimelineView
+    private lateinit var scrollR: ScrollView
+    private lateinit var reviewAdapter: ReviewAdapter
+    private lateinit var rvRecords: RecyclerView
+    private lateinit var tvEmptyR: TextView
+
+    private lateinit var tvDate: TextView
+    private lateinit var tvSub: TextView
+    private lateinit var tvDateR: TextView
+    private lateinit var tvSubR: TextView
+    private lateinit var tvTodoTitle: TextView
+    private lateinit var tvTodoEmpty: TextView
+    private lateinit var layDue: View
+    private lateinit var tvDue: TextView
+    private lateinit var btnDueDone: TextView
+
+    private lateinit var pageTodo: View
+    private lateinit var pageReview: View
+    private lateinit var pageSettings: View
+    private lateinit var settingsBox: LinearLayout
+    private lateinit var navInds: List<View>
+    private lateinit var navLabels: List<TextView>
+
+    private lateinit var timer: FloatingTimer
+    private lateinit var todoDrag: TodoDrag
+
+    private var day: Long = 0L
+    private var page: Page = Page.TODO
+    private var firstLoad = true
+    private var dueTaskId: Long = 0L
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            runCatching { checkOverdue() }
+            updateDueBanner()
+            timeline.invalidate()
+            timelineR.invalidate()
+            handler.postDelayed(this, 30_000)
+        }
+    }
+
+    private val exportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+            if (uri == null) return@registerForActivityResult
+            runCatching {
+                contentResolver.openOutputStream(uri)?.use { store.exportJson(it) }
+            }.onSuccess {
+                Toast.makeText(this, "备份已导出", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(this, "导出失败：${it.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+
+    private val importLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri == null) return@registerForActivityResult
+            runCatching {
+                val msg = contentResolver.openInputStream(uri)!!.use { store.importJson(it) }
+                refresh()
+                Remind.scheduleAll(this, store)
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(this, "导入失败：${it.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        Prefs.applyNight(this)
+        super.onCreate(savedInstanceState)
+        store = Store.of(this)
+        day = T.dayStart(System.currentTimeMillis())
+        setContentView(R.layout.activity_main)
+        Remind.ensureChannel(this)
+
+        bind()
+
+        todoDrag = TodoDrag(
+            act = this,
+            root = findViewById(R.id.root),
+            scroll = scroll,
+            timeline = timeline,
+            onDrop = { t, minute ->
+                val start = T.at(day, minute)
+                store.schedule(t.id, start, t.durMin, t.title)
+                refresh()
+                Remind.scheduleAll(this, store)
+                Toast.makeText(this, "「${t.title}」已安排在 ${T.fmtTime(start)}", Toast.LENGTH_SHORT).show()
+            }
+        )
+
+        adapter = TodoAdapter(
+            onClick = { t -> TaskDialog.show(this, store, t, day, ::onDataChanged) },
+            onLongClick = { t -> todoMenu(t) },
+            dragHandler = object : DragHandler {
+                override fun onDown(v: View, t: Task, rawX: Float, rawY: Float) = todoDrag.begin(t, rawX, rawY)
+                override fun onMove(rawX: Float, rawY: Float) = todoDrag.move(rawX, rawY)
+                override fun onUp(rawX: Float, rawY: Float) = todoDrag.end(rawX, rawY)
+                override fun onCancel() = todoDrag.cancel()
+            }
+        )
+        rv.layoutManager = LinearLayoutManager(this)
+        rv.adapter = adapter
+
+        reviewAdapter = ReviewAdapter(::editEntry, ::deleteEntry)
+        rvRecords.layoutManager = LinearLayoutManager(this)
+        rvRecords.adapter = reviewAdapter
+
+        timeline.onBlockClick = { blockActions(it) }
+        timeline.onEmptyLongPress = { minute -> quickCreate(minute) }
+        timeline.scrollHost = scroll
+        timeline.onBlockMove = { b, startMin -> moveBlock(b, startMin) }
+        timeline.onBlockResize = { b, s, e -> resizeBlock(b, s, e) }
+        timeline.onBlockToPending = { b -> dropBackToPending(b) }
+
+        timelineR.editable = false
+        timelineR.onBlockClick = { b ->
+            val s = b.tag as? Session
+            if (s != null) editSession(s)
+        }
+
+        timer = FloatingTimer(this, findViewById(R.id.root), ::refresh)
+
+        applyAccent()
+        refresh()
+        handler.postDelayed(ticker, 1000)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9)
+        }
+
+        val focus = intent.getLongExtra("focus_task", 0L)
+        if (focus > 0) handler.postDelayed({ focusTask(focus) }, 300)
+    }
+
+    private fun bind() {
+        tvDate = findViewById(R.id.tvDate)
+        tvSub = findViewById(R.id.tvSub)
+        tvDateR = findViewById(R.id.tvDateR)
+        tvSubR = findViewById(R.id.tvSubR)
+        tvTodoTitle = findViewById(R.id.tvTodoTitle)
+        tvTodoEmpty = findViewById(R.id.tvTodoEmpty)
+        tvEmptyR = findViewById(R.id.tvEmptyR)
+        layDue = findViewById(R.id.layDue)
+        tvDue = findViewById(R.id.tvDue)
+        btnDueDone = findViewById(R.id.btnDueDone)
+        scroll = findViewById(R.id.scroll)
+        scrollR = findViewById(R.id.scrollR)
+        timeline = findViewById(R.id.timeline)
+        timelineR = findViewById(R.id.timelineR)
+        cardTodo = findViewById(R.id.cardTodo)
+        rv = findViewById(R.id.rvTodo)
+        rvRecords = findViewById(R.id.rvRecords)
+        pageTodo = findViewById(R.id.pageTodo)
+        pageReview = findViewById(R.id.pageReview)
+        pageSettings = findViewById(R.id.pageSettings)
+        settingsBox = findViewById(R.id.settingsBox)
+
+        val prev = listOf<View>(findViewById(R.id.btnPrev), findViewById(R.id.btnPrevR))
+        val next = listOf<View>(findViewById(R.id.btnNext), findViewById(R.id.btnNextR))
+        prev.forEach { it.setOnClickListener { day = T.addDays(day, -1); refresh() } }
+        next.forEach { it.setOnClickListener { day = T.addDays(day, 1); refresh() } }
+        listOf<View>(findViewById(R.id.btnToday), findViewById(R.id.btnTodayR)).forEach {
+            it.setOnClickListener { day = T.dayStart(System.currentTimeMillis()); refresh() }
+        }
+        tvDate.setOnClickListener { Pickers.date(this, day) { day = T.dayStart(it); refresh() } }
+        tvDateR.setOnClickListener { Pickers.date(this, day) { day = T.dayStart(it); refresh() } }
+
+        findViewById<View>(R.id.btnAdd).setOnClickListener {
+            TaskDialog.show(this, store, null, day, ::onDataChanged)
+        }
+        findViewById<View>(R.id.btnCopy).setOnClickListener { copyToNextDay() }
+        findViewById<View>(R.id.btnMore).setOnClickListener { showMore(it) }
+        btnDueDone.setOnClickListener { finishDue() }
+
+        navInds = listOf(
+            findViewById(R.id.indTodo), findViewById(R.id.indReview), findViewById(R.id.indSettings)
+        )
+        navLabels = listOf(
+            findViewById(R.id.tvNavTodo), findViewById(R.id.tvNavReview), findViewById(R.id.tvNavSettings)
+        )
+        findViewById<View>(R.id.navTodo).setOnClickListener { switchPage(Page.TODO) }
+        findViewById<View>(R.id.navReview).setOnClickListener { switchPage(Page.REVIEW) }
+        findViewById<View>(R.id.navSettings).setOnClickListener { switchPage(Page.SETTINGS) }
+    }
+
+    // ---------------- 页面 ----------------
+
+    private fun switchPage(p: Page) {
+        page = p
+        pageTodo.visibility = if (p == Page.TODO) View.VISIBLE else View.GONE
+        pageReview.visibility = if (p == Page.REVIEW) View.VISIBLE else View.GONE
+        pageSettings.visibility = if (p == Page.SETTINGS) View.VISIBLE else View.GONE
+        navInds.forEachIndexed { i, v ->
+            v.visibility = if (i == p.ordinal) View.VISIBLE else View.INVISIBLE
+        }
+        val accent = Prefs.accentColor(this)
+        navLabels.forEachIndexed { i, tv ->
+            tv.setTextColor(if (i == p.ordinal) accent else ContextCompat.getColor(this, R.color.textDim))
+            tv.typeface = if (i == p.ordinal) android.graphics.Typeface.DEFAULT_BOLD else null
+        }
+        if (p == Page.SETTINGS) buildSettings()
+        if (p == Page.REVIEW) refreshReview()
+    }
+
+    private fun applyAccent() {
+        val accent = Prefs.accentColor(this)
+        timeline.accentColor = accent
+        timelineR.accentColor = accent
+        findViewById<TextView>(R.id.btnCopy).setTextColor(accent)
+        findViewById<TextView>(R.id.btnAdd).setTextColor(accent)
+        findViewById<TextView>(R.id.btnToday).setTextColor(accent)
+        findViewById<TextView>(R.id.btnTodayR).setTextColor(accent)
+        navInds.forEach { it.setBackgroundColor(accent) }
+        switchPage(page)
+    }
+
+    // ---------------- 刷新 ----------------
+
+    private fun onDataChanged() {
+        refresh()
+        Remind.scheduleAll(this, store)
+    }
+
+    private fun refresh() {
+        refreshTodo()
+        if (page == Page.REVIEW) refreshReview()
+        if (page == Page.SETTINGS) buildSettings()
+    }
+
+    private fun refreshTodo() {
+        tvDate.text = T.fmtDate(day)
+        val tasks = store.tasksOfDay(day)
+        val st = store.statsOfDay(day)
+        tvSub.text = "${T.relativeDay(day)} · 完成 ${st.second}/${st.first} · 专注 ${st.third / 60000} 分"
+
+        findTodayButton()
+
+        timeline.showNow = T.isToday(day)
+        timeline.blocks = tasks.map { t ->
+            val s = T.minutesOf(t.startMs!!)
+            TimelineView.Block(
+                id = t.id,
+                title = t.title,
+                startMin = s,
+                endMin = (s + t.durMin).coerceAtMost(24 * 60),
+                color = Ui.prioColor(this, t.prio),
+                done = t.done,
+                sub = "${T.fmtTime(t.startMs)}–${T.fmtTime(t.startMs + t.durMin.toLong() * 60000)}" +
+                    (if (t.done) " · 已完成" else ""),
+                tag = t
+            )
+        }
+
+        val pending = store.pendingTasks()
+        adapter.submit(pending)
+        tvTodoTitle.text = "待办 ${pending.size}"
+        tvTodoEmpty.visibility = if (pending.isEmpty()) View.VISIBLE else View.GONE
+
+        cardTodo.post {
+            val loc = IntArray(2)
+            cardTodo.getLocationOnScreen(loc)
+            timeline.pendingZoneTop = loc[1].toFloat()
+        }
+
+        updateDueBanner()
+
+        if (firstLoad) {
+            firstLoad = false
+            scrollToNow()
+        }
+    }
+
+    private fun findTodayButton() {
+        val show = !T.isToday(day)
+        findViewById<View>(R.id.btnToday).visibility = if (show) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btnTodayR).visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    private fun refreshReview() {
+        val sessions = store.sessionsOfDay(day)
+        val records = store.recordsOfDay(day)
+        val done = store.doneTasksOfDay(day)
+
+        tvDateR.text = T.fmtDate(day)
+        val focus = sessions.sumOf { s -> ((s.endMs ?: s.startMs) - s.startMs).coerceAtLeast(0L) }
+        tvSubR.text = "记录回看 · 计时 ${focus / 60000} 分 · 完成 ${done.size} 项"
+
+        val blocks = ArrayList<TimelineView.Block>()
+        sessions.forEach { s ->
+            val end = s.endMs ?: (s.startMs + 60_000L)
+            val sMin = T.minutesOf(s.startMs)
+            val eMin = T.minutesOf(end).coerceAtLeast(sMin + 8)
+            blocks.add(
+                TimelineView.Block(
+                    id = s.id,
+                    title = "计时 ${T.fmtMinutes(((end - s.startMs) / 60000).toInt())} · ${s.title}",
+                    startMin = sMin,
+                    endMin = eMin,
+                    color = Prefs.accentColor(this),
+                    sub = "${T.fmtTime(s.startMs)}–${T.fmtTime(end)}",
+                    tag = s
+                )
+            )
+        }
+        done.forEach { t ->
+            val at = t.doneAt ?: return@forEach
+            val m = T.minutesOf(at)
+            blocks.add(
+                TimelineView.Block(
+                    id = 900000 + t.id,
+                    title = "✓ 完成 · ${t.title}",
+                    startMin = m,
+                    endMin = m + 12,
+                    color = ContextCompat.getColor(this, R.color.doneGreen),
+                    sub = "完成于 ${T.fmtTime(at)}",
+                    tag = t
+                )
+            )
+        }
+        timelineR.blocks = blocks
+        timelineR.showNow = T.isToday(day)
+
+        val entries = ArrayList<ReviewEntry>()
+        sessions.forEach { s ->
+            val end = s.endMs ?: (s.startMs + 60_000L)
+            entries.add(
+                ReviewEntry(
+                    "timer", s.id, s.title, s.startMs, s.endMs,
+                    "计时 · 专注 ${T.fmtMinutes(((end - s.startMs) / 60000).toInt())}（可修改时间）"
+                )
+            )
+        }
+        records.forEach { r ->
+            entries.add(
+                ReviewEntry(
+                    r.kind, r.id, r.title, r.ts, null,
+                    ReviewAdapter.kindLabel(r.kind) + (r.detail?.let { " · $it" } ?: "")
+                )
+            )
+        }
+        entries.sortBy { it.startMs }
+        reviewAdapter.submit(entries)
+
+        val empty = blocks.isEmpty() && entries.isEmpty()
+        tvEmptyR.visibility = if (empty) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.tvListTitle).text =
+            if (empty) "今日记录" else "今日记录 · ${entries.size} 条"
+        scrollR.post { if (firstReviewScroll) { firstReviewScroll = false; scrollRToNow() } }
+    }
+
+    private var firstReviewScroll = true
+
+    private fun scrollRToNow() {
+        val y = (T.minutesOf(System.currentTimeMillis()) / 60f * timelineR.hourHeightPx).toInt() -
+            Ui.dp(this, 100f).toInt()
+        scrollR.scrollTo(0, max(0, y))
+    }
+
+    /** 首屏滚到当前时刻附近。布局未完成时 scrollTo 会被钳到 0，所以多补几次。 */
+    private fun scrollToNow() {
+        val y = (T.minutesOf(System.currentTimeMillis()) / 60f * timeline.hourHeightPx).toInt() -
+            Ui.dp(this, 100f).toInt()
+        val apply = Runnable { scroll.scrollTo(0, max(0, y)) }
+        scroll.post(apply)
+        scroll.postDelayed(apply, 250)
+        scroll.postDelayed(apply, 800)
+    }
+
+    // ---------------- 提醒 ----------------
+
+    private fun currentDueTask(): Task? {
+        if (!T.isToday(day)) return null
+        val now = System.currentTimeMillis()
+        return store.tasksOfDay(day).firstOrNull { t ->
+            val s = t.startMs ?: return@firstOrNull false
+            !t.done && now >= s && now < s + t.durMin.toLong() * 60_000L
+        }
+    }
+
+    private fun updateDueBanner() {
+        val due = currentDueTask()
+        val overdue = store.overduePending().size
+        when {
+            due != null -> {
+                dueTaskId = due.id
+                layDue.visibility = View.VISIBLE
+                tvDue.text = "到点了：${T.fmtTime(due.startMs!!)} · ${due.title}"
+                btnDueDone.visibility = View.VISIBLE
+            }
+            overdue > 0 -> {
+                dueTaskId = 0
+                layDue.visibility = View.VISIBLE
+                tvDue.text = "有 $overdue 项已过期未完成，已在待办区标红"
+                btnDueDone.visibility = View.GONE
+            }
+            else -> {
+                dueTaskId = 0
+                layDue.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun finishDue() {
+        val id = dueTaskId
+        if (id == 0L) return
+        val t = store.getTask(id) ?: return
+        store.setDone(t.id, true, t.title)
+        refresh()
+        Remind.scheduleAll(this, store)
+        Toast.makeText(this, "已完成：${t.title}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun checkOverdue() {
+        val n = store.ensureOverdue()
+        if (n > 0) refresh()
+    }
+
+    private fun focusTask(id: Long) {
+        val t = store.getTask(id) ?: return
+        val s = t.startMs
+        if (s != null) {
+            day = T.dayStart(s)
+            refresh()
+            switchPage(Page.TODO)
+            blockActions(TimelineView.Block(t.id, t.title, T.minutesOf(s), 0, 0))
+        } else {
+            TaskDialog.show(this, store, t, day, ::onDataChanged)
+        }
+    }
+
+    // ---------------- 时间轴块操作 ----------------
+
+    private fun moveBlock(b: TimelineView.Block, startMin: Int) {
+        val t = store.getTask(b.id) ?: return
+        val s = T.at(day, startMin.coerceIn(0, 1439))
+        store.schedule(t.id, s, t.durMin, t.title)
+        refresh()
+        Remind.scheduleAll(this, store)
+        Toast.makeText(this, "「${t.title}」改到 ${T.fmtTime(s)}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun resizeBlock(b: TimelineView.Block, startMin: Int, endMin: Int) {
+        val t = store.getTask(b.id) ?: return
+        val dur = (endMin - startMin).coerceIn(5, 1440)
+        val s = T.at(day, startMin.coerceIn(0, 1439))
+        store.schedule(t.id, s, dur, t.title)
+        refresh()
+        Remind.scheduleAll(this, store)
+        Toast.makeText(
+            this,
+            "「${t.title}」${T.fmtTime(s)}–${T.fmtTime(s + dur.toLong() * 60000)}",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun dropBackToPending(b: TimelineView.Block) {
+        val t = store.getTask(b.id) ?: return
+        store.moveToPending(t.id, t.title)
+        refresh()
+        Remind.scheduleAll(this, store)
+        Toast.makeText(this, "「${t.title}」已放回待办区", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun blockActions(b: TimelineView.Block) {
+        val task = store.getTask(b.id) ?: return
+        val startMs = task.startMs ?: return
+        val labels = arrayOf("计时", if (task.done) "取消完成" else "完成", "修改", "删除")
+        AlertDialog.Builder(this)
+            .setTitle("${T.fmtTime(startMs)} · ${task.title}")
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> {
+                        TimerMan.start(this, task.id, task.title)
+                        timer.show()
+                        Toast.makeText(this, "开始计时：${task.title}", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> {
+                        store.setDone(task.id, !task.done, task.title)
+                        refresh()
+                        Remind.scheduleAll(this, store)
+                    }
+                    2 -> TaskDialog.show(this, store, task, day, ::onDataChanged)
+                    3 -> confirmDelete(task)
+                }
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun quickCreate(minute: Int) {
+        val start = T.at(day, minute)
+        AlertDialog.Builder(this)
+            .setTitle("在 ${T.fmtTime(start)} 新建任务？")
+            .setPositiveButton("新建") { _, _ ->
+                TaskDialog.show(this, store, null, day, ::onDataChanged, start)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun confirmDelete(t: Task) {
+        AlertDialog.Builder(this)
+            .setMessage("删除「${t.title}」？")
+            .setPositiveButton("删除") { _, _ ->
+                store.deleteTask(t.id, t.title)
+                refresh()
+                Remind.scheduleAll(this, store)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun todoMenu(t: Task) {
+        AlertDialog.Builder(this)
+            .setTitle(t.title)
+            .setItems(arrayOf("修改", "删除")) { _, which ->
+                when (which) {
+                    0 -> TaskDialog.show(this, store, t, day, ::onDataChanged)
+                    1 -> confirmDelete(t)
+                }
+            }
+            .show()
+    }
+
+    // ---------------- 一日回看 ----------------
+
+    private fun editEntry(e: ReviewEntry) {
+        if (e.kind == "timer") {
+            val s = store.sessionsOfDay(day).firstOrNull { it.id == e.refId }
+            if (s != null) editSession(s) else refreshReview()
+        } else {
+            editRecordTime(e)
+        }
+    }
+
+    private fun editSession(s: Session) {
+        var start = s.startMs
+        var end = s.endMs ?: (s.startMs + 60_000L)
+        val ll = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(2))
+        }
+        lateinit var render: () -> Unit
+        val tvStart = chipText().apply {
+            setOnClickListener { Pickers.dateTime(this@MainActivity, start) { start = it; render() } }
+        }
+        val tvEnd = chipText().apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+            setOnClickListener { Pickers.dateTime(this@MainActivity, end) { end = it; render() } }
+        }
+        render = {
+            tvStart.text = "开始：${T.fmtDate(start)} ${T.fmtTime(start)}"
+            tvEnd.text = "结束：${T.fmtDate(end)} ${T.fmtTime(end)}"
+        }
+        render()
+        ll.addView(tvStart)
+        ll.addView(tvEnd)
+        AlertDialog.Builder(this)
+            .setTitle("调整计时 · ${s.title}")
+            .setView(ll)
+            .setPositiveButton("保存") { _, _ ->
+                if (end <= start) {
+                    Toast.makeText(this, "结束时间必须晚于开始时间", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                store.updateSession(s.id, start, end)
+                refreshReview()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun chipText(): TextView = TextView(this).apply {
+        textSize = 13f
+        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text))
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        setBackgroundResource(R.drawable.bg_chip)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun editRecordTime(e: ReviewEntry) {
+        var ts = e.startMs
+        val tv = TextView(this).apply {
+            textSize = 13f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text))
+            text = "时间：${T.fmtDate(ts)} ${T.fmtTime(ts)}"
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            setOnClickListener {
+                Pickers.dateTime(this@MainActivity, ts) { picked ->
+                    ts = picked
+                    text = "时间：${T.fmtDate(ts)} ${T.fmtTime(ts)}"
+                }
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("调整记录时间")
+            .setView(tv)
+            .setPositiveButton("保存") { _, _ ->
+                store.updateRecordTime(e.refId, ts)
+                refreshReview()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun deleteEntry(e: ReviewEntry) {
+        val what = if (e.kind == "timer") "这段计时" else "这条记录"
+        AlertDialog.Builder(this)
+            .setMessage("删除${what}？只影响回看记录，不影响任务本身。")
+            .setPositiveButton("删除") { _, _ ->
+                if (e.kind == "timer") store.deleteSession(e.refId) else store.deleteRecord(e.refId)
+                refreshReview()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    // ---------------- 更多 ----------------
+
+    private fun showMore(anchor: View) {
+        val pop = PopupMenu(this, anchor)
+        pop.menu.add(0, 1, 0, "复制本日日程到明天")
+        pop.menu.add(0, 2, 1, "从往日复制日程")
+        pop.menu.add(0, 3, 2, "导出备份（JSON）")
+        pop.menu.add(0, 4, 3, "导入备份（JSON）")
+        pop.menu.add(0, 5, 4, "功能说明与数据位置")
+        pop.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> copyToNextDay()
+                2 -> copyFromPast()
+                3 -> exportLauncher.launch("yiri-backup-${T.dateOf(System.currentTimeMillis())}.json")
+                4 -> confirmImport()
+                5 -> about()
+            }
+            true
+        }
+        pop.show()
+    }
+
+    private fun copyToNextDay() {
+        val target = T.addDays(day, 1)
+        val n = store.copyDay(day, target)
+        refresh()
+        Remind.scheduleAll(this, store)
+        Toast.makeText(
+            this,
+            if (n == 0) "这一天还没有日程可复制" else "已把 $n 项日程复制到 ${T.fmtDate(target)}",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun copyFromPast() {
+        val days = store.daysWithSchedule(day, 30)
+        if (days.isEmpty()) {
+            Toast.makeText(this, "还没有可复制的历史日程", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = days.map { "${T.fmtDate(it.first)}（${it.second} 项）" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("把哪一天的日程复制到 ${T.fmtDate(day)}？")
+            .setItems(labels) { _, which ->
+                val n = store.copyDay(days[which].first, day)
+                refresh()
+                Remind.scheduleAll(this, store)
+                Toast.makeText(this, "已复制 $n 项", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun confirmImport() {
+        AlertDialog.Builder(this)
+            .setTitle("导入备份")
+            .setMessage("导入会用备份内容覆盖当前全部任务、日程和计时记录，确定继续？")
+            .setPositiveButton("选择文件") { _, _ -> importLauncher.launch(arrayOf("*/*")) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun about() {
+        AlertDialog.Builder(this)
+            .setTitle("一日 · 使用说明")
+            .setMessage(
+                "上：时间轴（整天 24 小时）；下：待办区。\n\n" +
+                    "· 按住待办右侧 ⋮⋮ 拖到时间轴即排程，松手处就是开始时间\n" +
+                    "· 时间轴上的块：长按拖动改时间，拖上下边缘改时长，拖到下方松手回待办区\n" +
+                    "· 点块：计时 / 完成 / 修改 / 删除\n" +
+                    "· 到计划时间会提醒；过点还没完成会在待办区自动生成红色同名项\n" +
+                    "· 底部「一日」看当天做了什么（计时段与完成项都在时间轴上），记录可改可删\n" +
+                    "· 底部「设置」换主题色、深浅色、提醒开关、导出导入\n\n" +
+                    "数据在 yiri.db，退出时自动备份；换机用导出 JSON 再导入即可。"
+            )
+            .setPositiveButton("知道了", null)
+            .show()
+    }
+
+    // ---------------- 设置页 ----------------
+
+    private fun dp(v: Int): Int = Ui.dp(this, v.toFloat()).toInt()
+
+    private fun buildSettings() {
+        settingsBox.removeAllViews()
+        val accent = Prefs.accentColor(this)
+
+        addSection("主题色")
+        val card = addCard()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        row.addView(TextView(this).apply {
+            text = "主色"
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        for (i in 0..3) {
+            val c = Prefs.accentColor(this, i)
+            val dot = TextView(this).apply {
+                text = "●"
+                textSize = 24f
+                gravity = Gravity.CENTER
+                setTextColor(c)
+                setPadding(dp(4), dp(2), dp(4), dp(2))
+                background = if (i == Prefs.accentIndex(this@MainActivity)) ringDrawable(c) else null
+                setOnClickListener {
+                    Prefs.setAccent(this@MainActivity, i)
+                    applyAccent()
+                }
+            }
+            row.addView(dot)
+        }
+        card.addView(row)
+        settingsBox.addView(card)
+
+        addSection("外观")
+        addCard().also { c ->
+            addRow(c, "深浅色", Prefs.nightLabel(this), R.id.btnAdd.hashCode()) { pickNight() }
+        }.let { settingsBox.addView(it) }
+
+        addSection("提醒")
+        addCard().also { c ->
+            addRow(
+                c, "任务到点提醒",
+                if (Prefs.remindOn(this)) "开" else "关",
+                "remind"
+            ) {
+                val on = !Prefs.remindOn(this)
+                Prefs.setRemindOn(this, on)
+                if (on) Remind.scheduleAll(this, store) else Remind.cancelAll(this)
+                if (on && Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9)
+                }
+                buildSettings()
+            }
+            addRow(c, "逾期自动进待办", "固定开启（红色）", "info") { }
+        }.let { settingsBox.addView(it) }
+
+        addSection("数据")
+        addCard().also { c ->
+            addRow(c, "导出备份（JSON）", "", "export") {
+                exportLauncher.launch("yiri-backup-${T.dateOf(System.currentTimeMillis())}.json")
+            }
+            addRow(c, "导入备份（JSON）", "", "import") { confirmImport() }
+            addRow(c, "数据在哪里", "", "where") { whereData() }
+        }.let { settingsBox.addView(it) }
+
+        addSection("关于")
+        addCard().also { c ->
+            addRow(c, "版本", "1.2", "ver") { about() }
+            addRow(c, "使用说明", "", "help") { about() }
+        }.let { settingsBox.addView(it) }
+
+        navInds.forEach { it.setBackgroundColor(accent) }
+    }
+
+    private fun ringDrawable(c: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.TRANSPARENT)
+        setStroke(dp(2), c)
+    }
+
+    private fun addSection(title: String) {
+        settingsBox.addView(TextView(this).apply {
+            text = title
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.textDim))
+            setPadding(dp(6), dp(10), dp(6), dp(6))
+        })
+    }
+
+    private fun addCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_card)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun addRow(
+        parent: LinearLayout,
+        label: String,
+        value: String,
+        key: Any,
+        onClick: () -> Unit
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+        row.addView(TextView(this).apply {
+            text = label
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        row.addView(TextView(this).apply {
+            text = if (value.isEmpty()) "›" else value
+            textSize = 13f
+            setTextColor(
+                if (value.isEmpty()) ContextCompat.getColor(this@MainActivity, R.color.textDim)
+                else Prefs.accentColor(this@MainActivity)
+            )
+        })
+        parent.addView(row)
+    }
+
+    private fun pickNight() {
+        val labels = arrayOf("跟随系统", "浅色", "深色")
+        AlertDialog.Builder(this)
+            .setTitle("深浅色")
+            .setItems(labels) { _, which ->
+                Prefs.setNightMode(this, which)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun whereData() {
+        AlertDialog.Builder(this)
+            .setTitle("数据位置")
+            .setMessage(
+                "任务/日程/计时/记录都在本机 SQLite：\n" +
+                    "/data/data/com.yiri.days/databases/yiri.db\n\n" +
+                    "每次退出应用会自动备份一份 JSON 到：\n" +
+                    "/data/data/com.yiri.days/files/auto_backup.json\n\n" +
+                    "换机或大版本升级前，用「导出备份」拿到 JSON，到新机器「导入备份」即可完整同步。"
+            )
+            .setPositiveButton("知道了", null)
+            .show()
+    }
+
+    // ---------------- 生命周期 ----------------
+
+    override fun onResume() {
+        super.onResume()
+        TimerMan.reconcile(this)
+        timer.sync()
+        runCatching { checkOverdue() }
+        Remind.scheduleAll(this, store)
+        if (!firstLoad) refresh()
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(ticker)
+        runCatching {
+            val f = File(filesDir, "auto_backup.json")
+            f.outputStream().use { store.exportJson(it) }
+        }
+    }
+}

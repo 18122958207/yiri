@@ -1,0 +1,67 @@
+package com.yiri.days
+
+import android.content.Context
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
+
+/** 设置项：主题色、深浅色、提醒开关。存在 SharedPreferences 里，换版本不丢。 */
+object Prefs {
+    private const val NAME = "yiri_prefs"
+
+    private fun sp(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+
+    /** 0 蓝 1 紫 2 绿 3 橙 */
+    fun accentIndex(c: Context): Int = sp(c).getInt("accent", 0)
+
+    fun setAccent(c: Context, i: Int) {
+        sp(c).edit().putInt("accent", i).apply()
+    }
+
+    fun accentColor(c: Context, index: Int = accentIndex(c)): Int = ContextCompat.getColor(
+        c,
+        when (index) {
+            1 -> R.color.accent1
+            2 -> R.color.accent2
+            3 -> R.color.accent3
+            else -> R.color.accent0
+        }
+    )
+
+    val accentNames = arrayOf("蓝", "紫", "绿", "橙")
+
+    /** 0 跟随系统 1 浅色 2 深色 */
+    fun nightMode(c: Context): Int = sp(c).getInt("night", 0)
+
+    fun setNightMode(c: Context, mode: Int) {
+        sp(c).edit().putInt("night", mode).apply()
+        AppCompatDelegate.setDefaultNightMode(
+            when (mode) {
+                1 -> AppCompatDelegate.MODE_NIGHT_NO
+                2 -> AppCompatDelegate.MODE_NIGHT_YES
+                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            }
+        )
+    }
+
+    fun nightLabel(c: Context): String = when (nightMode(c)) {
+        1 -> "浅色"
+        2 -> "深色"
+        else -> "跟随系统"
+    }
+
+    fun remindOn(c: Context): Boolean = sp(c).getBoolean("remind", true)
+
+    fun setRemindOn(c: Context, on: Boolean) {
+        sp(c).edit().putBoolean("remind", on).apply()
+    }
+
+    fun applyNight(c: Context) {
+        AppCompatDelegate.setDefaultNightMode(
+            when (nightMode(c)) {
+                1 -> AppCompatDelegate.MODE_NIGHT_NO
+                2 -> AppCompatDelegate.MODE_NIGHT_YES
+                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            }
+        )
+    }
+}
