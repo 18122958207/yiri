@@ -292,37 +292,79 @@ internal fun MainActivity.buildSettings() {
             })
         }.let { settingsBox.addView(it) }
 
-        addSection("同步（蓝牙，不需要联网）")
+        addSection("同步（蓝牙 / WiFi 自动选省电）")
         addCard().also { c ->
-            addRow(c, "蓝牙状态", BtSync.stateText(this), "bt") { askEnableBt() }
-            addRow(c, "本机配对码", Prefs.pairCode(this), "code") { editPairCode() }
-            addRow(c, "自动同步", if (Prefs.autoSync(this)) "开" else "关", "auto") {
-                val on = !Prefs.autoSync(this)
-                Prefs.setAutoSync(this, on)
-                if (on) startAutoSync() else BtSync.stopAuto()
+            val enabled = SyncRouter.isEnabled(this)
+            addRow(c, "同步", if (enabled) "开" else "关", "sync_master") {
+                val on = !SyncRouter.isEnabled(this)
+                SyncRouter.setEnabled(this, on)
+                if (on) {
+                    startLanSync()
+                    startAutoSync()
+                    if (SyncRouter.isEnabled(this)) SyncRouter.request(this, store)
+                } else {
+                    BtSync.stopAuto()
+                    WifiSync.stop()
+                    SyncService.apply(this)
+                }
                 safeBuildSettings()
                 Toast.makeText(
                     this,
-                    if (on) "自动同步已开：两台配对码一致就会自动同步" else "自动同步已关",
+                    if (on) "同步已开：自动选更省电的方式，连不上会自动换另一种" else "同步已关",
                     Toast.LENGTH_SHORT
                 ).show()
             }
-            val last = Prefs.lastSyncAt(this)
-            addRow(c, "上次同步", if (last == 0L) "还没同步过" else T.fmtTime(last) + " · " + T.dateOf(last).toString(), "last") {}
-            addRow(c, "首次配对：等待另一台来连", "", "srv") { startBtServer() }
-            addRow(c, "首次配对：搜索附近的设备", "", "cli") { startBtScan() }
-            if (Prefs.peerAddr(this).isNotEmpty()) {
-                addRow(c, "忘记已记住的设备", "", "forget") {
-                    Prefs.setPeerAddr(this, "")
-                    BtSync.stop()
+            addRow(c, "当前方式", SyncRouter.policyText(this, store), "sync_policy") {
+                AlertDialog.Builder(this)
+                    .setTitle("同步方式怎么选")
+                    .setMessage(
+                        "小数据、没有附件时优先用蓝牙（耗电更少）；\n" +
+                        "首次整库、数据库较大或带笔记附件时优先用 WiFi（更快，总耗电更低）；\n" +
+                        "当前方式不行时会自动改用另一种；\n" +
+                        "如果两台版本不兼容，会提醒先更新，不会硬同步。"
+                    )
+                    .setPositiveButton("知道了", null)
+                    .show()
+            }
+            addRow(c, "上次同步", lastSyncLabel(this), "last") {}
+            addRow(c, "本机设备名称", Prefs.deviceName(this), "dev_name") {
+                com.yiri.days.control.ScAsk.text(
+                    this, "设备名称", "用在同步过来的使用记录上，两台起不同名字才好区分",
+                    Prefs.deviceName(this)
+                ) { name ->
+                    Prefs.setDeviceName(this, name)
+                    runCatching { store.renameDevice(Prefs.deviceTag(this), Prefs.deviceName(this)) }
+                    if (SyncRouter.isEnabled(this)) SyncRouter.request(this, store)
                     safeBuildSettings()
-                    Toast.makeText(this, "已忘记，重新配对一次即可", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "已改名为「" + Prefs.deviceName(this) + "」", Toast.LENGTH_SHORT).show()
                 }
             }
+            addRow(c, "本机配对码", Prefs.pairCode(this), "code") { editPairCode() }
+            addRow(c, "立即同步", "自动选省电方式，失败自动换一种", "sync_now") {
+                if (!SyncRouter.isEnabled(this)) {
+                    Toast.makeText(this, "先打开上面的「同步」开关", Toast.LENGTH_SHORT).show()
+                } else {
+                    startLanSync()
+                    SyncRouter.syncNow(this, store)
+                    Toast.makeText(this, "正在同步：优先省电方式…", Toast.LENGTH_SHORT).show()
+                }
+            }
+            addRow(c, "蓝牙（省电通道）", BtSync.stateText(this), "bt") { askEnableBt() }
+            addRow(c, "WiFi（快速通道）", WifiSync.statusText(this), "lan_state") { lanSyncMenu() }
+            if (Prefs.peerAddr(this).isNotEmpty()) {
+                addRow(c, "忘记已配对的蓝牙设备", "", "forget") {
+                    Prefs.setPeerAddr(this, "")
+                    BtSync.stopAuto()
+                    safeBuildSettings()
+                    Toast.makeText(this, "已忘记蓝牙设备，重新配对一次即可", Toast.LENGTH_SHORT).show()
+                }
+            }
+            addRow(c, "首次配对：等待另一台来连", "", "srv") { startBtServer() }
+            addRow(c, "首次配对：搜索附近的蓝牙设备", "", "cli") { startBtScan() }
             c.addView(TextView(this).apply {
-                text = "两台都装了这个 App，把「本机配对码」改成一样的 4 位数字，再配对一次。" +
-                    "之后只要两台都开着蓝牙、靠近，改动会自动同步过去，不用点任何按钮。" +
-                    "配对码不同的设备就算在附近也连不上，不会误合并。"
+                text = "手机 / 平板 / 电脑连同一个 WiFi（或手机热点）就能自动同步，不用手动配对；" +
+                    "两台都有蓝牙且配对过时，小改动优先走蓝牙更省电，蓝牙连不上会自动改用 WiFi。" +
+                    "首次整库、带附件或数据较大时优先走 WiFi。两台配对码要一致，不同不会互传。"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(act, R.color.textDim))
                 setPadding(dp(14), 0, dp(14), dp(10))
@@ -330,63 +372,56 @@ internal fun MainActivity.buildSettings() {
         }.let { settingsBox.addView(it) }
 
         val st = TextView(this).apply {
-            text = "还没有同步过"
+            text = SyncRouter.lastStatus.ifBlank { "还没有同步过" }
             textSize = 11f
             setTextColor(ContextCompat.getColor(act, R.color.textDim))
             setPadding(dp(16), dp(2), dp(16), dp(8))
         }
         btStatusView = st
+        lanStatusView = st
         settingsBox.addView(st)
 
-        addSection("同步（同一 WiFi，自动）")
+        addSection("我的设备")
         addCard().also { c ->
-            lanStatusView = addRow(c, "局域网状态", WifiSync.statusText(this), "lan_state") {
-                lanSyncMenu()
-            }
-            addRow(c, "立即同步", "点一下马上和另一台对齐", "sync_now") {
-                if (!WifiSync.isRunning()) startLanSync()
-                if (!WifiSync.isRunning()) {
-                    Toast.makeText(this, "先打开「自动同步（WiFi）」", Toast.LENGTH_SHORT).show()
-                } else {
-                    WifiSync.scanNow()
-                    WifiSync.syncNow()
-                    Toast.makeText(this, "正在同步…", Toast.LENGTH_SHORT).show()
+            val devs = SyncDevices.list(this)
+            if (devs.isEmpty()) {
+                addRow(c, "连接过的设备", "还没有记录", "dev_empty") {}
+            } else {
+                for (d in devs) {
+                    val title = d.name + " · " + d.kind
+                    val time = SyncDevices.timeText(d.lastAt)
+                    addRow(c, title, time, "dev_" + d.id) {
+                        AlertDialog.Builder(this)
+                            .setTitle(d.name)
+                            .setMessage(
+                                "连接方式：${d.kind}\n" +
+                                "上次连接：${SyncDevices.timeText(d.lastAt)}\n" +
+                                "设备标识：${d.id}"
+                            )
+                            .setPositiveButton("移出列表") { _, _ ->
+                                SyncDevices.remove(this, d.id)
+                                safeBuildSettings()
+                                Toast.makeText(this, "已移出「${d.name}」", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("关闭", null)
+                            .show()
+                    }
                 }
-            }
-            addRow(c, "设备名称", Prefs.deviceName(this), "dev_name") {
-                com.yiri.days.control.ScAsk.text(
-                    this, "设备名称", "用在同步过来的使用记录上，两台起不同名字才好区分",
-                    Prefs.deviceName(this)
-                ) { name ->
-                    Prefs.setDeviceName(this, name)
-                    runCatching { store.renameDevice(Prefs.deviceTag(this), Prefs.deviceName(this)) }
-                    WifiSync.nudge()
-                    safeBuildSettings()
-                    Toast.makeText(this, "已改名为「" + Prefs.deviceName(this) + "」", Toast.LENGTH_SHORT).show()
+                addRow(c, "清空记录", "只清空列表，不影响同步", "dev_clear") {
+                    AlertDialog.Builder(this)
+                        .setTitle("清空我的设备")
+                        .setMessage("只是清空这里的连接记录，不会断开或删除任何数据。")
+                        .setPositiveButton("清空") { _, _ ->
+                            SyncDevices.clear(this)
+                            safeBuildSettings()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
                 }
-            }
-            addRow(c, "自动同步（WiFi）", if (Prefs.lanSync(this)) "开" else "关", "lan") {
-                val on = !Prefs.lanSync(this)
-                Prefs.setLanSync(this, on)
-                if (on) {
-                    startLanSync()
-                    WifiSync.nudge()
-                } else {
-                    WifiSync.stop()
-                    // 只关同步；后台保活还开着就继续常驻，两个都关才停服务
-                    SyncService.apply(this)
-                }
-                safeBuildSettings()
-                Toast.makeText(
-                    this,
-                    if (on) "已开：两台连同一个 WiFi（或手机热点）就会自动同步" else "已关",
-                    Toast.LENGTH_SHORT
-                ).show()
             }
             c.addView(TextView(this).apply {
-                text = "手机和平板连同一个 WiFi 就行，不用配对、不用点按钮；" +
-                    "改动 2 秒内推到对方，没有改动也会每 25 秒对齐一次。" +
-                    "外出没 WiFi 时，可以一台开热点、另一台连上，效果一样。配对码不同不会互传。"
+                text = "每次同步成功都会自动记下对方设备；点某台设备可以查看上次连接时间或移出列表。" +
+                    "蓝牙设备用系统蓝牙名称，WiFi 设备优先用对方设置的设备名称。"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(act, R.color.textDim))
                 setPadding(dp(14), 0, dp(14), dp(10))
@@ -897,3 +932,9 @@ internal fun MainActivity.showPillWidthDialog() {
 
 private const val MIN_PILL_W = 90
 private const val MAX_PILL_W = 240
+
+
+private fun lastSyncLabel(act: android.content.Context): String {
+    val last = Prefs.lastSyncAt(act)
+    return if (last == 0L) "还没同步过" else T.fmtDateOnly(last) + " " + T.fmtTime(last)
+}

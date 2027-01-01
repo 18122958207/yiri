@@ -84,7 +84,7 @@ internal fun MainActivity.ensureBt(action: () -> Unit): Boolean {
 
 internal fun MainActivity.lanSyncMenu() {
         if (!Prefs.lanSync(this)) {
-            Toast.makeText(this, "先打开下面的「自动同步（WiFi）」开关", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "先打开上面的「同步」开关", Toast.LENGTH_SHORT).show()
             return
         }
         startLanSync()
@@ -161,6 +161,17 @@ internal fun MainActivity.editPairCode() {
     }
 
 internal fun MainActivity.startAutoSync() {
+        SyncRouter.onStatus = { msg ->
+            runOnUiThread {
+                if (msg.startsWith("版本不兼容")) {
+                    setLanStatus(msg)
+                    setBtStatus(msg)
+                    notifySyncBlocked(msg)
+                } else {
+                    setLanStatus(msg)
+                }
+            }
+        }
         if (!Prefs.autoSync(this)) return
         if (BtSync.adapter() == null) return
         if (!BtSync.hasPermissions(this)) {

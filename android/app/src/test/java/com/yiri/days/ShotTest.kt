@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.29.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.30.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -842,12 +842,51 @@ class ShotTest {
             }
         }.onFailure { println("FLOAT FAIL $it") }
 
-        println("SUMMARY collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk keepUi=$keepUiOk usageLabel=$usageLabelOk")
+        // ---- 设置页：统一同步 + 我的设备 ----
+        var syncUiOk = false
+        runCatching {
+            val now1 = System.currentTimeMillis()
+            SyncDevices.clear(ctx)
+            SyncDevices.touch(ctx, "dev:111111", "小江的手机", "蓝牙", now1 - 86400_000L, "已同步")
+            SyncDevices.touch(ctx, "dev:111111", "小江的手机", "WiFi", now1 - 3600_000L, "已同步")
+            SyncDevices.touch(ctx, "dev:222222", "电脑", "WiFi", now1 - 1800_000L, "已同步")
+            val pcTimeText = SyncDevices.timeText(now1 - 1800_000L)
+            SyncRouter.setEnabled(ctx, false)
+            act.refresh()
+            idle(1)
+            val sv2 = act.pageSettings as android.widget.ScrollView
+            var syncSec: View? = null
+            var devSec: View? = null
+            for (i in 0 until act.settingsBox.childCount) {
+                val ch = act.settingsBox.getChildAt(i)
+                if (ch is TextView) {
+                    val tx = ch.text?.toString() ?: ""
+                    if (tx.startsWith("同步（蓝牙 / WiFi")) syncSec = ch
+                    if (tx == "我的设备") devSec = ch
+                }
+            }
+            sv2.scrollTo(0, ((syncSec?.top ?: 0) - 12).coerceAtLeast(0))
+            idle(1)
+            val texts = allTexts(act.settingsBox)
+            shotScreen(act.window.decorView, "19-设置页-统一同步")
+            sv2.scrollTo(0, ((devSec?.top ?: 0) - 12).coerceAtLeast(0))
+            idle(1)
+            val devTexts = allTexts(act.settingsBox)
+            syncUiOk = texts.contains("同步") && texts.contains("当前方式") && texts.contains("本机配对码") &&
+                texts.contains("立即同步") && texts.contains("蓝牙（省电通道）") && texts.contains("WiFi（快速通道）") &&
+                devTexts.contains("我的设备") && devTexts.contains("小江的手机 · 蓝牙 / WiFi") &&
+                devTexts.contains("电脑 · WiFi") && devTexts.contains(pcTimeText)
+            shotScreen(act.window.decorView, "20-设置页-我的设备")
+            println("SYNCUI unified=${texts.contains("当前方式")} devices=${devTexts.contains("小江的手机 · 蓝牙 / WiFi")} ok=$syncUiOk")
+        }.onFailure { println("SYNCUI FAIL $it") }
+
+        println("SUMMARY collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk keepUi=$keepUiOk syncUi=$syncUiOk usageLabel=$usageLabelOk")
         org.junit.Assert.assertTrue("任务页默认收起", collapseOk)
         org.junit.Assert.assertTrue("信息框里完成 + 周期信息", menuDoneOk && cycleInfoOk)
         org.junit.Assert.assertTrue("已完成子任务折成一行", doneGroupOk)
         org.junit.Assert.assertTrue("新建任务自动选中标题并弹输入法", taskAddFocusOk)
         org.junit.Assert.assertTrue("专注记录同名统计", sessionStatOk)
         org.junit.Assert.assertTrue("设置页自启动与保活分区", keepUiOk)
+        org.junit.Assert.assertTrue("设置页统一同步与我的设备", syncUiOk)
     }
 }

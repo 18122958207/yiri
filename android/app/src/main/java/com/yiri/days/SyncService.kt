@@ -24,8 +24,8 @@ import androidx.core.app.NotificationCompat
  *
  * 1. 后台保活（默认开）：通知栏保留一条低优先级「后台运行中」，让悬浮窗、计时、到点提醒
  *    在息屏 / 切到别的 App / 划掉最近任务后继续可用；被系统杀掉后 START_STICKY 自动重建。
- * 2. 局域网同步保活（自动同步开着时）：额外持有 WiFi 锁；插电时再持 CPU 唤醒锁，
- *    息屏时也能和另一台设备同步。
+ * 2. 同步保活（自动同步开着时）：保持同步服务进程；插电时才持 CPU 唤醒锁。
+ *    WiFi 高性能锁已改为只在真正传输时短暂持有，不再常驻，明显降低耗电。
  *
  * 两个开关都关掉时服务会自己退出，不白占通知和电量。
  */
@@ -66,7 +66,6 @@ class SyncService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var wake: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
 
     /** 插电且开着局域网同步时保持 CPU 不休眠；用电池时 CPU 正常休眠，靠另一台来包唤醒 */
     private val powerReceiver = object : BroadcastReceiver() {
@@ -113,7 +112,6 @@ class SyncService : Service() {
         val lan = Prefs.lanSync(this)
         if (lan) {
             if (!WifiSync.isRunning()) runCatching { WifiSync.start(this, Store.of(this)) }
-            acquireWifiLock()
             updateWakeLock()
         } else {
             runCatching { WifiSync.stop() }
@@ -192,25 +190,8 @@ class SyncService : Service() {
         wake = null
     }
 
-    /** 局域网同步开着时保留 WiFi 锁：息屏时 WiFi 不断开，别台才能通过连接把本机叫醒 */
-    private fun acquireWifiLock() {
-        try {
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            if (wifiLock == null || wifiLock?.isHeld != true) {
-                @Suppress("DEPRECATION")
-                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "yiri:lan_sync").apply {
-                    setReferenceCounted(false)
-                    acquire()
-                }
-            }
-        } catch (_: Exception) {
-        }
-    }
-
     private fun releaseLocks() {
         releaseWakeLock()
-        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
-        wifiLock = null
     }
 
     private fun createChannel() {

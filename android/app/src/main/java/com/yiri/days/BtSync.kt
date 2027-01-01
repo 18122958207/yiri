@@ -103,6 +103,68 @@ object BtSync {
             arrayOf(Manifest.permission.BLUETOOTH, Manifest.permission.ACCESS_COARSE_LOCATION)
         }
 
+    /** 蓝牙通道现在是否可主动连接：开关开、有权限、蓝牙已开、已经和某台设备配对过 */
+    fun canUse(ctx: Context): Boolean {
+        if (!Prefs.autoSync(ctx)) return false
+        if (Prefs.peerAddr(ctx).isBlank()) return false
+        val a = adapter() ?: return false
+        if (!hasPermissions(ctx)) return false
+        return safeEnabled(a)
+    }
+
+    private fun metaOf(json: String, key: String): String =
+        runCatching { org.json.JSONObject(json).optString(key, "") }.getOrDefault("")
+
+    /** 主动发起一次蓝牙同步（供 SyncRouter 做「优先蓝牙，失败切 WiFi」） */
+    fun syncOnce(
+        ctx: Context,
+        store: Store,
+        onStatus: ((String) -> Unit)? = null,
+        onResult: (Boolean, String) -> Unit
+    ): Boolean {
+        val a = adapter()
+        val peer = Prefs.peerAddr(ctx)
+        if (!canUse(ctx) || a == null || peer.isBlank()) {
+            onResult(false, "蓝牙未开启、未授权或还没配对设备")
+            return false
+        }
+        if (busy) {
+            onResult(false, "蓝牙正在同步中")
+            return false
+        }
+        busy = true
+        lastFailureMsg = null
+        val t = Thread {
+            var ok = false
+            var msg = ""
+            try {
+                val dev = a.getRemoteDevice(peer)
+                ok = doConnect(
+                    store, dev,
+                    { m -> onStatus?.invoke(m); statusCb?.invoke(m) },
+                    { _, _ -> },
+                    remember = false
+                )
+                if (ok) msg = "已同步（蓝牙，省电通道）"
+                else msg = lastFailureMsg ?: "蓝牙连接失败"
+            } catch (e: Exception) {
+                msg = lastFailureMsg ?: (e.message ?: "蓝牙连接失败")
+            } finally {
+                busy = false
+            }
+            val okFinal = ok
+            val msgFinal = msg
+            main.post {
+                if (okFinal) {
+                    onStatus?.invoke(msgFinal)
+                    statusCb?.invoke(msgFinal)
+                }
+                onResult(okFinal, msgFinal)
+            }
+        }.also { it.isDaemon = true; it.start() }
+        return true
+    }
+
     private fun myAddr(): String = safeAddr(adapter()) ?: ""
 
     /** 约定：地址小的当服务端，地址大的去连，避免两台同时连对方 */
@@ -203,12 +265,27 @@ object BtSync {
         }
         writeFrame(out, store.exportJsonString())
 
+        val now = System.currentTimeMillis()
+        var remoteAddr = ""
+        var remoteName = "蓝牙设备"
         try {
-            Prefs.setPeerAddr(ctx, s.remoteDevice.address)
+            remoteAddr = s.remoteDevice.address
+            remoteName = s.remoteDevice.name?.trim().takeIf { !it.isNullOrEmpty() } ?: "蓝牙设备"
+            Prefs.setPeerAddr(ctx, remoteAddr)
         } catch (_: Exception) {}
-        Prefs.setLastSyncAt(ctx, System.currentTimeMillis())
+        Prefs.setLastSyncAt(ctx, now)
+        Prefs.setSyncMark(ctx, store.maxUpdatedMs())
+        Prefs.setLastFullSync(ctx, now)
+        val peerTag = metaOf(text, "device_tag")
+        val peerName = metaOf(text, "device_name")
+        if (peerTag.isNotBlank()) Prefs.setBtPeerTag(ctx, peerTag)
+        val devId = if (peerTag.isNotBlank()) "dev:$peerTag" else if (remoteAddr.isNotBlank()) "bt:$remoteAddr" else ""
+        if (devId.isNotBlank()) {
+            SyncDevices.touch(ctx, devId, peerName.ifBlank { remoteName }, "蓝牙", now, "已同步")
+        }
+        SyncRouter.lastMode = "蓝牙"
         main.post { onDone("已同步：$result", true) }
-        main.post { statusCb?.invoke("已同步：" + T.fmtTime(System.currentTimeMillis())) }
+        main.post { statusCb?.invoke("已同步：" + T.fmtTime(now)) }
     }
 
     // ---------------- 客户端 ----------------
@@ -273,12 +350,25 @@ object BtSync {
                     main.post { onStatus(msg) }
                     return false
                 }
+                val now = System.currentTimeMillis()
                 if (remember) {
                     try {
                         Prefs.setPeerAddr(ctx, s.remoteDevice.address)
                     } catch (_: Exception) {}
                 }
-                Prefs.setLastSyncAt(ctx, System.currentTimeMillis())
+                Prefs.setLastSyncAt(ctx, now)
+                Prefs.setSyncMark(ctx, store.maxUpdatedMs())
+                Prefs.setLastFullSync(ctx, now)
+                try {
+                    val addr = s.remoteDevice.address
+                    val nm = s.remoteDevice.name?.trim().takeIf { !it.isNullOrEmpty() } ?: "蓝牙设备"
+                    val peerTag = metaOf(merged, "device_tag")
+                    val peerName = metaOf(merged, "device_name")
+                    if (peerTag.isNotBlank()) Prefs.setBtPeerTag(ctx, peerTag)
+                    val devId = if (peerTag.isNotBlank()) "dev:$peerTag" else "bt:$addr"
+                    SyncDevices.touch(ctx, devId, peerName.ifBlank { nm }, "蓝牙", now, "已同步")
+                } catch (_: Exception) {}
+                SyncRouter.lastMode = "蓝牙"
                 main.post { onDone("已同步：$result", true) }
                 true
             }
@@ -304,7 +394,7 @@ object BtSync {
             val ctx = ctxRef
             val store = storeRef
             if (ctx == null || store == null || !autoRunning) return
-            if (Prefs.autoSync(ctx)) step(ctx, store)
+            if (Prefs.autoSync(ctx) && !SyncRouter.preferWifi(ctx, store)) step(ctx, store)
             main.postDelayed(this, 45_000L)
         }
     }
@@ -313,6 +403,7 @@ object BtSync {
         val a = adapter()
         if (a == null) {
             statusCb?.invoke("本机没有蓝牙")
+            SyncRouter.fallbackFromBluetooth(ctx, store, "本机没有蓝牙")
             return
         }
         if (!hasPermissions(ctx)) {
@@ -321,11 +412,13 @@ object BtSync {
         }
         if (!safeEnabled(a)) {
             statusCb?.invoke("蓝牙没开，自动同步暂停")
+            SyncRouter.fallbackFromBluetooth(ctx, store, "蓝牙没开")
             return
         }
         val peer = Prefs.peerAddr(ctx)
         if (peer.isBlank()) {
-            statusCb?.invoke("还没配对过对方：手动连一次后就会自动同步")
+            statusCb?.invoke("还没配对过蓝牙设备，当前用 WiFi 同步")
+            SyncRouter.fallbackFromBluetooth(ctx, store, "还没配对蓝牙设备")
             return
         }
         if (shouldServe()) {
@@ -351,14 +444,20 @@ object BtSync {
                     { m -> statusCb?.invoke(m) },
                     { m, ok ->
                         doneCb?.invoke(m)
-                        if (!ok) statusCb?.invoke(
-                            if (m.startsWith("版本不兼容")) m else "暂时连不上对方，稍后自动重试"
-                        )
+                        if (!ok) {
+                            statusCb?.invoke(
+                                if (m.startsWith("版本不兼容")) m else "蓝牙连不上，改用 WiFi 试试"
+                            )
+                            if (!m.startsWith("版本不兼容")) {
+                                main.post { SyncRouter.fallbackFromBluetooth(ctxRef, storeRef, m) }
+                            }
+                        }
                     },
                     remember = false
                 )
             } catch (e: Exception) {
                 statusCb?.invoke("自动同步失败：${e.message}")
+                main.post { SyncRouter.fallbackFromBluetooth(ctxRef, storeRef, e.message ?: "") }
             } finally {
                 busy = false
             }

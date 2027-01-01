@@ -34,6 +34,8 @@ object SyncCompat {
         val syncMin: Int = 1,
         val features: Set<String> = emptySet(),
         val requires: Set<String> = emptySet(),
+        val deviceName: String = "",
+        val deviceTag: String = "",
         val legacy: Boolean = true
     )
 
@@ -45,31 +47,37 @@ object SyncCompat {
 
     class VersionBlockedException(message: String) : Exception(message)
 
-    fun localMeta(): PeerMeta = PeerMeta(
+    fun localMeta(deviceName: String = "", deviceTag: String = ""): PeerMeta = PeerMeta(
         appVersion = APP_VERSION,
         syncVersion = PROTOCOL_VERSION,
         syncMin = MIN_PEER_VERSION,
         features = FEATURES.toSet(),
         requires = REQUIRES.toSet(),
+        deviceName = deviceName,
+        deviceTag = deviceTag,
         legacy = false
     )
 
-    fun localMetaJson(): JSONObject = JSONObject().apply {
+    fun localMetaJson(deviceName: String = "", deviceTag: String = ""): JSONObject = JSONObject().apply {
         put("app", "一日")
         put("app_version", APP_VERSION)
         put("sync_version", PROTOCOL_VERSION)
         put("sync_min", MIN_PEER_VERSION)
         put("sync_features", JSONArray(FEATURES))
         put("sync_requires", JSONArray(REQUIRES))
+        put("device_name", deviceName)
+        put("device_tag", deviceTag)
         put("schema", Db.VERSION)
     }
 
-    fun applyMeta(root: JSONObject) {
+    fun applyMeta(root: JSONObject, deviceName: String = "", deviceTag: String = "") {
         root.put("app_version", APP_VERSION)
         root.put("sync_version", PROTOCOL_VERSION)
         root.put("sync_min", MIN_PEER_VERSION)
         root.put("sync_features", JSONArray(FEATURES))
         root.put("sync_requires", JSONArray(REQUIRES))
+        root.put("device_name", deviceName)
+        root.put("device_tag", deviceTag)
     }
 
     private fun setFromJsonArray(a: JSONArray?): Set<String> {
@@ -92,6 +100,8 @@ object SyncCompat {
             syncMin = if (root.has("sync_min")) root.optInt("sync_min", 1) else 1,
             features = setFromJsonArray(root.optJSONArray("sync_features")),
             requires = setFromJsonArray(root.optJSONArray("sync_requires")),
+            deviceName = root.optString("device_name", ""),
+            deviceTag = root.optString("device_tag", ""),
             legacy = !hasAny
         )
     }
@@ -100,7 +110,8 @@ object SyncCompat {
     fun metaFromHeaders(headers: Map<String, String>): PeerMeta {
         val hasAny = headers.containsKey("x-yiri-sync-version") || headers.containsKey("x-yiri-sync-min") ||
             headers.containsKey("x-yiri-sync-features") || headers.containsKey("x-yiri-sync-requires") ||
-            headers.containsKey("x-yiri-app-version")
+            headers.containsKey("x-yiri-app-version") || headers.containsKey("x-yiri-device-name") ||
+            headers.containsKey("x-yiri-device-tag")
         if (!hasAny) return PeerMeta(legacy = true)
         fun csv(s: String?): Set<String> = (s ?: "").split(',', ' ', ';')
             .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -110,6 +121,10 @@ object SyncCompat {
             syncMin = headers["x-yiri-sync-min"]?.trim()?.toIntOrNull() ?: 1,
             features = csv(headers["x-yiri-sync-features"]),
             requires = csv(headers["x-yiri-sync-requires"]),
+            deviceName = runCatching {
+                java.net.URLDecoder.decode(headers["x-yiri-device-name"] ?: "", "UTF-8")
+            }.getOrDefault(headers["x-yiri-device-name"] ?: ""),
+            deviceTag = headers["x-yiri-device-tag"] ?: "",
             legacy = false
         )
     }

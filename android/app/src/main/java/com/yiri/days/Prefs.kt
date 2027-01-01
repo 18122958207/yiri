@@ -307,4 +307,9 @@ object Prefs {
             }
         )
     }
+
+    fun btPeerTag(c: Context): String = sp(c).getString("bt_peer_tag", "") ?: ""
+    fun setBtPeerTag(c: Context, v: String) {
+        sp(c).edit().putString("bt_peer_tag", v.trim()).apply()
+    }
 }

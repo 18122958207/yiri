@@ -1826,7 +1826,7 @@ class Store private constructor(appCtx: Context) {
         root.put("app", "一日")
         root.put("schema", Db.VERSION)
         // 同步版本 / 能力：另一端合并前先核对，避免旧版把不认识的新数据当成空白或覆盖掉
-        SyncCompat.applyMeta(root)
+        SyncCompat.applyMeta(root, Prefs.deviceName(ctx), Prefs.deviceTag(ctx))
         root.put("exported_at", System.currentTimeMillis())
         root.put("since", since)
         val wTask = if (since > 0L) " WHERE IFNULL(updated_ms,0) > $since" else ""

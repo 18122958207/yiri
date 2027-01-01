@@ -887,10 +887,9 @@ class MainActivity : AppCompatActivity() {
         syncChanged()
     }
 
-    /** 任何改动之后都往两个通道推一次：蓝牙（近距离）+ 同一 WiFi（局域网） */
+    /** 任何改动之后统一交给调度器：自动选更省电的通道，失败自动切换 */
     internal fun syncChanged() {
-        runCatching { BtSync.nudge() }
-        if (Prefs.lanSync(this)) runCatching { WifiSync.nudge() }
+        if (SyncRouter.isEnabled(this)) runCatching { SyncRouter.request(this, store) }
     }
 
     internal fun startLanSync() {
@@ -908,8 +907,19 @@ class MainActivity : AppCompatActivity() {
                 runCatching { Remind.scheduleAll(this, store) }
             }
         }
+        SyncRouter.onStatus = { msg ->
+            runOnUiThread {
+                if (msg.startsWith("版本不兼容")) {
+                    setLanStatus(msg)
+                    setBtStatus(msg)
+                    notifySyncBlocked(msg)
+                } else {
+                    setLanStatus(msg)
+                }
+            }
+        }
         WifiSync.start(this, store)
-        // 前台保活服务：息屏后继续同步（CPU + WiFi 锁）
+        // 前台保活服务：息屏后继续同步（只在真正传输时短时持高性能 WiFi 锁）
         SyncService.start(this)
     }
 

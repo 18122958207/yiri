@@ -78,6 +78,11 @@ object WifiSync {
     private var lastScan = 0L
     @Volatile private var scanBusy = false
     private var portBusy = false
+    // 高性能 WiFi 锁只在真正传输时短暂持有，平时不再常驻（省电）
+    private val perfLockSync = Any()
+    private var perfRefs = 0
+    private var perfLock: WifiManager.WifiLock? = null
+    private var onceCb: ((Boolean, String) -> Unit)? = null
 
     var onStatus: ((String) -> Unit)? = null
     var onMerged: ((String) -> Unit)? = null
@@ -119,6 +124,30 @@ object WifiSync {
     }
 
     fun peerCount(): Int = synchronized(peers) { peers.size }
+
+    private fun acquirePerf(c: Context) {
+        synchronized(perfLockSync) {
+            perfRefs++
+            if (perfLock?.isHeld == true) return
+            runCatching {
+                val wm = c.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                @Suppress("DEPRECATION")
+                perfLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "yiri:lan_transfer").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        }
+    }
+
+    private fun releasePerf() {
+        synchronized(perfLockSync) {
+            perfRefs = (perfRefs - 1).coerceAtLeast(0)
+            if (perfRefs > 0) return
+            runCatching { if (perfLock?.isHeld == true) perfLock?.release() }
+            perfLock = null
+        }
+    }
 
     fun localIp(): String? = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()
@@ -176,6 +205,14 @@ object WifiSync {
         startSync(true, true)
     }
 
+    /** 供 SyncRouter 做一次可等待结果的 WiFi 同步；正在同步中则返回 false 让上层切换通道 */
+    fun syncOnce(forceFull: Boolean = false, cb: (Boolean, String) -> Unit): Boolean {
+        if (!running || busy) return false
+        onceCb = cb
+        startSync(forceFull, true)
+        return true
+    }
+
     private fun startSync(forceFull: Boolean, wakePeer: Boolean = true) {
         if (!running) return
         if (busy) {
@@ -185,11 +222,19 @@ object WifiSync {
             return
         }
         busy = true
+        val cbForThread = onceCb
+        onceCb = null
         Thread {
+            var cbCalled = false
             try {
-                doSync(forceFull, wakePeer)
+                doSync(forceFull, wakePeer) { ok, msg ->
+                    cbCalled = true
+                    cbForThread?.invoke(ok, msg)
+                }
             } catch (e: Exception) {
-                emit("同步失败：" + (e.message ?: "网络异常"))
+                val msg = "同步失败：" + (e.message ?: "网络异常")
+                emit(msg)
+                if (!cbCalled) cbForThread?.invoke(false, msg)
             } finally {
                 busy = false
                 if (pending) {
@@ -258,9 +303,15 @@ object WifiSync {
                 if (c == null || st == null) { respond(out, 500, "no ctx"); return }
                 if (code != Prefs.pairCode(c)) { respond(out, 403, "code"); return }
 
+                val usePerf = path.startsWith("/sync") || path.startsWith("/file")
+                if (usePerf) acquirePerf(c)
+                try {
                 when {
                     path.startsWith("/ping") -> respond(out, 200, "ok")
-                    path.startsWith("/version") -> respond(out, 200, SyncCompat.localMetaJson().toString())
+                    path.startsWith("/version") -> respond(
+                        out, 200,
+                        SyncCompat.localMetaJson(Prefs.deviceName(c), Prefs.deviceTag(c)).toString()
+                    )
                     path.startsWith("/sync") -> {
                         val text = String(body, Charsets.UTF_8)
                         // 先核对同步版本 / 能力：不兼容就不合并、不回传数据，避免把两边的数据弄乱
@@ -285,6 +336,13 @@ object WifiSync {
                                 lastCompatMsg = null
                                 lastSync = System.currentTimeMillis()
                                 Prefs.setLastSyncAt(c, lastSync)
+                                val remoteIp = runCatching { s.inetAddress?.hostAddress }.getOrNull() ?: ""
+                                val nm = peer.deviceName.trim().ifBlank {
+                                    if (remoteIp.isNotBlank()) "局域网设备（$remoteIp）" else "局域网设备"
+                                }
+                                val did = "dev:" + peer.deviceTag.ifBlank { "wifi:" + remoteIp.ifBlank { nm } }
+                                SyncDevices.touch(c, did, nm, "WiFi", lastSync, "已同步")
+                                SyncRouter.lastMode = "WiFi"
                                 main.post { onMerged?.invoke(r) }
                             }
                         }
@@ -306,6 +364,9 @@ object WifiSync {
                         }
                     }
                     else -> respond(out, 404, "no")
+                }
+                } finally {
+                    if (usePerf) releasePerf()
                 }
             }
         }
@@ -465,7 +526,8 @@ object WifiSync {
         if (magic == MAGIC) replyHello(from)
         if (isNew) {
             emit("发现设备 $ip，正在同步…")
-            nudge()
+            val st = store
+            if (st != null) SyncRouter.onWifiPeerFound(c, st) else nudge()
         }
     }
 
@@ -483,16 +545,24 @@ object WifiSync {
 
     private fun startBeat() {
         beatThread = Thread {
+            var lastBroadcast = 0L
             while (running) {
-                broadcastSelf()
                 val now = System.currentTimeMillis()
+                // 发现广播降频到 12 秒一次，避免一直高频唤醒 WiFi
+                if (now - lastBroadcast >= 12_000L) {
+                    broadcastSelf()
+                    lastBroadcast = now
+                }
                 synchronized(peers) {
                     val gone = peers.filterValues { now - it > PEER_TTL }.keys
                     gone.forEach { peers.remove(it) }
                 }
-                // 心跳只跟「已经在线」的对方同步，不主动去扫/唤醒息屏的对方，免得白耗电；
-                // 本机有改动时才会走 wakePeer=true 的路径去唤醒对方
-                if (now - lastSync > HEARTBEAT_GAP) nudge(false)
+                // 只有「当前应该优先 WiFi」时才在心跳里对拉；蓝牙优先时不再用 WiFi 白耗电
+                val c0 = ctx
+                val st0 = store
+                if (now - lastSync > HEARTBEAT_GAP && c0 != null && st0 != null && SyncRouter.preferWifi(c0, st0)) {
+                    nudge(false)
+                }
                 try {
                     Thread.sleep(4000)
                 } catch (e: InterruptedException) {
@@ -671,9 +741,13 @@ object WifiSync {
 
     private var fullThisRound = false
 
-    private fun doSync(forceFull: Boolean, wakePeer: Boolean = true) {
-        val c = ctx ?: return
-        val st = store ?: return
+    private fun doSync(forceFull: Boolean, wakePeer: Boolean = true, cb: ((Boolean, String) -> Unit)? = null) {
+        val c = ctx
+        val st = store
+        if (c == null || st == null) {
+            cb?.invoke(false, "同步服务未就绪")
+            return
+        }
         val since = clientSince(c, st, forceFull)
         val mine = if (since <= 0L) st.exportJsonString() else st.syncJsonSince(since)
         val targets = LinkedHashSet<String>()
@@ -697,12 +771,16 @@ object WifiSync {
             }
         }
         if (targets.isEmpty()) {
+            val msg: String
             if (wakePeer) {
-                emit("正在本网段里找对方…")
+                msg = "正在本网段里找对方…"
+                emit(msg)
                 scanNow()
             } else {
-                emit("还没发现对方，点一下这里扫描")
+                msg = "还没发现对方，点一下这里扫描"
+                emit(msg)
             }
+            cb?.invoke(false, msg)
             return
         }
         var ok = 0
@@ -733,6 +811,8 @@ object WifiSync {
                     setRequestProperty("X-Yiri-Sync-Min", SyncCompat.MIN_PEER_VERSION.toString())
                     setRequestProperty("X-Yiri-Sync-Features", SyncCompat.FEATURES.joinToString(","))
                     setRequestProperty("X-Yiri-Sync-Requires", SyncCompat.REQUIRES.joinToString(","))
+                    setRequestProperty("X-Yiri-Device-Name", java.net.URLEncoder.encode(Prefs.deviceName(c), "UTF-8"))
+                    setRequestProperty("X-Yiri-Device-Tag", Prefs.deviceTag(c))
                 }
                 conn.outputStream.use { it.write(mine.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
@@ -755,6 +835,10 @@ object WifiSync {
                         // 水位推进到「本机当前最新」：下次只传这之后改过的行
                         Prefs.setSyncMark(c, st.maxUpdatedMs())
                         if (fullThisRound) Prefs.setLastFullSync(c, lastSync)
+                        val nm = peer.deviceName.trim().ifBlank { "局域网设备（$ip）" }
+                        val did = "dev:" + peer.deviceTag.ifBlank { "wifi:" + ip }
+                        SyncDevices.touch(c, did, nm, "WiFi", lastSync, "已同步")
+                        SyncRouter.lastMode = "WiFi"
                         main.post { onMerged?.invoke(r) }
                     }
                 } else if (code == 409 || code == 426) {
@@ -779,18 +863,25 @@ object WifiSync {
             lastCompatMsg = lastBlock
             emit(lastBlock)
             main.post { onBlocked?.invoke(lastBlock) }
-            if (ok == 0) return
-            emit("已同步（$ok 台）；另有 $versionFail 台版本不兼容，需先更新后才能同步")
+            if (ok == 0) {
+                cb?.invoke(false, lastBlock)
+                return
+            }
+            val msg = "已同步（$ok 台）；另有 $versionFail 台版本不兼容，需先更新后才能同步"
+            emit(msg)
+            cb?.invoke(true, msg)
         } else if (ok > 0) {
             lastCompatMsg = null
-            emit("已同步（$ok 台）")
+            val msg = "已同步（$ok 台）"
+            emit(msg)
+            cb?.invoke(true, msg)
         } else {
-            emit(
-                when {
-                    targets.isNotEmpty() -> "找到 " + targets.size + " 台但连不上，检查是否同一网络"
-                    else -> "还没发现对方"
-                }
-            )
+            val msg = when {
+                targets.isNotEmpty() -> "找到 " + targets.size + " 台但连不上，检查是否同一网络"
+                else -> "还没发现对方"
+            }
+            emit(msg)
+            cb?.invoke(false, msg)
         }
     }
 
