@@ -350,6 +350,40 @@ internal fun MainActivity.buildSettings() {
                 }
             }
             addRow(c, "蓝牙（省电通道）", BtSync.stateText(this), "bt") { askEnableBt() }
+            addRow(c, "仅用蓝牙试同步", "不切换到 WiFi，失败会说明原因", "bt_only") {
+                if (!SyncRouter.isEnabled(this)) {
+                    Toast.makeText(this, "先打开上面的「同步」开关", Toast.LENGTH_SHORT).show()
+                } else if (Prefs.peerAddr(this).isBlank()) {
+                    AlertDialog.Builder(this)
+                        .setTitle("还没完成蓝牙配对")
+                        .setMessage("先在其中一台点「首次配对：等待另一台来连」，另一台点「首次配对：搜索附近的蓝牙设备」选中对方，成功一次后这里就能直接同步。")
+                        .setPositiveButton("知道了", null)
+                        .show()
+                } else if (!BtSync.hasPermissions(this)) {
+                    AlertDialog.Builder(this)
+                        .setTitle("需要「附近的设备」权限")
+                        .setMessage("请允许一日使用「附近的设备」（扫描和连接两项都要），否则系统会拦截蓝牙连接。")
+                        .setPositiveButton("去授权") { _, _ -> requestPermissions(BtSync.permissions(), 77) }
+                        .setNegativeButton("取消", null)
+                        .show()
+                } else if (!BtSync.safeEnabled(BtSync.adapter())) {
+                    askEnableBt()
+                } else {
+                    startAutoSync()
+                    Toast.makeText(this, "正在只用蓝牙同步…", Toast.LENGTH_SHORT).show()
+                    BtSync.syncOnce(this, store, { msg -> runOnUiThread { setLanStatus(msg) } }) { ok, msg ->
+                        runOnUiThread {
+                            setLanStatus(msg)
+                            safeBuildSettings()
+                            AlertDialog.Builder(this)
+                                .setTitle(if (ok) "蓝牙同步成功" else "蓝牙同步失败")
+                                .setMessage(msg)
+                                .setPositiveButton("知道了", null)
+                                .show()
+                        }
+                    }
+                }
+            }
             addRow(c, "WiFi（快速通道）", WifiSync.statusText(this), "lan_state") { lanSyncMenu() }
             if (Prefs.peerAddr(this).isNotEmpty()) {
                 addRow(c, "忘记已配对的蓝牙设备", "", "forget") {

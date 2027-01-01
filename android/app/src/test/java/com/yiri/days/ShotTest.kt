@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.30.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.30.1")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -873,7 +873,7 @@ class ShotTest {
             idle(1)
             val devTexts = allTexts(act.settingsBox)
             syncUiOk = texts.contains("同步") && texts.contains("当前方式") && texts.contains("本机配对码") &&
-                texts.contains("立即同步") && texts.contains("蓝牙（省电通道）") && texts.contains("WiFi（快速通道）") &&
+                texts.contains("立即同步") && texts.contains("蓝牙（省电通道）") && texts.contains("仅用蓝牙试同步") && texts.contains("WiFi（快速通道）") &&
                 devTexts.contains("我的设备") && devTexts.contains("小江的手机 · 蓝牙 / WiFi") &&
                 devTexts.contains("电脑 · WiFi") && devTexts.contains(pcTimeText)
             shotScreen(act.window.decorView, "20-设置页-我的设备")

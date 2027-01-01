@@ -30,7 +30,8 @@ object BtSync {
     private val SERVICE: UUID = UUID.fromString("8f1c9c4e-3f2b-4a56-9a1e-6d2f4b8c7a10")
     private const val NAME = "YiRiSync"
 
-    private var server: BluetoothServerSocket? = null
+    @Volatile private var server: BluetoothServerSocket? = null
+    @Volatile private var serverStarting = false
     private var thread: Thread? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -126,11 +127,11 @@ object BtSync {
         val peer = Prefs.peerAddr(ctx)
         if (!canUse(ctx) || a == null || peer.isBlank()) {
             onResult(false, "蓝牙未开启、未授权或还没配对设备")
-            return false
+            return true
         }
         if (busy) {
             onResult(false, "蓝牙正在同步中")
-            return false
+            return true
         }
         busy = true
         lastFailureMsg = null
@@ -167,14 +168,26 @@ object BtSync {
 
     private fun myAddr(): String = safeAddr(adapter()) ?: ""
 
-    /** 约定：地址小的当服务端，地址大的去连，避免两台同时连对方 */
-    private fun shouldServe(): Boolean {
-        val ctx = ctxRef ?: return true
-        val me = myAddr()
-        val peer = Prefs.peerAddr(ctx)
-        if (me.isBlank() || peer.isBlank()) return true
-        return me < peer
+    /**
+     * 决定这一轮由谁主动连：两端都会常驻监听，只有主动方去连，避免同时互连造成数据竞争。
+     * 不能用本机 MAC 比较：Android 12+ 普通应用拿到的本机地址是固定的 02:00:00:00:00:00，
+     * 两端都会误判成服务端，结果谁都不主动连。改用设备标签比较；标签未知时随机尝试。
+     */
+    internal fun shouldInitiateForTags(myTag: String, peerTag: String, fallbackRandom: Boolean): Boolean {
+        if (myTag.isBlank() || peerTag.isBlank() || myTag == peerTag) return fallbackRandom
+        return myTag > peerTag
     }
+
+    private fun shouldInitiate(): Boolean {
+        val ctx = ctxRef ?: return true
+        return shouldInitiateForTags(
+            Prefs.deviceTag(ctx),
+            Prefs.btPeerTag(ctx),
+            java.util.Random().nextBoolean()
+        )
+    }
+
+    fun isAutoRunning(): Boolean = autoRunning
 
     // ---------------- 服务端 ----------------
 
@@ -189,14 +202,16 @@ object BtSync {
         if (!safeEnabled(a)) {
             onDone("请先开启蓝牙（或先授予附近的设备权限）", false); return
         }
-        if (server != null) {
+        if (server != null || serverStarting) {
             onStatus("已经在等待另一台设备连接…")
             return
         }
+        serverStarting = true
         onStatus("正在等待另一台设备连接…")
         thread = Thread {
             try {
                 server = a.listenUsingRfcommWithServiceRecord(NAME, SERVICE)
+                serverStarting = false
                 while (true) {
                     val socket: BluetoothSocket? = try {
                         server?.accept()
@@ -213,6 +228,7 @@ object BtSync {
             } catch (e: Exception) {
                 // 关闭时也会抛，忽略
             } finally {
+                serverStarting = false
                 try { server?.close() } catch (_: Exception) {}
                 server = null
             }
@@ -320,22 +336,52 @@ object BtSync {
         val ctx = ctxRef ?: store.ctx
         lastFailureMsg = null
         return try {
-            val socket = device.createRfcommSocketToServiceRecord(SERVICE)
+            val socket = try {
+                device.createRfcommSocketToServiceRecord(SERVICE)
+            } catch (e: SecurityException) {
+                lastFailureMsg = "缺少「附近的设备」权限，请到设置里允许"
+                return false
+            } catch (e: Exception) {
+                lastFailureMsg = "无法创建蓝牙连接：" + (e.message ?: "系统蓝牙不可用")
+                return false
+            }
             socket.use { s ->
                 try {
                     adapter()?.cancelDiscovery()
                 } catch (_: Exception) {}
-                s.connect()
+                try {
+                    s.connect()
+                } catch (e: SecurityException) {
+                    lastFailureMsg = "缺少「附近的设备」权限，请到设置里允许"
+                    return false
+                } catch (e: Exception) {
+                    val bonded = runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(true)
+                    lastFailureMsg = when {
+                        !bonded -> "系统蓝牙还没配对好：请先在系统蓝牙里和对方配对，再回来试"
+                        else -> "蓝牙连不上：请确认两台都开着蓝牙、靠得近，并且对方正开着「等待另一台来连」"
+                    }
+                    return false
+                }
                 val out = DataOutputStream(s.outputStream)
                 val inp = DataInputStream(s.inputStream)
                 writeFrame(out, "HELLO:" + Prefs.pairCode(ctx))
-                val reply = readFrame(inp) ?: return false
+                val reply = readFrame(inp)
+                if (reply == null) {
+                    lastFailureMsg = "连接上了但对方没有回应（对方可能切到后台或页面已关闭）"
+                    return false
+                }
                 if (reply != "OK") {
-                    main.post { onStatus("配对码不一致，已拒绝（两台的配对码不同）") }
+                    val msg = "配对码不一致：两台的「本机配对码」要改成一样的 4 位数字"
+                    lastFailureMsg = msg
+                    main.post { onStatus(msg) }
                     return false
                 }
                 writeFrame(out, store.exportJsonString())
-                val merged = readFrame(inp) ?: return false
+                val merged = readFrame(inp)
+                if (merged == null) {
+                    lastFailureMsg = "交换数据中断：蓝牙连接被断开，请靠近一点再试"
+                    return false
+                }
                 val err = SyncCompat.errorMessageOf(merged)
                 if (err != null) {
                     lastFailureMsg = err
@@ -373,6 +419,9 @@ object BtSync {
                 true
             }
         } catch (e: Exception) {
+            if (lastFailureMsg == null) {
+                lastFailureMsg = "蓝牙同步失败：" + (e.message?.take(80) ?: "未知错误")
+            }
             false
         }
     }
@@ -394,9 +443,17 @@ object BtSync {
             val ctx = ctxRef
             val store = storeRef
             if (ctx == null || store == null || !autoRunning) return
-            if (Prefs.autoSync(ctx) && !SyncRouter.preferWifi(ctx, store)) step(ctx, store)
+            if (Prefs.autoSync(ctx)) step(ctx, store)
             main.postDelayed(this, 45_000L)
         }
+    }
+
+    /** 只要自动同步开着，蓝牙服务端就一直保持监听；即使当前策略优先 WiFi，也不影响另一台来连 */
+    private fun ensureServer(ctx: Context, store: Store) {
+        if (server != null || serverStarting) return
+        val a = adapter() ?: return
+        if (!hasPermissions(ctx) || !safeEnabled(a)) return
+        listen(store, { m -> statusCb?.invoke(m) }, { m, _ -> doneCb?.invoke(m) })
     }
 
     private fun step(ctx: Context, store: Store) {
@@ -408,6 +465,7 @@ object BtSync {
         }
         if (!hasPermissions(ctx)) {
             statusCb?.invoke("自动同步需要「附近的设备」权限")
+            SyncRouter.fallbackFromBluetooth(ctx, store, "蓝牙未授权")
             return
         }
         if (!safeEnabled(a)) {
@@ -415,20 +473,18 @@ object BtSync {
             SyncRouter.fallbackFromBluetooth(ctx, store, "蓝牙没开")
             return
         }
+        // 先保证服务端在监听，再看要不要由本机主动发起
+        ensureServer(ctx, store)
         val peer = Prefs.peerAddr(ctx)
         if (peer.isBlank()) {
-            statusCb?.invoke("还没配对过蓝牙设备，当前用 WiFi 同步")
+            statusCb?.invoke("等待另一台来连接（首次配对）")
             SyncRouter.fallbackFromBluetooth(ctx, store, "还没配对蓝牙设备")
             return
         }
-        if (shouldServe()) {
-            if (server == null) {
-                statusCb?.invoke("自动同步中 · 配对码 ${Prefs.pairCode(ctx)}")
-                listen(store, { m -> statusCb?.invoke(m) }, { m, _ -> doneCb?.invoke(m) })
-            }
-        } else {
-            tryConnectPeer(a, store, peer)
-        }
+        if (busy) return
+        if (SyncRouter.preferWifi(ctx, store)) return
+        if (!shouldInitiate()) return
+        tryConnectPeer(a, store, peer)
     }
 
     private fun tryConnectPeer(a: BluetoothAdapter, store: Store, addr: String) {
@@ -439,22 +495,19 @@ object BtSync {
         val t = Thread {
             try {
                 val dev = a.getRemoteDevice(addr)
-                doConnect(
+                val ok = doConnect(
                     store, dev,
                     { m -> statusCb?.invoke(m) },
-                    { m, ok ->
-                        doneCb?.invoke(m)
-                        if (!ok) {
-                            statusCb?.invoke(
-                                if (m.startsWith("版本不兼容")) m else "蓝牙连不上，改用 WiFi 试试"
-                            )
-                            if (!m.startsWith("版本不兼容")) {
-                                main.post { SyncRouter.fallbackFromBluetooth(ctxRef, storeRef, m) }
-                            }
-                        }
-                    },
+                    { m, _ -> doneCb?.invoke(m) },
                     remember = false
                 )
+                if (!ok) {
+                    val msg = lastFailureMsg ?: "蓝牙连接失败"
+                    statusCb?.invoke("蓝牙连不上：$msg")
+                    if (!msg.startsWith("版本不兼容")) {
+                        main.post { SyncRouter.fallbackFromBluetooth(ctxRef, storeRef, msg) }
+                    }
+                }
             } catch (e: Exception) {
                 statusCb?.invoke("自动同步失败：${e.message}")
                 main.post { SyncRouter.fallbackFromBluetooth(ctxRef, storeRef, e.message ?: "") }
@@ -466,7 +519,7 @@ object BtSync {
         t.start()
     }
 
-    /** 数据一有改动就戳一下，3 秒后立刻同步（有节流） */
+    /** 数据一有改动就戳一下，3 秒后立刻同步（有节流）；主动连接，不再按 MAC 角色限制 */
     fun nudge() {
         val ctx = ctxRef ?: return
         if (!autoRunning) return
@@ -479,7 +532,8 @@ object BtSync {
             val c = ctxRef ?: return@postDelayed
             val s = storeRef ?: return@postDelayed
             val a = adapter() ?: return@postDelayed
-            if (Prefs.autoSync(c) && hasPermissions(c) && safeEnabled(a) && !shouldServe()) {
+            if (Prefs.autoSync(c) && hasPermissions(c) && safeEnabled(a)) {
+                ensureServer(c, s)
                 tryConnectPeer(a, s, Prefs.peerAddr(c))
             }
         }, 3000L)
@@ -487,6 +541,7 @@ object BtSync {
 
     fun stop() {
         try { server?.close() } catch (_: Exception) {}
+        serverStarting = false
         server = null
         thread?.interrupt()
         thread = null

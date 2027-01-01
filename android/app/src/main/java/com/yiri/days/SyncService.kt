@@ -117,6 +117,13 @@ class SyncService : Service() {
             runCatching { WifiSync.stop() }
             releaseLocks()
         }
+        // 自动同步开着时，即使进程被系统重建也把蓝牙自动循环拉起来，别只停在 WiFi
+        if (Prefs.autoSync(this) && Prefs.peerAddr(this).isNotBlank() && !BtSync.isAutoRunning()) {
+            val a = BtSync.adapter()
+            if (a != null && BtSync.hasPermissions(this) && BtSync.safeEnabled(a)) {
+                runCatching { BtSync.startAuto(this, Store.of(this), {}, {}) }
+            }
+        }
         updateNotification()
         if (intent?.action == ACTION_BOOT) {
             // 开机后把到点提醒（系统重启会清空闹钟）和通知栏补回来

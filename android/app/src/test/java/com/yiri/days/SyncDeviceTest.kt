@@ -54,6 +54,17 @@ class SyncDeviceTest {
     }
 
     @Test
+    fun bluetoothInitiatorDoesNotDependOnFakeMacAddress() {
+        // 两端设备标签不同：必须正好只有一端主动连，不能两端都监听或都去连
+        check(!BtSync.shouldInitiateForTags("100001", "200002", true))
+        check(BtSync.shouldInitiateForTags("200002", "100001", false))
+        // 标签未知或相同：随机兜底，但两端常驻监听，谁连上都能同步
+        check(BtSync.shouldInitiateForTags("", "200002", true))
+        check(!BtSync.shouldInitiateForTags("100001", "100001", false))
+        println("BT_INITIATOR tag compare ok")
+    }
+
+    @Test
     fun unifiedSwitchControlsBothChannelsAndPrefersWifiWithoutBluetooth() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         SyncRouter.setEnabled(ctx, false)
