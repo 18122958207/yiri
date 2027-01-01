@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import com.yiri.days.control.ScFloat
 
 /**
  * 跨应用的悬浮窗：显示「现在该做什么 / 接下来是什么」，并承载所有正在进行的计时。
@@ -49,6 +50,11 @@ object FloatNow {
     private var tagView: TextView? = null
     private var titleView: TextView? = null
     private var subView: TextView? = null
+    /** 屏幕控制（原自律锁悬浮球）并进来以后的那一行：剩余额度 / 锁定倒计时 / 睡眠 / 今日已用 */
+    private var scView: TextView? = null
+    private var bigSc: TextView? = null
+    private var scPanel: View? = null
+    private var pillBase = ""
 
     // 大面板里的控件
     private var bigTag: TextView? = null
@@ -99,6 +105,7 @@ object FloatNow {
         override fun run() {
             tickCount++
             runCatching { renderTimer() }.onFailure { android.util.Log.e("FloatNow", "renderTimer " + it) }
+            runCatching { renderSc() }.onFailure { android.util.Log.e("FloatNow", "renderSc " + it) }
             if (tickCount % 30 == 0) runCatching { render() }.onFailure { android.util.Log.e("FloatNow", "render " + it) }
             handler.postDelayed(this, 1000)
         }
@@ -260,6 +267,10 @@ object FloatNow {
         tagView = null
         titleView = null
         subView = null
+        scView = null
+        bigSc = null
+        closeScPanel()
+        pillBase = ""
         bigTag = null
         bigTitle = null
         bigSub = null
@@ -343,6 +354,17 @@ object FloatNow {
         }
         card!!.addView(titleView)
         card!!.addView(subView)
+
+        scView = TextView(c).apply {
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, (3 * d).toInt(), 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.GONE
+            setOnLongClickListener { showScMenu(); true }
+        }
+        card!!.addView(scView)
 
         root!!.addView(card, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -432,6 +454,17 @@ object FloatNow {
             setPadding(0, (2 * d).toInt(), 0, 0)
         }
         big!!.addView(bigSub)
+
+        bigSc = TextView(c).apply {
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, (4 * d).toInt(), 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.GONE
+            setOnLongClickListener { showScMenu(); true }
+        }
+        big!!.addView(bigSc)
 
         bigTimerBox = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
@@ -967,7 +1000,8 @@ object FloatNow {
         titleView?.text = title
         subView?.text = sub
         val timerPrefix = if (TimerMan.isAnyRunning(c)) "⏱ " else ""
-        pill?.text = timerPrefix + "$tag · ${if (title.length > 10) title.take(10) + "…" else title}"
+        pillBase = timerPrefix + "$tag · ${if (title.length > 10) title.take(10) + "…" else title}"
+        pill?.text = pillBase
 
         bigTag?.text = tag
         bigTitle?.text = title
@@ -980,8 +1014,105 @@ object FloatNow {
         }
         renderNext()
         renderTimer()
+        renderSc()
         syncBigButtons()
         clampToScreen()
+    }
+
+    // ---------- 屏幕控制（原自律锁悬浮窗）并进来 ----------
+
+    /** 每秒刷新一次：剩余额度 / 锁定倒计时 / 睡眠时段 / 今日已用，显示在卡片、大面板和胶囊上 */
+    private fun renderSc() {
+        val c = appCtx ?: return
+        val now = System.currentTimeMillis()
+        val line = runCatching { ScFloat.status(c, now) }.getOrNull()
+        val color = ContextCompat.getColor(c, if (line?.alert == true) R.color.warn else R.color.primary)
+        val full = line?.let { "🛡 屏幕控制 · " + it.text }
+        scView?.let {
+            if (line == null) {
+                it.visibility = View.GONE
+            } else {
+                it.visibility = View.VISIBLE
+                it.text = full
+                it.setTextColor(color)
+            }
+        }
+        bigSc?.let {
+            if (line == null) {
+                it.visibility = View.GONE
+            } else {
+                it.visibility = View.VISIBLE
+                it.text = full
+                it.setTextColor(color)
+            }
+        }
+        val short = line?.let { "🛡 " + it.text }
+        pill?.text = if (short != null && pillBase.isNotEmpty()) short + " · " + pillBase else pillBase
+    }
+
+    /** 长按屏幕控制那一行：快速隐藏 / 恢复 */
+    private fun showScMenu() {
+        val c = appCtx ?: return
+        val w = wm ?: return
+        if (scPanel != null) return
+        val d = c.resources.displayMetrics.density
+        val rootBox = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0x66000000.toInt())
+            gravity = Gravity.CENTER
+            setOnClickListener { closeScPanel() }
+        }
+        val cardBox = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundBg(0xFFFFFFFF.toInt(), 18f * d)
+            setPadding((18 * d).toInt(), (14 * d).toInt(), (18 * d).toInt(), (8 * d).toInt())
+            setOnClickListener { }
+        }
+        cardBox.addView(TextView(c).apply {
+            text = "屏幕控制"
+            textSize = 15f
+            setTextColor(0xFF17181A.toInt())
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        ScFloat.hideLabels().forEachIndexed { i, label ->
+            cardBox.addView(TextView(c).apply {
+                text = label
+                textSize = 14f
+                setTextColor(0xFF17181A.toInt())
+                setPadding(0, (11 * d).toInt(), 0, (11 * d).toInt())
+                setOnClickListener {
+                    closeScPanel()
+                    ScFloat.hide(i)
+                    renderSc()
+                }
+            })
+        }
+        rootBox.addView(cardBox, LinearLayout.LayoutParams(
+            c.resources.displayMetrics.widthPixels - (56 * d).toInt(),
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else
+            @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            type,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            android.graphics.PixelFormat.TRANSLUCENT
+        )
+        runCatching {
+            w.addView(rootBox, lp)
+            scPanel = rootBox
+        }.onFailure { scPanel = null }
+    }
+
+    private fun closeScPanel() {
+        scPanel?.let {
+            runCatching { wm?.removeView(it) }
+        }
+        scPanel = null
     }
 
     private fun renderNext() {
@@ -1065,6 +1196,8 @@ object FloatNow {
         tagView?.textSize = 10f * scale
         titleView?.textSize = 15f * scale
         subView?.textSize = 11f * scale
+        scView?.textSize = 11f * scale
+        bigSc?.textSize = 12f * scale
         pill?.textSize = 11f * scale
         pill?.setPadding(
             (12 * d * scale).toInt(), (6 * d * scale).toInt(),

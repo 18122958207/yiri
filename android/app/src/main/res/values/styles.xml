@@ -26,6 +26,21 @@
         <item name="android:textColorSecondary">#8D96A3</item>
     </style>
 
+    <!-- 屏幕控制页：固定浅色（页面配色写死为白底墨字） -->
+    <style name="ScTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#12B886</item>
+        <item name="colorPrimaryDark">#F3F5FA</item>
+        <item name="colorAccent">#12B886</item>
+        <item name="android:windowBackground">#F3F5FA</item>
+        <item name="android:statusBarColor">#F3F5FA</item>
+        <item name="android:navigationBarColor">#F3F5FA</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:textColorPrimary">#161A33</item>
+        <item name="android:textColorSecondary">#7A8095</item>
+        <item name="android:textColorHint">#7A8095</item>
+        <item name="alertDialogTheme">@style/AppDialog</item>
+    </style>
+
     <style name="AppDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
         <item name="colorAccent">@color/primary</item>
         <item name="android:windowBackground">@color/panel</item>

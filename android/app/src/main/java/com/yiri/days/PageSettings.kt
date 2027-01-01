@@ -2,6 +2,7 @@ package com.yiri.days
 
 import com.yiri.days.MainActivity.Page
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -44,6 +45,7 @@ internal fun MainActivity.about() {
                     "· 底部「一日」看当天做了什么（计时段与完成项都在时间轴上），记录可改可删\n" +
                     "· 底部「设置」换主题色、深浅色、提醒开关、导出导入\n" +
                     "· 设置里可开「通知栏常驻」，通知栏会一直显示现在该做的任务\n" +
+                    "· 设置 → 屏幕控制：监督玩机/次数、睡眠锁机、白名单与每日使用情况，剩余额度显示在悬浮窗里\n" +
                     "· 两台手机把配对码设成一样，靠近就会自动同步，不用点按钮\n\n" +
                     "数据在 yiri.db，退出时自动备份；换机用导出 JSON 再导入即可。"
             )
@@ -131,7 +133,23 @@ internal fun MainActivity.buildSettings() {
         card.addView(row)
         settingsBox.addView(card)
 
-        addSection("悬浮窗（现在做什么 + 计时；点一下放大，× 收成贴边胶囊）")
+        addSection("屏幕控制（监督玩机时长与次数、睡眠锁机、每日使用情况）")
+        addCard().also { c ->
+            runCatching { com.yiri.days.control.ScStore.init(this) }
+            val scSummary = runCatching { com.yiri.days.control.ScFloat.summary(this) }.getOrDefault("已关闭")
+            addRow(c, "屏幕控制", scSummary, "screen_control") {
+                startActivity(Intent(this, com.yiri.days.control.ScShell::class.java))
+            }
+            c.addView(TextView(this).apply {
+                text = "点进去是「屏幕控制」：监督 / 睡眠 / 使用 / 设置 四个页签。" +
+                    "锁机浮层、剩余额度和锁定倒计时都已并进这里的悬浮窗，不再单独弹窗。"
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(act, R.color.textDim))
+                setPadding(dp(14), 0, dp(14), dp(10))
+            })
+        }.let { settingsBox.addView(it) }
+
+        addSection("悬浮窗（现在做什么 + 计时 + 屏幕控制；点一下放大，× 收成贴边胶囊）")
         addCard().let { c ->
             addRow(
                 c, "显示悬浮窗",
@@ -181,6 +199,7 @@ internal fun MainActivity.buildSettings() {
             }
             c.addView(TextView(this).apply {
                 text = "实时显示现在该做什么；没有正在做的就显示接下来那一项。" +
+                    "屏幕控制开着时，还会多一行剩余额度 / 锁定倒计时（长按那一行可快速隐藏或恢复）。" +
                     "点右上角 × 收成一条小胶囊，点胶囊展开；长按拖动换位置；点卡片回到 App。"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(act, R.color.textDim))
@@ -432,7 +451,7 @@ internal fun MainActivity.buildSettings() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.15.5", "ver") { about() }
+            addRow(c, "版本", "3.16.0", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 

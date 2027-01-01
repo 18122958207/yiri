@@ -272,6 +272,15 @@ class MainActivity : AppCompatActivity() {
         maybeGuide()
         setContentView(R.layout.activity_main)
         Remind.ensureChannel(this)
+        // 屏幕控制（原自律锁）：初始化配置与使用统计；总开关开着就把常驻监控服务拉起来
+        runCatching {
+            com.yiri.days.control.ScStore.init(this)
+            com.yiri.days.control.ScUsage.init(this)
+            com.yiri.days.control.ScNotify.channels(this)
+            if (com.yiri.days.control.ScStore.cfg.master &&
+                com.yiri.days.control.ScGuard.instance == null
+            ) com.yiri.days.control.ScGuard.start(this)
+        }
 
         bind()
 
@@ -405,6 +414,12 @@ class MainActivity : AppCompatActivity() {
         if (focus > 0) handler.postDelayed({ focusTask(focus) }, 300)
         if (intent?.getBooleanExtra(EXTRA_FOCUS_NOW, false) == true) {
             handler.postDelayed({ jumpToNow() }, 450)
+        }
+        // 仅调试包：adb 启动时用 --es dbg_page settings 直接落到设置页，方便自动化截图
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            intent?.getStringExtra("dbg_page") == "settings"
+        ) {
+            handler.postDelayed({ switchPage(Page.SETTINGS) }, 600)
         }
     }
 
@@ -1427,6 +1442,7 @@ class MainActivity : AppCompatActivity() {
         runCatching { startLanSync() }
         // 从「授权悬浮窗」返回时这里会把窗口补上；App 在前台时浮窗不消失，只收成胶囊
         runCatching { FloatNow.enterApp(this, store) }
+        runCatching { FloatNow.refresh() }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         handler.removeCallbacks(fastTick)

@@ -1,6 +1,6 @@
 # 一日（YiRi）· Android 工程源码
 
-任务清单 + 日程时间轴 App。Kotlin + 传统 XML 布局，单 Activity 结构，无第三方网络依赖。
+任务清单 + 日程时间轴 App（v3.16.0 起并入「屏幕控制」，即原自律锁）。Kotlin + 传统 XML 布局，单 Activity 结构，无第三方网络依赖。
 
 ## 目录
 
@@ -23,6 +23,12 @@ YiRi/
         │   ├── Db.kt                # SQLiteOpenHelper，升级补列
         │   ├── T.kt                 # 时间工具
         │   ├── Pickers.kt / Ui.kt / Models.kt
+        │   └── control/             # 屏幕控制（原「自律锁」并入）：
+        │       ├── ScGuard.kt       # 常驻监控前台服务（使用统计 + 锁机判定）
+        │       ├── ScLockOverlay.kt / AskOverlay.kt  # 全屏锁机浮层 / 询问时长浮层
+        │       ├── ScStore.kt / Model.kt / Engine.kt / ScTime.kt / ScUsage.kt  # 配置 / 运行时 / 规则引擎 / 统计
+        │       ├── ScShell.kt + Sc*Tab.kt / Sc*Page.kt  # 监督 / 睡眠 / 使用 / 设置 四页签与编辑页
+        │       └── ScFloat.kt       # 屏幕控制在一日悬浮窗里的那一行（原悬浮球并入）
         └── res/                     # 布局、颜色（含 values-night）、图标
 ```
 
