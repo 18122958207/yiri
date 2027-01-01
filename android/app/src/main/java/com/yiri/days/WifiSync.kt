@@ -353,7 +353,9 @@ object WifiSync {
                     path.startsWith("/file") -> {
                         // 笔记附件：对方只带了元信息，二进制按 uuid 单独来取
                         val u = queryParam(path, "u")
-                        val f = if (u.isBlank()) null else st.noteFileOf(u)
+                        val noteF = if (u.isBlank()) null else st.noteFileOf(u)
+                        val f = if (noteF != null && noteF.exists()) noteF
+                        else if (u.isBlank()) null else DiaryStore.mediaFile(c, u)
                         if (f != null && f.exists() && f.length() > 0L && f.length() < 64L * 1024 * 1024) {
                             respondBytes(out, 200, f.readBytes())
                         } else {
@@ -904,7 +906,6 @@ object WifiSync {
      */
     private fun pullNoteFiles(st: Store, ip: String, c: Context) {
         val missing = runCatching { st.missingNoteFiles() }.getOrDefault(emptyList())
-        if (missing.isEmpty()) return
         var got = 0
         for (u in missing) {
             var conn: HttpURLConnection? = null
@@ -927,6 +928,31 @@ object WifiSync {
             if (got >= 20) break
         }
         if (got > 0) emit("已取回 $got 个笔记附件")
+
+        // 日记图片：同样按缺失清单取密文文件
+        val missingDiary = runCatching { st.missingDiaryMedia() }.getOrDefault(emptyList())
+        var gotDiary = 0
+        for (u in missingDiary) {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = "http://$ip:$HTTP_PORT/file?u=" + java.net.URLEncoder.encode(u, "UTF-8")
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 3_000
+                    readTimeout = 30_000
+                    setRequestProperty("X-Yiri-Code", Prefs.pairCode(c))
+                }
+                if (conn.responseCode == 200) {
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    if (bytes.isNotEmpty() && st.saveIncomingDiaryMedia(u, bytes)) gotDiary++
+                }
+            } catch (_: Exception) {
+                // 这一个取不到就跳过，下一轮再试
+            } finally {
+                runCatching { conn?.disconnect() }
+            }
+            if (gotDiary >= 20) break
+        }
+        if (gotDiary > 0) emit("已取回 $gotDiary 张日记图片")
     }
 
     private fun emit(s: String) {

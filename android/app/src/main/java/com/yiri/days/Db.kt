@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 19
+        const val VERSION = 20
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -271,6 +271,13 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_diary_upd ON diary(updated_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_diary_uuid ON diary(uuid)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS diary_media(" +
+                "uuid TEXT PRIMARY KEY," +
+                "size INTEGER DEFAULT 0," +
+                "updated_ms INTEGER DEFAULT 0)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_diary_media_upd ON diary_media(updated_ms)")
     }
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {

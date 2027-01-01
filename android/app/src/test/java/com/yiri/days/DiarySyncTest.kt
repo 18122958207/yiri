@@ -111,18 +111,76 @@ class DiarySyncTest {
         DiaryCrypto.unlock("5678")
         check(DiaryStore(ctx).list().single().content == "秘密正文XYZ") { "旧同步包不能覆盖新密文" }
 
-        // 7) 删除：写 diary 墓碑
+        // 7) 日记图片：本地加密存盘、同步只带元信息与密文、另一台按缺失清单取回并解密
+        DiaryCrypto.unlock("5678")
+        val ds3 = DiaryStore(ctx)
+        val rawImg = ByteArray(256) { i -> (i % 251).toByte() }
+        val imgId = ds3.saveImageBytes(rawImg) ?: error("保存图片失败")
+        val imgFile = DiaryStore.mediaFile(ctx, imgId)
+        check(imgFile.exists() && imgFile.length() > rawImg.size) { "图片应加密写入文件" }
+        val fileBytes = imgFile.readBytes()
+        check(!fileBytes.copyOfRange(0, minOf(32, fileBytes.size)).contentEquals(rawImg.copyOfRange(0, minOf(32, rawImg.size)))) {
+            "图片文件不应是明文"
+        }
+        check(ds3.decryptMedia(imgId)?.contentEquals(rawImg) == true) { "同一密钥应能解开图片" }
+        val imgDiaryId = ds3.add("带图日记", "配图文字", listOf(imgId))
+        check(imgDiaryId > 0)
+        val jsonMedia = store.exportJsonString()
+        check(jsonMedia.contains("\"diary_media\"") && jsonMedia.contains(imgId)) { "导出应带图片元信息" }
+        check(!jsonMedia.contains("带图日记") && !jsonMedia.contains("配图文字")) { "图片日记正文仍应加密" }
+
+        // 模拟另一台设备：清掉日记、图片元信息与本地密文文件，再合并并取回图片
+        store.writeRaw("DELETE FROM diary", emptyArray())
+        store.writeRaw("DELETE FROM diary_media", emptyArray())
+        store.writeRaw("DELETE FROM tombstones", emptyArray())
+        imgFile.delete()
+        DiaryCrypto.lock()
+        val resMedia = store.mergeJson(jsonMedia)
+        check(resMedia.contains("新增")) { "另一台应收到带图日记：$resMedia" }
+        check(store.missingDiaryMedia().contains(imgId)) { "缺图片密文文件时应进入待取清单" }
+        check(store.saveIncomingDiaryMedia(imgId, fileBytes)) { "应能保存取回的图片密文" }
+        DiaryCrypto.unlock("5678")
+        check(DiaryStore(ctx).decryptMedia(imgId)?.contentEquals(rawImg) == true) { "取回后应能用同一密码解密图片" }
+        check(DiaryStore(ctx).list().any { it.title == "带图日记" && it.images == listOf(imgId) }) { "图片列表应随日记一起解密恢复" }
+
+        // 改密码时图片也要重新加密
+        val fileBefore = DiaryStore.mediaFile(ctx, imgId).readBytes()
+        check(DiaryStore(ctx).changePassword("5678", "9012")) { "带图时改密码应成功" }
+        check(!DiaryLock.verify(ctx, "5678") && DiaryLock.verify(ctx, "9012"))
+        val fileAfter = DiaryStore.mediaFile(ctx, imgId).readBytes()
+        check(!fileAfter.contentEquals(fileBefore)) { "改密码后图片密文应重新加密" }
+        check(DiaryStore(ctx).decryptMedia(imgId)?.contentEquals(rawImg) == true) { "新密码应能解开图片" }
+        DiaryCrypto.unlock("5678")
+        check(DiaryStore(ctx).decryptMedia(imgId) == null) { "旧密钥不能解开新图片密文" }
+
+        // 8) 删除带图日记：写日记墓碑与图片墓碑，删掉本地密文文件
+        DiaryCrypto.unlock("9012")
+        val delEntry = DiaryStore(ctx).list().first { it.title == "带图日记" }
+        check(DiaryStore(ctx).delete(delEntry.id))
+        check(!DiaryStore.mediaFile(ctx, imgId).exists()) { "删除日记应同时删掉图片文件" }
+        val mediaRoot = JSONObject(store.exportJsonString())
+        val mediaTombs = mediaRoot.optJSONArray("tombstones")!!
+        var foundDiaryTomb = false
+        var foundMediaTomb = false
+        for (i in 0 until mediaTombs.length()) {
+            val t = mediaTombs.getJSONObject(i)
+            if (t.optString("kind") == "diary" && t.optLong("deleted_ms") > 0) foundDiaryTomb = true
+            if (t.optString("kind") == "diary_media" && t.optString("uuid") == imgId) foundMediaTomb = true
+        }
+        check(foundDiaryTomb && foundMediaTomb) { "删除带图日记应写日记与图片墓碑" }
+
+        // 9) 删除：写 diary 墓碑（纯文字）
         val delId = DiaryStore(ctx).list().first().id
         check(DiaryStore(ctx).delete(delId))
-        val delRoot = JSONObject(store.exportJsonString())
-        val tombs = delRoot.optJSONArray("tombstones")!!
+        val delRoot2 = JSONObject(store.exportJsonString())
+        val tombs2 = delRoot2.optJSONArray("tombstones")!!
         var found = false
-        for (i in 0 until tombs.length()) {
-            val t = tombs.getJSONObject(i)
+        for (i in 0 until tombs2.length()) {
+            val t = tombs2.getJSONObject(i)
             if (t.optString("kind") == "diary" && t.optLong("deleted_ms") > 0) found = true
         }
         check(found) { "删除日记应写入 diary 墓碑" }
-        println("DIARY_V338 encrypted=ok sync=ok mergeDecrypt=ok changePassword=ok credentialSync=ok oldPkgIgnored=ok deleteTomb=ok")
+        println("DIARY_V340 encrypted=ok sync=ok mergeDecrypt=ok changePassword=ok credentialSync=ok oldPkgIgnored=ok media=ok deleteTomb=ok")
     }
 
     @Test
@@ -134,6 +192,12 @@ class DiarySyncTest {
         )
         val r = SyncCompat.check(old)
         check(!r.ok && r.needUpdate == "other" && r.message.contains("更新对方")) { "旧版应提示更新对方：${r.message}" }
+        val v339 = SyncCompat.PeerMeta(
+            appVersion = "3.39.0", syncVersion = 1, syncMin = 1,
+            features = setOf("base", "app_usage", "note_files", "tombstones", "diary_encrypted", "diary_password_sync"),
+            legacy = false
+        )
+        check(!SyncCompat.check(v339).ok) { "不支持日记图片的 3.39.0 也提示先更新" }
         val newer = SyncCompat.localMeta("小江的手机", "tag")
         check(SyncCompat.check(newer).ok) { "同版本应能通过" }
         println("DIARY_COMPAT blockedOldPasswordSync=ok")

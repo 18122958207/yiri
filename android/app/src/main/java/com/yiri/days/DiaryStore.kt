@@ -2,21 +2,27 @@ package com.yiri.days
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
-import android.util.Base64
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Base64
 import java.security.KeyStore
-import javax.crypto.KeyGenerator
 import javax.crypto.spec.SecretKeySpec as AesKeySpec
 
 data class DiaryEntry(
@@ -26,7 +32,8 @@ data class DiaryEntry(
     val content: String,
     val createdMs: Long,
     val updatedMs: Long,
-    val readable: Boolean = true
+    val readable: Boolean = true,
+    val images: List<String> = emptyList()
 )
 
 /** 日记加密：密钥由日记密码经 PBKDF2 派生；落库、同步都只有 AES-GCM 密文，解锁后才在内存里持有密钥 */
@@ -36,10 +43,14 @@ object DiaryCrypto {
     private const val WRAP_ALIAS = "yiri_diary_key_wrap"
     @Volatile private var key: SecretKey? = null
 
-    fun unlock(password: String) {
+    internal fun deriveKey(password: String): SecretKey {
         val spec = PBEKeySpec(password.toCharArray(), SALT.toByteArray(Charsets.UTF_8), ITERATIONS, 256)
         val raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-        key = SecretKeySpec(raw, "AES")
+        return SecretKeySpec(raw, "AES")
+    }
+
+    fun unlock(password: String) {
+        key = deriveKey(password)
     }
 
     fun lock() {
@@ -94,36 +105,72 @@ object DiaryCrypto {
         }.getOrDefault(false)
     }
 
-    fun encrypt(plain: String): String? {
-        val k = key ?: return null
+    fun encryptBytesWith(k: SecretKey, data: ByteArray): ByteArray? {
         return runCatching {
             val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.ENCRYPT_MODE, k, GCMParameterSpec(128, iv))
-            val ct = c.doFinal(plain.toByteArray(Charsets.UTF_8))
-            Base64.encodeToString(iv + ct, Base64.NO_WRAP)
+            iv + c.doFinal(data)
         }.getOrNull()
     }
 
-    fun decrypt(enc: String): String? {
-        val k = key ?: return null
+    fun decryptBytesWith(k: SecretKey, all: ByteArray): ByteArray? {
         return runCatching {
-            val all = Base64.decode(enc, Base64.NO_WRAP)
             if (all.size <= 12) return null
-            val iv = all.copyOfRange(0, 12)
-            val ct = all.copyOfRange(12, all.size)
             val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, iv))
-            String(c.doFinal(ct), Charsets.UTF_8)
+            c.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, all.copyOfRange(0, 12)))
+            c.doFinal(all.copyOfRange(12, all.size))
         }.getOrNull()
     }
+
+    fun encryptWith(k: SecretKey, plain: String): String? =
+        encryptBytesWith(k, plain.toByteArray(Charsets.UTF_8))?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+
+    fun decryptWith(k: SecretKey, enc: String): String? {
+        return runCatching {
+            decryptBytesWith(k, Base64.decode(enc, Base64.NO_WRAP))?.toString(Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    fun encrypt(plain: String): String? = key?.let { encryptWith(it, plain) }
+
+    fun decrypt(enc: String): String? = key?.let { decryptWith(it, enc) }
+
+    fun encryptBytes(data: ByteArray): ByteArray? = key?.let { encryptBytesWith(it, data) }
+
+    fun decryptBytes(all: ByteArray): ByteArray? = key?.let { decryptBytesWith(it, all) }
 }
 
-/** 日记本地存储与同步原料：表在主库 diary，正文密文；删除写墓碑，同步只交换密文 */
+/** 日记本地存储与同步原料：条目与图片都加密；删除写墓碑，同步只交换密文 */
 class DiaryStore(c: Context) {
     private val ctx = c.applicationContext
     private val db = Db(ctx)
     private fun dev(): String = runCatching { Prefs.deviceTag(ctx) }.getOrDefault("dev")
+
+    companion object {
+        fun mediaFile(c: Context, uuid: String): File =
+            File(File(c.applicationContext.filesDir, "diary_media"), uuid + ".bin")
+
+        internal fun parseImages(plain: String?): List<String> {
+            if (plain == null) return emptyList()
+            val out = ArrayList<String>()
+            runCatching {
+                val a = JSONObject(plain).optJSONArray("images") ?: return@runCatching
+                for (i in 0 until a.length()) {
+                    val u = a.optString(i, "")
+                    if (u.isNotBlank()) out.add(u)
+                }
+            }
+            return out
+        }
+    }
+
+    private fun encode(title: String, content: String, images: List<String>): String =
+        JSONObject().apply {
+            put("title", title)
+            put("content", content)
+            if (images.isNotEmpty()) put("images", JSONArray(images))
+        }.toString()
 
     fun list(): List<DiaryEntry> {
         val out = ArrayList<DiaryEntry>()
@@ -148,7 +195,7 @@ class DiaryStore(c: Context) {
                 out.add(
                     DiaryEntry(
                         c.getLong(0), c.getString(1) ?: "", title, body,
-                        c.getLong(3), c.getLong(4), readable
+                        c.getLong(3), c.getLong(4), readable, parseImages(plain)
                     )
                 )
             }
@@ -156,11 +203,9 @@ class DiaryStore(c: Context) {
         return out
     }
 
-    fun add(title: String, content: String): Long {
+    fun add(title: String, content: String, images: List<String> = emptyList()): Long {
         val now = System.currentTimeMillis()
-        val enc = DiaryCrypto.encrypt(JSONObject().apply {
-            put("title", title); put("content", content)
-        }.toString()) ?: return -1L
+        val enc = DiaryCrypto.encrypt(encode(title, content, images)) ?: return -1L
         val cv = ContentValues().apply {
             put("uuid", T.uuid())
             put("enc", enc)
@@ -169,34 +214,45 @@ class DiaryStore(c: Context) {
             put("rev", 1)
             put("rev_dev", dev())
         }
-        return db.writableDatabase.insert("diary", null, cv)
+        val id = db.writableDatabase.insert("diary", null, cv)
+        if (id > 0) touchMedia(images, now)
+        return id
     }
 
-    fun update(id: Long, title: String, content: String): Boolean {
-        val enc = DiaryCrypto.encrypt(JSONObject().apply {
-            put("title", title); put("content", content)
-        }.toString()) ?: return false
+    fun update(id: Long, title: String, content: String, images: List<String> = emptyList()): Boolean {
         val w = db.writableDatabase
         var rev = 0L
-        w.rawQuery("SELECT IFNULL(rev,0) FROM diary WHERE _id=?", arrayOf(id.toString())).use { c ->
-            if (c.moveToFirst()) rev = c.getLong(0) else return false
+        var oldPlain: String? = null
+        w.rawQuery("SELECT IFNULL(rev,0), enc FROM diary WHERE _id=?", arrayOf(id.toString())).use { c ->
+            if (c.moveToFirst()) { rev = c.getLong(0); oldPlain = c.getString(1) } else return false
         }
+        val enc = DiaryCrypto.encrypt(encode(title, content, images)) ?: return false
+        val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
             put("enc", enc)
-            put("updated_ms", System.currentTimeMillis())
+            put("updated_ms", now)
             put("rev", rev + 1)
             put("rev_dev", dev())
         }
-        return w.update("diary", cv, "_id=?", arrayOf(id.toString())) > 0
+        val ok = w.update("diary", cv, "_id=?", arrayOf(id.toString())) > 0
+        if (ok) {
+            touchMedia(images, now)
+            val oldImgs = parseImages(DiaryCrypto.decrypt(oldPlain ?: ""))
+            val removed = oldImgs.filter { it !in images }
+            if (removed.isNotEmpty()) removeMediaInternal(removed, true)
+        }
+        return ok
     }
 
     fun delete(id: Long): Boolean {
         val w = db.writableDatabase
         var uuid = ""
-        w.rawQuery("SELECT uuid FROM diary WHERE _id=?", arrayOf(id.toString())).use { c ->
-            if (c.moveToFirst()) uuid = c.getString(0) ?: ""
+        var enc = ""
+        w.rawQuery("SELECT uuid, enc FROM diary WHERE _id=?", arrayOf(id.toString())).use { c ->
+            if (c.moveToFirst()) { uuid = c.getString(0) ?: ""; enc = c.getString(1) ?: "" }
         }
         if (uuid.isBlank()) return false
+        val imgs = parseImages(DiaryCrypto.decrypt(enc))
         val del = w.delete("diary", "_id=?", arrayOf(id.toString()))
         if (del > 0) {
             val cv = ContentValues().apply {
@@ -204,45 +260,125 @@ class DiaryStore(c: Context) {
                 put("kind", "diary")
                 put("deleted_ms", System.currentTimeMillis())
             }
-            runCatching {
-                w.insertWithOnConflict("tombstones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            }
+            runCatching { w.insertWithOnConflict("tombstones", null, cv, SQLiteDatabase.CONFLICT_REPLACE) }
+            if (imgs.isNotEmpty()) removeMediaInternal(imgs, true)
         }
         return del > 0
     }
 
-    /** 修改日记密码：用旧密码解开全部日记，再用新密码重新加密，并更新本机密码凭据（同步后另一台自动跟随） */
+    private fun touchMedia(uuids: List<String>, now: Long) {
+        if (uuids.isEmpty()) return
+        val w = db.writableDatabase
+        for (u in uuids) runCatching {
+            w.execSQL("UPDATE diary_media SET updated_ms = ? WHERE uuid = ?", arrayOf<Any>(now, u))
+        }
+    }
+
+    private fun removeMediaInternal(uuids: List<String>, tombstone: Boolean) {
+        if (uuids.isEmpty()) return
+        val w = db.writableDatabase
+        val now = System.currentTimeMillis()
+        for (u in uuids) {
+            runCatching { mediaFile(ctx, u).delete() }
+            runCatching { w.delete("diary_media", "uuid = ?", arrayOf(u)) }
+            if (tombstone) runCatching {
+                val cv = ContentValues().apply {
+                    put("uuid", u)
+                    put("kind", "diary_media")
+                    put("deleted_ms", now)
+                }
+                w.insertWithOnConflict("tombstones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+        }
+    }
+
+    /** 取消发表时清掉本次新选、还没保存进日记的图片 */
+    fun discardMedia(uuids: List<String>) {
+        removeMediaInternal(uuids, false)
+    }
+
+    /** 从相册选图：压缩到最长边 1600 内再加密存盘 */
+    fun saveImage(uri: Uri): String? {
+        return runCatching {
+            val opts = BitmapFactory.Options()
+            opts.inJustDecodeBounds = true
+            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            var sample = 1
+            val maxSide = maxOf(opts.outWidth, opts.outHeight)
+            while (maxSide / sample > 1600) sample *= 2
+            val dec = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, dec) } ?: return null
+            val scaled = if (maxOf(bmp.width, bmp.height) > 1600) {
+                val ratio = 1600f / maxOf(bmp.width, bmp.height)
+                Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt(), (bmp.height * ratio).toInt(), true)
+            } else bmp
+            val bo = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, bo)
+            if (scaled !== bmp) scaled.recycle()
+            bmp.recycle()
+            saveImageBytes(bo.toByteArray())
+        }.getOrNull()
+    }
+
+    fun saveImageBytes(data: ByteArray): String? {
+        if (data.isEmpty()) return null
+        val enc = DiaryCrypto.encryptBytes(data) ?: return null
+        val uuid = T.uuid()
+        return runCatching {
+            val f = mediaFile(ctx, uuid)
+            f.parentFile?.mkdirs()
+            f.writeBytes(enc)
+            val now = System.currentTimeMillis()
+            val cv = ContentValues().apply {
+                put("uuid", uuid)
+                put("size", data.size)
+                put("updated_ms", now)
+            }
+            db.writableDatabase.insertWithOnConflict("diary_media", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            uuid
+        }.getOrNull()
+    }
+
+    fun decryptMedia(uuid: String): ByteArray? {
+        val f = mediaFile(ctx, uuid)
+        if (!f.exists() || f.length() <= 0L) return null
+        return runCatching { DiaryCrypto.decryptBytes(f.readBytes()) }.getOrNull()
+    }
+
+    /** 修改日记密码：旧密码解开全部日记与图片，再用新密码重新加密，并更新本机密码凭据（同步后另一台自动跟随） */
     fun changePassword(oldPw: String, newPw: String): Boolean {
         if (!DiaryLock.verify(ctx, oldPw)) return false
         if (newPw.length < 4) return false
+        val oldKey = runCatching { DiaryCrypto.deriveKey(oldPw) }.getOrNull() ?: return false
+        val newKey = runCatching { DiaryCrypto.deriveKey(newPw) }.getOrNull() ?: return false
         val w = db.writableDatabase
         val rows = ArrayList<LongArray>()
         val plains = ArrayList<String>()
-        DiaryCrypto.unlock(oldPw)
-        w.rawQuery("SELECT _id, rev FROM diary ORDER BY _id ASC", null).use { c ->
-            while (c.moveToNext()) rows.add(longArrayOf(c.getLong(0), c.getLong(1)))
-        }
-        val encs = ArrayList<String>()
-        w.rawQuery("SELECT enc FROM diary ORDER BY _id ASC", null).use { c ->
-            while (c.moveToNext()) encs.add(c.getString(0) ?: "")
-        }
-        if (rows.size != encs.size) return false
-        for (enc in encs) {
-            val plain = DiaryCrypto.decrypt(enc) ?: run {
-                DiaryCrypto.unlock(oldPw)
-                return false
+        w.rawQuery("SELECT _id, rev, enc FROM diary ORDER BY _id ASC", null).use { c ->
+            while (c.moveToNext()) {
+                val plain = DiaryCrypto.decryptWith(oldKey, c.getString(2) ?: "") ?: return false
+                rows.add(longArrayOf(c.getLong(0), c.getLong(1)))
+                plains.add(plain)
             }
-            plains.add(plain)
         }
-        DiaryCrypto.unlock(newPw)
         val newEncs = ArrayList<String>()
-        for (plain in plains) {
-            val e = DiaryCrypto.encrypt(plain) ?: run {
-                DiaryCrypto.unlock(oldPw)
-                return false
-            }
-            newEncs.add(e)
+        for (plain in plains) newEncs.add(DiaryCrypto.encryptWith(newKey, plain) ?: return false)
+
+        // 图片同样用新密钥重新加密
+        val mediaRows = ArrayList<String>()
+        w.rawQuery("SELECT uuid FROM diary_media", null).use { c ->
+            while (c.moveToNext()) mediaRows.add(c.getString(0) ?: "")
         }
+        val mediaNew = HashMap<String, ByteArray>()
+        for (u in mediaRows) {
+            if (u.isBlank()) continue
+            val f = mediaFile(ctx, u)
+            if (!f.exists() || f.length() <= 0L) continue
+            val plain = DiaryCrypto.decryptBytesWith(oldKey, f.readBytes()) ?: return false
+            val enc = DiaryCrypto.encryptBytesWith(newKey, plain) ?: return false
+            mediaNew[u] = enc
+        }
+
         val now = System.currentTimeMillis()
         w.beginTransaction()
         try {
@@ -255,14 +391,20 @@ class DiaryStore(c: Context) {
                 }
                 w.update("diary", cv, "_id=?", arrayOf(rows[i][0].toString()))
             }
+            for ((u, enc) in mediaNew) {
+                runCatching { mediaFile(ctx, u).writeBytes(enc) }
+                runCatching {
+                    w.execSQL("UPDATE diary_media SET updated_ms = ? WHERE uuid = ?", arrayOf<Any>(now, u))
+                }
+            }
             w.setTransactionSuccessful()
         } catch (_: Throwable) {
             w.endTransaction()
-            DiaryCrypto.unlock(oldPw)
             return false
         }
         w.endTransaction()
         DiaryLock.setPassword(ctx, newPw)
+        DiaryCrypto.unlock(newPw)
         return true
     }
 
@@ -284,9 +426,7 @@ class DiaryStore(c: Context) {
             w.beginTransaction()
             try {
                 for ((t, body, times) in rows) {
-                    val enc = DiaryCrypto.encrypt(JSONObject().apply {
-                        put("title", t); put("content", body)
-                    }.toString()) ?: continue
+                    val enc = DiaryCrypto.encrypt(encode(t, body, emptyList())) ?: continue
                     val cv = ContentValues().apply {
                         put("uuid", T.uuid())
                         put("enc", enc)

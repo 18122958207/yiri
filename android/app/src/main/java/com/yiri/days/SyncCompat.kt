@@ -23,10 +23,10 @@ object SyncCompat {
     const val APP_VERSION = BuildConfig.VERSION_NAME
 
     /** 本机已支持的同步能力；以后新增会改变数据含义的功能时在这里登记，并按需放进 REQUIRES */
-    val FEATURES = listOf("base", "app_usage", "note_files", "tombstones", "diary_encrypted", "diary_password_sync")
+    val FEATURES = listOf("base", "app_usage", "note_files", "tombstones", "diary_encrypted", "diary_password_sync", "diary_media")
 
     /** 本机要求对方也必须具备的能力（新功能影响同步时加到这里） */
-    val REQUIRES = listOf("diary_encrypted", "diary_password_sync")
+    val REQUIRES = listOf("diary_encrypted", "diary_password_sync", "diary_media")
 
     data class PeerMeta(
         val appVersion: String = "",

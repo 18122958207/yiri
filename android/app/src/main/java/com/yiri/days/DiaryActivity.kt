@@ -2,8 +2,12 @@ package com.yiri.days
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import android.net.Uri
 import android.graphics.drawable.GradientDrawable
 import android.hardware.fingerprint.FingerprintManager
 import android.os.Build
@@ -15,6 +19,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -33,12 +38,18 @@ class DiaryActivity : AppCompatActivity() {
     private var pendingRelock = false
     private var authInProgress = false
     private var state = STATE_LOCK
+    private var pickingImages = false
+    private val composeImages = ArrayList<String>()
+    private var composeOriginalImages: List<String> = emptyList()
+    private var composeGrid: LinearLayout? = null
 
     companion object {
         private const val STATE_SETUP = 0
         private const val STATE_LOCK = 1
         private const val STATE_LIST = 2
         private const val STATE_COMPOSE = 3
+        private const val REQ_PICK_IMAGES = 1001
+        private const val MAX_IMAGES = 9
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -104,7 +115,7 @@ class DiaryActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (unlocked && !authInProgress) {
+        if (unlocked && !authInProgress && !pickingImages) {
             unlocked = false
             pendingRelock = true
             DiaryCrypto.lock()
@@ -359,6 +370,7 @@ class DiaryActivity : AppCompatActivity() {
                         setPadding(0, if (e.title.isNotBlank()) dp(4) else 0, 0, 0)
                     })
                 }
+                if (e.images.isNotEmpty()) addThumbGrid(card, e.images)
             }
             row.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -374,6 +386,9 @@ class DiaryActivity : AppCompatActivity() {
     internal fun openCompose(entry: DiaryEntry?) {
         state = STATE_COMPOSE
         unlocked = true
+        composeImages.clear()
+        composeImages.addAll(entry?.images ?: emptyList())
+        composeOriginalImages = entry?.images ?: emptyList()
         val titleEt = EditText(this).apply {
             hint = "标题（可选）"
             textSize = 18f
@@ -417,7 +432,7 @@ class DiaryActivity : AppCompatActivity() {
             setTextColor(col(R.color.textDim))
             setPadding(dp(2), dp(6), dp(14), dp(6))
             isClickable = true
-            setOnClickListener { showList() }
+            setOnClickListener { cancelCompose() }
         })
         topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         topBar.addView(TextView(this).apply {
@@ -440,6 +455,9 @@ class DiaryActivity : AppCompatActivity() {
         box.addView(bodyEt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(14)
         })
+        composeGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(composeGrid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        renderComposeGrid()
         if (entry != null) {
             val foot = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -476,6 +494,180 @@ class DiaryActivity : AppCompatActivity() {
         content.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
+    private fun cancelCompose() {
+        val newOnes = composeImages.filter { it !in composeOriginalImages }
+        if (newOnes.isNotEmpty()) store.discardMedia(newOnes)
+        composeImages.clear()
+        composeGrid = null
+        showList()
+    }
+
+    private fun pickImages() {
+        val remain = MAX_IMAGES - composeImages.size
+        if (remain <= 0) {
+            Toast.makeText(this, "最多 $MAX_IMAGES 张图片", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        pickingImages = true
+        runCatching { startActivityForResult(Intent.createChooser(intent, "选择图片"), REQ_PICK_IMAGES) }
+            .onFailure {
+                pickingImages = false
+                Toast.makeText(this, "无法打开相册", Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PICK_IMAGES) return
+        pickingImages = false
+        if (resultCode != Activity.RESULT_OK || data == null) return
+        val uris = ArrayList<Uri>()
+        val clip = data.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) runCatching { clip.getItemAt(i).uri?.let { uris.add(it) } }
+        } else {
+            data.data?.let { uris.add(it) }
+        }
+        var left = MAX_IMAGES - composeImages.size
+        for (u in uris) {
+            if (left <= 0) break
+            val id = store.saveImage(u)
+            if (id != null) {
+                composeImages.add(id)
+                left--
+            }
+        }
+        if (composeImages.size >= MAX_IMAGES) Toast.makeText(this, "最多 $MAX_IMAGES 张图片", Toast.LENGTH_SHORT).show()
+        renderComposeGrid()
+    }
+
+    private fun renderComposeGrid() {
+        val grid = composeGrid ?: return
+        grid.removeAllViews()
+        val tile = ((resources.displayMetrics.widthPixels - dp(18 + 18 + 8 + 8)) / 3).coerceAtLeast(dp(72))
+        val cells = ArrayList<String>(composeImages)
+        if (cells.size < MAX_IMAGES) cells.add("")
+        var row: LinearLayout? = null
+        for ((idx, uuid) in cells.withIndex()) {
+            if (idx % 3 == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                grid.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            val cell = FrameLayout(this)
+            if (uuid.isEmpty()) {
+                val add = TextView(this).apply {
+                    text = "＋"
+                    textSize = 28f
+                    gravity = Gravity.CENTER
+                    setTextColor(col(R.color.textDim))
+                    background = round(col(R.color.panel), dp(8).toFloat())
+                    isClickable = true
+                    setOnClickListener { pickImages() }
+                }
+                cell.addView(add, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            } else {
+                val bmp = runCatching { store.decryptMedia(uuid)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+                if (bmp != null) {
+                    val iv = ImageView(this).apply {
+                        setImageBitmap(bmp)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                    }
+                    cell.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                } else {
+                    val ph = TextView(this).apply {
+                        text = "图片"
+                        textSize = 12f
+                        gravity = Gravity.CENTER
+                        setTextColor(col(R.color.textDim))
+                        background = round(col(R.color.panel), dp(8).toFloat())
+                    }
+                    cell.addView(ph, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                }
+                val x = TextView(this).apply {
+                    text = "×"
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(0xFFFFFFFF.toInt())
+                    background = round(0x99000000.toInt(), 40f)
+                    isClickable = true
+                    setOnClickListener {
+                        composeImages.remove(uuid)
+                        renderComposeGrid()
+                    }
+                }
+                cell.addView(x, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP or Gravity.END))
+            }
+            val lp = LinearLayout.LayoutParams(tile, tile)
+            lp.rightMargin = dp(8)
+            row!!.addView(cell, lp)
+        }
+    }
+
+    private fun addThumbGrid(card: LinearLayout, images: List<String>) {
+        val grid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        val tile = dp(66)
+        var row: LinearLayout? = null
+        val show = images.take(MAX_IMAGES)
+        for ((idx, uuid) in show.withIndex()) {
+            if (idx % 3 == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                grid.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            val cell = FrameLayout(this)
+            val bmp = runCatching { store.decryptMedia(uuid)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+            if (bmp != null) {
+                val iv = ImageView(this).apply {
+                    setImageBitmap(bmp)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    isClickable = true
+                    setOnClickListener { showImagePreview(uuid) }
+                }
+                cell.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            } else {
+                val ph = TextView(this).apply {
+                    text = "图片"
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    setTextColor(col(R.color.textDim))
+                    background = round(col(R.color.panel), dp(6).toFloat())
+                }
+                cell.addView(ph, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+            val lp = LinearLayout.LayoutParams(tile, tile)
+            lp.rightMargin = dp(6)
+            lp.bottomMargin = dp(6)
+            row!!.addView(cell, lp)
+        }
+        card.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun showImagePreview(uuid: String) {
+        val bmp = runCatching { store.decryptMedia(uuid)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+        if (bmp == null) {
+            Toast.makeText(this, "图片还未同步", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val iv = ImageView(this).apply {
+            setImageBitmap(bmp)
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        AlertDialog.Builder(this)
+            .setView(iv)
+            .setPositiveButton("关闭", null)
+            .show()
+    }
+
     /** 测试用：跳过锁屏直接进列表 */
     internal fun previewUnlockedForTest() {
         unlocked = true
@@ -485,7 +677,7 @@ class DiaryActivity : AppCompatActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (state == STATE_COMPOSE) {
-            showList()
+            cancelCompose()
             return
         }
         @Suppress("DEPRECATION")

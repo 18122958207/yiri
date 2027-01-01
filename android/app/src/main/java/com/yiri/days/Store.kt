@@ -1809,9 +1809,14 @@ class Store private constructor(appCtx: Context) {
                 if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
             }
         }
-        // 日记（密文）
+        // 日记（密文）与日记图片元信息
         runCatching {
             read.rawQuery("SELECT IFNULL(MAX(updated_ms),0), COUNT(*) FROM diary", null).use { c ->
+                if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
+            }
+        }
+        runCatching {
+            read.rawQuery("SELECT IFNULL(MAX(updated_ms),0), COUNT(*) FROM diary_media", null).use { c ->
                 if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
             }
         }
@@ -1842,6 +1847,7 @@ class Store private constructor(appCtx: Context) {
         val wNote = wTask
         val wUsage = wTask
         val wDiary = wTask
+        val wMedia = wTask
         val wTomb = if (since > 0L) " WHERE IFNULL(deleted_ms,0) > $since" else ""
 
         val uuidMap = HashMap<Long, String>()
@@ -2026,6 +2032,19 @@ class Store private constructor(appCtx: Context) {
         // 日记密码凭据（加盐校验值）：另一台收到后不用再单独设置密码；改密码后随同步更新
         runCatching { DiaryLock.credentialJson(ctx)?.let { root.put("diary_auth", it) } }
 
+        // 日记图片元信息：二进制单独走 /file 端点取，文件本身也是密文
+        val diaryMedia = JSONArray()
+        read.rawQuery("SELECT uuid, size, updated_ms FROM diary_media$wMedia ORDER BY uuid ASC", null).use { c ->
+            while (c.moveToNext()) {
+                diaryMedia.put(JSONObject().apply {
+                    put("uuid", c.getString(0) ?: "")
+                    put("size", c.getLong(1))
+                    put("updated_ms", c.getLong(2))
+                })
+            }
+        }
+        root.put("diary_media", diaryMedia)
+
         // 删除墓碑：告诉另一台「这条是被删了」，而不是「它没有」
         val tombs = JSONArray()
         read.rawQuery("SELECT uuid, kind, deleted_ms FROM tombstones$wTomb", null).use { c ->
@@ -2077,7 +2096,8 @@ class Store private constructor(appCtx: Context) {
             "SELECT IFNULL(MAX(updated_ms),0) FROM notes",
             "SELECT IFNULL(MAX(updated_ms),0) FROM note_files",
             "SELECT IFNULL(MAX(updated_ms),0) FROM app_usage",
-            "SELECT IFNULL(MAX(updated_ms),0) FROM diary"
+            "SELECT IFNULL(MAX(updated_ms),0) FROM diary",
+            "SELECT IFNULL(MAX(updated_ms),0) FROM diary_media"
         )) {
             runCatching {
                 read.rawQuery(q, null).use { c -> if (c.moveToFirst()) m = maxOf(m, c.getLong(0)) }
@@ -2168,6 +2188,13 @@ class Store private constructor(appCtx: Context) {
                 if (u.isNotBlank()) diaryByUuid[u] = longArrayOf(c.getLong(0), c.getLong(2))
             }
         }
+        val mediaByUuid = HashMap<String, Long>()
+        read.rawQuery("SELECT uuid, IFNULL(updated_ms,0) FROM diary_media", null).use { c ->
+            while (c.moveToNext()) {
+                val u = c.getString(0) ?: ""
+                if (u.isNotBlank()) mediaByUuid[u] = c.getLong(1)
+            }
+        }
 
         var added = 0
         var updated = 0
@@ -2244,6 +2271,14 @@ class Store private constructor(appCtx: Context) {
                     if (dRow != null && del >= dRow[1]) {
                         write.delete("diary", "_id = ?", arrayOf(dRow[0].toString()))
                         diaryByUuid.remove(uuid)
+                        removed++
+                    }
+                    // 日记图片：对方删了图片，本机删元信息与密文文件
+                    val mUpd = mediaByUuid[uuid]
+                    if (mUpd != null && del >= mUpd) {
+                        write.delete("diary_media", "uuid = ?", arrayOf(uuid))
+                        runCatching { DiaryStore.mediaFile(ctx, uuid).delete() }
+                        mediaByUuid.remove(uuid)
                         removed++
                     }
                     val localNewer = localId != null && del < (localUpd[localId] ?: 0L)
@@ -2483,6 +2518,42 @@ class Store private constructor(appCtx: Context) {
                 }
             }
 
+            // 日记图片：只同步元信息，密文文件缺了由 WifiSync 按清单去 /file 取
+            val mediaIn = root.optJSONArray("diary_media") ?: JSONArray()
+            for (i in 0 until mediaIn.length()) {
+                val o = mediaIn.getJSONObject(i)
+                val uuid = o.optString("uuid", "")
+                if (uuid.isBlank()) continue
+                val incUpd = o.optLong("updated_ms", 0L)
+                val tomb = tombMap[uuid] ?: 0L
+                if (tomb > 0 && incUpd <= tomb) continue
+                if (tomb > 0) {
+                    write.delete("tombstones", "uuid = ?", arrayOf(uuid))
+                    tombMap.remove(uuid)
+                }
+                var exists = false
+                var localUpd = 0L
+                write.rawQuery("SELECT updated_ms FROM diary_media WHERE uuid = ?", arrayOf(uuid)).use { c ->
+                    if (c.moveToFirst()) { exists = true; localUpd = c.getLong(0) }
+                }
+                if (!exists) {
+                    val cv = ContentValues().apply {
+                        put("uuid", uuid)
+                        put("size", o.optLong("size", 0L))
+                        put("updated_ms", incUpd)
+                    }
+                    write.insert("diary_media", null, cv)
+                    added++
+                } else if (incUpd > localUpd) {
+                    val cv = ContentValues().apply {
+                        put("size", o.optLong("size", 0L))
+                        put("updated_ms", incUpd)
+                    }
+                    write.update("diary_media", cv, "uuid = ?", arrayOf(uuid))
+                    updated++
+                }
+            }
+
             // 笔记附件：只有元信息，二进制缺了之后再由 WifiSync 按清单来拉
             val nfLocal = HashMap<String, LocalRow>()
             read.rawQuery(
@@ -2675,6 +2746,44 @@ class Store private constructor(appCtx: Context) {
         return "同步完成：新增 $added 条，更新 $updated 条" + if (removed > 0) "，删除 $removed 条" else ""
     }
 
+    /** 本机缺的日记图片密文清单（同步完元信息后去对方 /file 取） */
+    fun missingDiaryMedia(): List<String> {
+        val out = ArrayList<String>()
+        read.rawQuery("SELECT uuid FROM diary_media", null).use { c ->
+            while (c.moveToNext()) {
+                val u = c.getString(0) ?: ""
+                if (u.isBlank()) continue
+                val f = DiaryStore.mediaFile(ctx, u)
+                if (!f.exists() || f.length() <= 0L) out.add(u)
+            }
+        }
+        return out
+    }
+
+    fun saveIncomingDiaryMedia(uuid: String, bytes: ByteArray): Boolean {
+        if (uuid.isBlank() || bytes.isEmpty()) return false
+        return runCatching {
+            val f = DiaryStore.mediaFile(ctx, uuid)
+            f.parentFile?.mkdirs()
+            val tmp = java.io.File(f.parentFile, f.name + ".part")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(f)) {
+                tmp.copyTo(f, overwrite = true)
+                tmp.delete()
+            }
+            val exists = read.rawQuery("SELECT 1 FROM diary_media WHERE uuid = ?", arrayOf(uuid)).use { it.moveToFirst() }
+            if (!exists) {
+                val cv = ContentValues().apply {
+                    put("uuid", uuid)
+                    put("size", bytes.size)
+                    put("updated_ms", System.currentTimeMillis())
+                }
+                write.insertWithOnConflict("diary_media", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     // ---------------- 本机自动备份 ----------------
 
     /** 备份放在应用私有目录，最多留 7 天，每天一份 */
@@ -2727,6 +2836,7 @@ class Store private constructor(appCtx: Context) {
             db.delete("note_files", null, null)
             db.delete("app_usage", null, null)
             db.delete("diary", null, null)
+            db.delete("diary_media", null, null)
 
             val tasks = root.optJSONArray("tasks") ?: JSONArray()
             for (i in 0 until tasks.length()) {
@@ -2779,6 +2889,17 @@ class Store private constructor(appCtx: Context) {
                     put("rev_dev", o.optString("rev_dev", ""))
                 }
                 db.insert("diary", null, cv)
+            }
+
+            val mediaIn = root.optJSONArray("diary_media") ?: JSONArray()
+            for (i in 0 until mediaIn.length()) {
+                val o = mediaIn.getJSONObject(i)
+                val cv = ContentValues().apply {
+                    put("uuid", o.optString("uuid", ""))
+                    put("size", o.optLong("size", 0L))
+                    put("updated_ms", o.optLong("updated_ms", System.currentTimeMillis()))
+                }
+                db.insertWithOnConflict("diary_media", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
 
             val nfIn = root.optJSONArray("note_files") ?: JSONArray()

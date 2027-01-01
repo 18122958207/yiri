@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.39.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.40.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -822,25 +822,45 @@ class ShotTest {
                 rec(v)
                 return sb.toString()
             }
+            fun countImages(v: View): Int {
+                var n = 0
+                if (v is android.widget.ImageView) n++
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) n += countImages(v.getChildAt(i))
+                return n
+            }
             val ds2 = DiaryStore(ctx)
-            ds2.add("时间轴标题一", "今天把时间轴日记页面做好了")
+            val bmp = android.graphics.Bitmap.createBitmap(360, 240, android.graphics.Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(0xFF6FA8FF.toInt())
+            val bo = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bo)
+            bmp.recycle()
+            val pic = ds2.saveImageBytes(bo.toByteArray())
+            ds2.add("时间轴标题一", "今天把时间轴日记页面做好了", listOfNotNull(pic))
             ds2.add("", "下午去跑步，状态不错")
             ds2.close()
             da.previewUnlockedForTest()
             idle(1)
             val listTexts = allTexts(da.window.decorView)
             val timelineOk = listTexts.contains("时间轴标题一") && listTexts.contains("今天把时间轴日记页面做好了") &&
-                listTexts.contains("下午去跑步，状态不错") && listTexts.contains("修改密码") && listTexts.contains("＋ 写日记")
+                listTexts.contains("下午去跑步，状态不错") && listTexts.contains("修改密码") && listTexts.contains("＋ 写日记") &&
+                countImages(da.window.decorView) >= 1
             shotScreen(da.window.decorView, "22-日记-时间轴")
             da.openCompose(null)
             idle(1)
             val compTexts = allTexts(da.window.decorView) + "\n" + allHints(da.window.decorView)
             val composeOk = compTexts.contains("取消") && compTexts.contains("发表") &&
-                compTexts.contains("标题（可选）") && compTexts.contains("这一刻的想法")
+                compTexts.contains("标题（可选）") && compTexts.contains("这一刻的想法") && compTexts.contains("＋")
             shotScreen(da.window.decorView, "23-日记-发表")
+            val withPic = DiaryStore(ctx).list().first { it.title == "时间轴标题一" }
+            da.openCompose(withPic)
+            idle(1)
+            val compPicTexts = allTexts(da.window.decorView) + "\n" + allHints(da.window.decorView)
+            val composePicOk = compPicTexts.contains("取消") && compPicTexts.contains("发表") &&
+                compPicTexts.contains("＋") && countImages(da.window.decorView) >= 1
+            shotScreen(da.window.decorView, "24-日记-发表-带图")
             da.finish()
-            diaryOk = setup0 && setOk && wrong && right && added && upd && updated && del && deleted && lockOk && timelineOk && composeOk
-            println("DIARY setup=$setup0 set=$setOk wrong=$wrong right=$right add=$added upd=$updated del=$deleted lock=$lockOk timeline=$timelineOk compose=$composeOk ok=$diaryOk")
+            diaryOk = setup0 && setOk && wrong && right && added && upd && updated && del && deleted && lockOk && timelineOk && composeOk && composePicOk
+            println("DIARY setup=$setup0 set=$setOk wrong=$wrong right=$right add=$added upd=$updated del=$deleted lock=$lockOk timeline=$timelineOk compose=$composeOk composePic=$composePicOk ok=$diaryOk")
         }.onFailure { println("DIARY FAIL $it") }
 
         // ---- 悬浮窗：同一时间多个任务都显示（纯逻辑 + 实渲染卡片） ----

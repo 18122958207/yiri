@@ -39,6 +39,7 @@ class SyncCompatTest {
         val reqList = (0 until requires.length()).map { requires.optString(it) }
         check(reqList.contains("diary_encrypted")) { "日记加密同步应要求对方也支持：$reqList" }
         check(reqList.contains("diary_password_sync")) { "日记密码同步应要求对方也支持：$reqList" }
+        check(reqList.contains("diary_media")) { "日记图片同步应要求对方也支持：$reqList" }
         check(SyncCompat.checkJson(root).ok) { "本机导出的数据应能通过自己的校验" }
         println("SYNC_COMPAT local version=${BuildConfig.VERSION_NAME} sync=${SyncCompat.PROTOCOL_VERSION} features=$features")
     }
