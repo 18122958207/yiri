@@ -38,7 +38,8 @@ import java.util.concurrent.Executors
 internal class ZoomImageView(
     ctx: Context,
     private val bmp: Bitmap,
-    private val onSingleTap: () -> Unit
+    private val onSingleTap: () -> Unit,
+    private val onLongPress: (() -> Unit)? = null
 ) : android.view.View(ctx) {
 
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -79,6 +80,10 @@ internal class ZoomImageView(
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
             onSingleTap()
             return true
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            onLongPress?.invoke()
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -225,7 +230,7 @@ private class PdfDoc(val file: File) {
  * 内置 PDF 阅读器：全屏深色界面，按页竖向滚动；页面按屏幕宽度渲染并缓存，
  * 顶部显示「第 x / N 页」，右上角关闭。
  */
-internal fun MainActivity.showPdfNote(f: File, name: String) {
+internal fun MainActivity.showPdfNote(f: File, name: String, mime: String = "application/pdf") {
     val doc = try {
         PdfDoc(f)
     } catch (e: Exception) {
@@ -267,6 +272,12 @@ internal fun MainActivity.showPdfNote(f: File, name: String) {
     }
     top.addView(indicator, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     top.addView(TextView(this).apply {
+        text = "⋯"
+        textSize = 15f
+        setTextColor(Color.WHITE)
+        setPadding(p(12), p(10), p(12), p(10))
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    top.addView(TextView(this).apply {
         text = "关闭"
         textSize = 13f
         setTextColor(Color.WHITE)
@@ -297,8 +308,20 @@ internal fun MainActivity.showPdfNote(f: File, name: String) {
     dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
     dlg.setContentView(root)
     dlg.setCanceledOnTouchOutside(false)
-    // 点击「关闭」
-    (top.getChildAt(2) as TextView).setOnClickListener { dlg.dismiss() }
+    // 顶栏右侧：「⋯」更多方式打开、「关闭」
+    val moreBtn = top.getChildAt(2) as TextView
+    val closeBtn = top.getChildAt(3) as TextView
+    closeBtn.setOnClickListener { dlg.dismiss() }
+    val moreMenu = {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(arrayOf("用其他应用打开", "取消")) { _, which ->
+                if (which == 0) openNoteExternally(f, mime.ifBlank { "application/pdf" })
+            }
+            .show()
+    }
+    moreBtn.setOnClickListener { moreMenu() }
+    moreBtn.setOnLongClickListener { moreMenu(); true }
     dlg.window?.let { w ->
         w.setBackgroundDrawable(ColorDrawable(Color.parseColor("#17181C")))
         w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)

@@ -481,26 +481,76 @@ internal fun MainActivity.noteFileRow(f: NoteFile, onChanged: () -> Unit): View 
     })
     row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+    val deleteFile: () -> Unit = {
+        AlertDialog.Builder(act)
+            .setMessage("删掉附件「${f.name}」？")
+            .setPositiveButton("删除") { _, _ ->
+                store.deleteNoteFile(f.id)
+                syncChanged()
+                onChanged()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
     row.addView(TextView(this).apply {
         text = "×"
         textSize = 15f
         gravity = Gravity.CENTER
         setTextColor(col(R.color.textDim))
         setPadding(p(8), p(4), 0, p(4))
-        setOnClickListener {
-            AlertDialog.Builder(act)
-                .setMessage("删掉附件「${f.name}」？")
-                .setPositiveButton("删除") { _, _ ->
-                    store.deleteNoteFile(f.id)
-                    syncChanged()
-                    onChanged()
-                }
-                .setNegativeButton("取消", null)
-                .show()
-        }
+        setOnClickListener { deleteFile() }
     })
     row.setOnClickListener { openNoteAttachment(f) }
+    // 长按附件：可以改用别的应用打开，或者直接删掉
+    row.setOnLongClickListener {
+        showAttachmentMenu(act, f, exists, onOpenInApp = { act.openNoteAttachment(f) }, onDelete = deleteFile)
+        true
+    }
     return row
+}
+
+/** 附件的长按菜单：App 内打开 / 用其他应用打开 / 删除 */
+internal fun MainActivity.showAttachmentMenu(
+    act: android.content.Context,
+    f: NoteFile,
+    exists: Boolean,
+    onOpenInApp: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val canExternal = exists && store.noteFileOf(f.uuid).let { it.exists() && it.length() > 0L }
+    val items = if (canExternal) arrayOf("在这里打开", "用其他应用打开", "删除附件")
+    else arrayOf("删除附件")
+    AlertDialog.Builder(act)
+        .setTitle(f.name)
+        .setItems(items) { _, which ->
+            when (items[which]) {
+                "在这里打开" -> onOpenInApp()
+                "用其他应用打开" -> openNoteExternally(store.noteFileOf(f.uuid), f.mime.ifBlank { guessMime(f.name) })
+                else -> onDelete()
+            }
+        }
+        .setNegativeButton("取消", null)
+        .show()
+}
+
+/** 按后缀猜个 mime，老数据里 mime 为空时用 */
+internal fun guessMime(name: String): String {
+    val n = name.lowercase()
+    return when {
+        n.endsWith(".jpg") || n.endsWith(".jpeg") -> "image/jpeg"
+        n.endsWith(".png") -> "image/png"
+        n.endsWith(".gif") -> "image/gif"
+        n.endsWith(".webp") -> "image/webp"
+        n.endsWith(".bmp") -> "image/bmp"
+        n.endsWith(".heic") -> "image/heic"
+        n.endsWith(".pdf") -> "application/pdf"
+        n.endsWith(".txt") || n.endsWith(".md") || n.endsWith(".log") -> "text/plain"
+        n.endsWith(".zip") -> "application/zip"
+        n.endsWith(".doc") || n.endsWith(".docx") -> "application/msword"
+        n.endsWith(".xls") || n.endsWith(".xlsx") -> "application/vnd.ms-excel"
+        n.endsWith(".ppt") || n.endsWith(".pptx") -> "application/vnd.ms-powerpoint"
+        else -> "*/*"
+    }
 }
 
 // ---------------- 在 App 里看附件 ----------------
@@ -512,14 +562,14 @@ internal fun MainActivity.openNoteAttachment(f: NoteFile) {
         return
     }
     when {
-        f.isImage -> showImageNote(file, f.name)
-        isPdfFile(f.name, f.mime) -> showPdfNote(file, f.name)
+        f.isImage -> showImageNote(file, f.name, f.mime)
+        isPdfFile(f.name, f.mime) -> showPdfNote(file, f.name, f.mime)
         isTextLike(f.name, f.mime) -> showTextNote(file, f.name)
         else -> showOtherNote(file, f)
     }
 }
 
-internal fun MainActivity.showImageNote(f: File, name: String) {
+internal fun MainActivity.showImageNote(f: File, name: String, mime: String = "") {
     // 大图先按屏幕等比降采样，避免一张 4000px 的原图直接把内存顶爆
     val bmp = runCatching {
         val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
@@ -535,7 +585,18 @@ internal fun MainActivity.showImageNote(f: File, name: String) {
     }
     val box = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
     val dlg = Dialog(this)
-    val zoomView = ZoomImageView(this, bmp) { dlg.dismiss() }
+    val zoomView = ZoomImageView(this, bmp, onSingleTap = { dlg.dismiss() }, onLongPress = {
+        // 长按图片：可以不进 App 的查看器，直接交给别的应用打开
+        AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(arrayOf("用其他应用打开", "关闭")) { _, which ->
+                when (which) {
+                    0 -> openNoteExternally(f, mime.ifBlank { guessMime(name) })
+                    else -> dlg.dismiss()
+                }
+            }
+            .show()
+    })
     debugLastZoomView = zoomView
     box.addView(zoomView,
         FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
