@@ -151,9 +151,42 @@
     display: grid; place-items: center; color: transparent; font-size: 13px; font-weight: 800; transition: .15s;
   }
   .check:hover { border-color: var(--green); background: #eaf8f1; color: var(--green-dark); }
-  .todo-main { flex: 1; min-width: 0; }
+  .todo-main { flex: 1; min-width: 0; cursor: pointer; }
   .todo-title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .todo-meta { font-size: 11.5px; color: var(--dim); margin-top: 1px; display: flex; gap: 8px; align-items: center; }
+  .todo-parent { font-weight: 500; color: #7c879a; }
+  .todo-meta { font-size: 11.5px; color: var(--dim); margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 5px; align-items: center; line-height: 1.5; }
+  .todo-meta .dot { color: #c3cbd8; font-size: 10px; }
+  .todo-tag { color: var(--accent); font-weight: 600; }
+  .todo-warn { color: #d9433c; font-weight: 700; }
+  .prio-bar { width: 3px; height: 34px; border-radius: 2px; flex: none; }
+  .todo-item.overdue { border-color: rgba(255, 90, 82, .35); background: #fff8f7; }
+  .todo-item.overdue .todo-title { color: #d9433c; }
+  .todo-chip {
+    width: 28px; height: 24px; border-radius: 6px; border: 1px solid transparent; background: #f0f3f9; color: #6f7b90;
+    font-size: 11px; font-weight: 700; display: grid; place-items: center; flex: none; transition: .15s; padding: 0; cursor: pointer;
+  }
+  .todo-chip.timer { color: var(--accent); }
+  .todo-chip.timer:hover, .todo-chip.timer.on { background: rgba(var(--accent-rgb), .12); }
+  .todo-chip.done { width: 26px; height: 24px; border-radius: 6px; border: 1px solid #dbe2ec; background: #fff; color: #95a1b3; font-size: 13px; font-weight: 800; }
+  .todo-chip.done:hover { background: #e7f7ef; border-color: #9bd6b8; color: var(--green-dark); }
+  .todo-item.selecting { cursor: pointer; }
+  .todo-item.selecting:hover { border-color: rgba(var(--accent-rgb), .35); }
+  .todo-item.selected { border-color: var(--accent); background: rgba(var(--accent-rgb), .055); }
+  .todo-sel-box { width: 22px; height: 22px; border-radius: 7px; border: 2px solid #cbd4e1; background: #fff; flex: none; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: transparent; }
+  .todo-sel-box.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .todo-sel-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; margin-bottom: 12px; border: 1px solid rgba(var(--accent-rgb), .26); background: #f7faff; }
+  .todo-sel-bar .sel-info { font-size: 13px; font-weight: 600; color: #3c4759; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .todo-sel-bar .sel-info b { color: var(--accent); font-size: 15px; }
+  .todo-sel-bar .sel-tip { font-size: 11.5px; color: var(--dim); font-weight: 400; margin-left: 4px; }
+  .todo-sel-bar .sel-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .todo-sel-bar .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .qa-tip { font-size: 12px; color: var(--dim); margin-top: 6px; min-height: 18px; }
+  .qa-list { margin-top: 6px; max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .qa-row { font-size: 12.5px; padding: 4px 9px; border-radius: 7px; background: #f4f7fb; color: #445064; }
+  .qa-row.child { margin-left: 16px; background: #eef4ff; color: #2f5fb8; }
+  .tag-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; }
+  .tag-opt { border: 1px solid #d9e2ee; background: #f6f8fc; color: #46536a; border-radius: 99px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+  .tag-opt:hover { border-color: var(--accent); color: var(--accent); background: #fff; }
   .chip { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: rgba(var(--accent-rgb), .09); color: var(--accent); font-weight: 600; }
   .chip.green { background: #e7f7ef; color: var(--green-dark); }
   .chip.amber { background: #fff3df; color: #b67510; }
@@ -269,6 +302,15 @@
   .tl-block.done { background: #9fb8b0 !important; color: #eff6f3; box-shadow: none; }
   .tl-block.done .bt { text-decoration: line-through; }
   .tl-block.timer-on { border-color: #ffd479; }
+  .tl-block.editing { cursor: grab; touch-action: none; user-select: none; padding-top: 11px; padding-bottom: 11px; }
+  .tl-block.dragging { opacity: .85; z-index: 6; cursor: grabbing; box-shadow: 0 12px 26px rgba(24, 39, 75, .28); transition: none !important; }
+  .tl-block .tl-handle { display: none; position: absolute; left: 0; right: 0; height: 10px; z-index: 2; cursor: ns-resize; }
+  .tl-block.editing .tl-handle { display: block; }
+  .tl-block .tl-handle.top { top: 0; }
+  .tl-block .tl-handle.bottom { bottom: 0; }
+  .tl-block .tl-handle::after { content: ""; position: absolute; left: 50%; width: 24px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .78); transform: translateX(-50%); }
+  .tl-block .tl-handle.top::after { top: 3px; }
+  .tl-block .tl-handle.bottom::after { bottom: 3px; }
   .done-panel { padding: 14px 15px; }
   .done-title { font-size: 14px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
   .done-row { display: flex; align-items: center; gap: 9px; padding: 7px 2px; border-bottom: 1px solid #f1f4f8; font-size: 12.5px; }
@@ -305,6 +347,15 @@
   .modal-mask { position: fixed; inset: 0; background: rgba(15, 23, 42, .38); display: grid; place-items: center; z-index: 100; backdrop-filter: blur(2px); }
   .modal { width: min(520px, calc(100vw - 48px)); max-height: calc(100vh - 72px); overflow: auto; background: #fff; border-radius: 18px; padding: 22px 24px 20px; box-shadow: 0 24px 70px rgba(15, 23, 42, .26); }
   .modal.wide { width: min(760px, calc(100vw - 56px)); }
+  .modal.xwide { width: min(960px, calc(100vw - 48px)); }
+  .img-preview-stage { margin-top: 10px; display: grid; place-items: center; background: #f3f6fb; border-radius: 12px; padding: 10px; overflow: auto; max-height: 66vh; }
+  .img-preview-stage img { max-width: 100%; max-height: 62vh; border-radius: 8px; cursor: zoom-in; transition: transform .16s ease; transform-origin: center center; }
+  .img-preview-stage img.zoomed { transform: scale(1.85); cursor: zoom-out; }
+  .pdf-stage { margin-top: 10px; border-radius: 12px; overflow: hidden; background: #eef2f8; border: 1px solid var(--line); }
+  .pdf-stage iframe { display: block; width: 100%; height: 68vh; border: none; background: #fff; }
+  .text-preview { margin-top: 10px; max-height: 66vh; overflow: auto; background: #f6f8fc; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; color: #364154; }
+  .att-chip.file-chip { cursor: pointer; transition: .15s; }
+  .att-chip.file-chip:hover { background: rgba(var(--accent-rgb), .1); color: var(--accent); }
   .modal h2 { font-size: 18px; margin-bottom: 4px; }
   .modal .m-sub { font-size: 12.5px; color: var(--dim); margin-bottom: 14px; }
   .modal .m-body { font-size: 13.5px; color: #445066; line-height: 1.7; white-space: pre-wrap; }
@@ -377,7 +428,7 @@
       </button>
     </nav>
     <div class="side-foot">
-      <div class="row"><b>一日 · 电脑版</b><span id="verLabel">v1.0.0</span></div>
+      <div class="row"><b>一日 · 电脑版</b><span id="verLabel">v1.2.0</span></div>
       <div class="row"><span>数据保存在本机</span><span id="saveDot">●</span></div>
     </div>
   </aside>
@@ -416,6 +467,11 @@ let todoTlDay = null;
 let todoTlView = 0;
 let todoPlanGrouped = true;
 let todoTlScrolledKey = '';
+let todoSelMode = false;
+let todoSelIds = new Set();
+let dayEditMode = false;
+let suppressTodoClickUntil = 0;
+let suppressDayClickUntil = 0;
 
 /* ---------------- 基础工具 ---------------- */
 function nowMs() { return Date.now(); }
@@ -450,6 +506,24 @@ function clockOnDay(dayMs, minutes) { return dateAt(dayMs, 0, 0) + minutes * 600
 function fmtTime(ts) { const d = new Date(ts); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
 function fmtDate(ts) { const d = new Date(ts); return (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
 function fmtDateFull(ts) { const d = new Date(ts); return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WEEK_CN[d.getDay()]; }
+function relativeDayLabel(day) {
+  const today = dayStart(nowMs());
+  const diff = Math.round((dayStartAt(day, (S && S.settings && S.settings.dayStartHour) || 0) - today) / DAY);
+  if (diff === 0) return '今天';
+  if (diff === -1) return '昨天';
+  if (diff === 1) return '明天';
+  if (diff === -2) return '前天';
+  if (diff === 2) return '后天';
+  return fmtDate(day) + ' ' + WEEK_CN[new Date(day).getDay()];
+}
+function dayFocusMs(day) {
+  const dayEnd = day + DAY, now = nowMs();
+  return S.sessions.reduce((sum, x) => {
+    const en = x.endMs == null ? now : x.endMs;
+    const st = Math.max(x.startMs, day), e = Math.min(en, dayEnd);
+    return sum + Math.max(0, e - st);
+  }, 0);
+}
 function fmtDateInput(ts) { const d = new Date(ts); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
 function parseDateInput(s, fallbackDay) {
   if (!s) return fallbackDay;
@@ -513,7 +587,7 @@ function _taskSig(t, byId) {
     Number(t.treeRoot) || 0, Number(t.isBody) || 0, oid, Number(t.quad) || 3, Number(t.cycle) || 0,
     t.cycleDays == null ? '' : String(t.cycleDays), Number(t.cycleN) || 1, t.bodyTime == null ? -1 : Number(t.bodyTime),
     Number(t.forDay) || 0, Number(t.lastDoneMs) || 0, t.tag == null ? '' : t.tag, Number(t.memoId) || 0,
-    Number(t.ord) || 0, Number(t.cycInto) || 0
+    Number(t.ord) || 0, Number(t.cycInto) || 0, Number(t.srcId) || 0
   ]);
 }
 function _attSig(a) { return JSON.stringify([a.name || '', a.kind || '', Number(a.size) || 0]); }
@@ -693,15 +767,16 @@ function syncBodyFromInstance(inst, done) {
   return b;
 }
 function ensureInstance(body, day, startMs, inTodo) {
-  const isFree = inTodo === 0;
+  // 与手机端一致：所有待办 in_todo=1；自由区由 for_day=0 表示，指定某天则 for_day=dayStart
+  const isFree = inTodo === 0 || day === 0;
   let inst = S.tasks.find(t => t.isBody !== 1 && t.originId === body.id &&
-    ((day > 0 && t.forDay === day) || (day === 0 && t.inTodo === 0)));
+    ((day > 0 && t.forDay === day) || (isFree && t.forDay === 0 && t.startMs == null)));
   if (inst) return inst;
   inst = {
     id: uid(), title: body.title, note: body.note || null, prio: body.prio || 1,
     startMs: startMs == null ? null : startMs, durMin: startMs == null ? 0 : 60,
     done: false, doneAt: null, marked: false, createdMs: nowMs(), flag: 0, srcId: 0,
-    resched: 0, backdated: 0, parentId: 0, inTodo: isFree ? 0 : 1, treeRoot: 0,
+    resched: 0, backdated: 0, parentId: 0, inTodo: 1, treeRoot: 0,
     isBody: 0, originId: body.id, quad: body.quad || 3, cycle: 0, cycleDays: null,
     cycleN: 1, bodyTime: -1, forDay: isFree ? 0 : day, lastDoneMs: 0,
     tag: body.tag || null, memoId: 0, ord: 0, cycInto: body.cycInto || 0
@@ -748,7 +823,36 @@ async function ensureCycles() {
   }
   if (changed) await persist();
 }
-
+/** 与手机端 ensureOverdue 对齐：计划时段过完还没完成 → 在自由区生成红色同名待办（uuid = 源uuid + '@od' 去重） */
+async function ensureOverdue() {
+  if (!S || !Array.isArray(S.tasks)) return 0;
+  const now = nowMs(), today = dayStart(now);
+  const list = S.tasks.filter(t => t.isBody !== 1 && t.startMs != null && !t.done && t.startMs >= today && t.startMs <= now);
+  let n = 0;
+  for (const t of list) {
+    const durMin = Math.max(5, Number(t.durMin) || 60);
+    const end = t.startMs + durMin * 60000;
+    if (end > now) continue;
+    if (t.resched === 1 || t.backdated === 1) continue;
+    if (S.tasks.some(x => x.srcId === t.id)) continue;
+    const copy = {
+      id: uid(), title: t.title, note: t.note == null ? null : t.note, prio: todoPrio(t),
+      startMs: null, durMin, done: false, doneAt: null, marked: false, createdMs: now,
+      flag: 1, srcId: t.id, resched: 0, backdated: 0, parentId: 0, inTodo: 1, treeRoot: 0,
+      isBody: 0, originId: 0, quad: 3, cycle: 0, cycleDays: null, cycleN: 1, bodyTime: -1,
+      forDay: 0, lastDoneMs: 0, tag: t.tag == null ? null : t.tag, memoId: 0, ord: 0, cycInto: 0
+    };
+    if (t.uuid) {
+      copy.uuid = t.uuid + '@od'; copy.rev = 1; copy.updatedMs = now;
+      copy.revDev = (S.settings && S.settings.sync && S.settings.sync.deviceTag) || '';
+    }
+    S.tasks.push(copy);
+    addRecord('overdue', t.id, t.title, '超过 ' + fmtTime(t.startMs) + ' 的计划时间仍未完成，已自动加入待办');
+    n++;
+  }
+  if (n) { await persist(); if (page === 'todo') render(); }
+  return n;
+}
 async function toggleBodyMarked(t) {
   const latest = S.tasks.find(x => x.id === t.id) || t;
   const target = !latest.marked;
@@ -885,7 +989,7 @@ function toast(msg, actionLabel, actionFn) {
 function closeModal() { document.getElementById('modalRoot').innerHTML = ''; }
 function openModal(html, opts = {}) {
   const root = document.getElementById('modalRoot');
-  root.innerHTML = '<div class="modal-mask" id="modalMask"><div class="modal ' + (opts.wide ? 'wide' : '') + '">' + html + '</div></div>';
+  root.innerHTML = '<div class="modal-mask" id="modalMask"><div class="modal ' + (opts.xwide ? 'xwide' : (opts.wide ? 'wide' : '')) + '">' + html + '</div></div>';
   const mask = document.getElementById('modalMask');
   mask.addEventListener('mousedown', (e) => { if (e.target === mask) closeModal(); });
   return root.querySelector('.modal');
@@ -937,44 +1041,76 @@ function openPopup(items, x, y) {
   }, 0);
 }
 
-/* ---------------- 页面：待办 ---------------- */
-function pendingTodos() {
-  return S.tasks.filter(t => t.isBody !== 1 && !t.done && t.startMs == null && t.flag === 0);
+/* ---------------- 页面：待办 ----------------
+   数据口径与手机端 Store.kt 一致：
+   · 自由区 pendingTasks：start_ms IS NULL、未完成、in_todo=1、for_day=0
+   · 今日待办 todayTodo(day)：start_ms IS NULL、未完成、in_todo=1、for_day=当天
+   · 逾期 flag=1 仍留在待办区，红色提醒并排最前，不再被过滤掉
+*/
+function todoSort(a, b) {
+  return ((Number(b.flag) || 0) - (Number(a.flag) || 0)) ||
+    ((Number(b.prio) || 0) - (Number(a.prio) || 0)) ||
+    ((Number(a.ord) || 0) - (Number(b.ord) || 0)) ||
+    ((a.createdMs || 0) - (b.createdMs || 0));
 }
-function todayTodos() {
-  const today = dayStart(nowMs());
-  return pendingTodos().filter(t => t.inTodo !== 0 && (t.forDay === today || t.forDay === 0 || !t.forDay))
-    .sort((a, b) => (b.originId ? 1 : 0) - (a.originId ? 1 : 0) || a.createdMs - b.createdMs);
+function pendingTodos() {
+  return S.tasks.filter(t => t.isBody !== 1 && !t.done && t.startMs == null);
+}
+function todayTodos(day) {
+  const d = day == null ? todoTlDayNow() : day;
+  return pendingTodos().filter(t => t.forDay === d).sort(todoSort);
 }
 function freeTodos() {
-  return pendingTodos().filter(t => t.inTodo === 0 && !t.startMs && (t.originId === 0 || !t.forDay || t.forDay === 0))
-    .sort((a, b) => a.createdMs - b.createdMs);
+  return pendingTodos().filter(t => !t.forDay).sort(todoSort);
 }
-function todoItemHtml(t) {
+function todoPrio(t) { return Number(t.prio) === 2 ? 2 : (Number(t.prio) === 0 ? 0 : 1); }
+function todoPrioColor(p) { return p === 2 ? '#ff5a52' : (p === 0 ? '#9aa1ac' : '#2f6bff'); }
+function todoPrioLabel(p) { return p === 2 ? '高' : (p === 0 ? '低' : '中'); }
+function todoParent(t) {
+  if (!t.parentId) return null;
+  const p = S.tasks.find(x => x.id === t.parentId && x.isBody !== 1);
+  return p && !p.done ? p : null;
+}
+function todoItemHtml(t, zone) {
+  const z = zone || 'today';
   const timerOn = S.timer && S.timer.taskId === t.id;
   const body = t.originId ? S.tasks.find(x => x.id === t.originId) : null;
-  const meta = [];
-  if (t.startMs) meta.push(fmtTime(t.startMs) + ' 开始');
-  if (body) meta.push('<span class="chip">来自 · ' + esc(body.title) + '</span>');
-  if (t.tag) meta.push('<span class="chip amber">#' + esc(t.tag) + '</span>');
-  if (timerOn) meta.push('<span class="chip green">' + (S.timer.running ? '计时中' : '已暂停') + '</span>');
-  return `<div class="todo-item ${timerOn ? 'timer-on' : ''}" data-todo-id="${t.id}" data-zone="today">
+  const overdue = Number(t.flag) === 1;
+  const pr = todoPrio(t);
+  const parent = todoParent(t);
+  const sub = [];
+  if (t.tag) sub.push('<span class="todo-tag">#' + esc(t.tag) + '</span>');
+  sub.push(todoPrioLabel(pr) + '优先级');
+  if (overdue) sub.push('<span class="todo-warn">逾期未完成 · 已自动进待办</span>');
+  else if (t.resched === 1) sub.push('逾期后已重排');
+  if (t.backdated === 1) sub.push('事后补排');
+  if (t.note) sub.push(esc(t.note));
+  if (body) sub.push('来自 · ' + esc(body.title));
+  if (timerOn) sub.push('<span class="chip green">' + (S.timer.running ? '计时中' : '已暂停') + '</span>');
+  const cls = ['todo-item', timerOn ? 'timer-on' : '', overdue ? 'overdue' : '', parent ? 'todo-child' : '', todoSelMode ? 'selecting' : '', (todoSelMode && todoSelIds.has(t.id)) ? 'selected' : ''].filter(Boolean).join(' ');
+  const mainHtml = `<div class="todo-main" ${todoSelMode ? '' : `data-action="todo-menu" data-id="${t.id}"`}>
+      <div class="todo-title">${parent ? '<span class="todo-parent">' + esc(parent.title) + ' · </span>' : ''}${esc(t.title)}</div>
+      <div class="todo-meta">${sub.join('<span class="dot">·</span>')}</div>
+    </div>`;
+  if (todoSelMode) {
+    return `<div class="${cls}" data-todo-id="${t.id}" data-zone="${z}" data-action="todo-select-toggle" data-id="${t.id}">
+      <span class="todo-sel-box ${todoSelIds.has(t.id) ? 'on' : ''}">${todoSelIds.has(t.id) ? '✓' : ''}</span>
+      <span class="prio-bar" style="background:${overdue ? '#ff5a52' : todoPrioColor(pr)}"></span>
+      ${mainHtml}
+    </div>`;
+  }
+  return `<div class="${cls}" data-todo-id="${t.id}" data-zone="${z}">
     <span class="drag-dots">⋮⋮</span>
-    <button class="check" data-action="complete-todo" data-id="${t.id}" title="完成">✓</button>
-    <div class="todo-main">
-      <div class="todo-title">${esc(t.title)}</div>
-      ${meta.length ? '<div class="todo-meta">' + meta.join('') + '</div>' : ''}
-    </div>
-    <button class="icon-btn ${timerOn ? 'on' : ''}" data-action="timer" data-id="${t.id}" title="${timerOn ? '暂停/继续计时' : '开始计时'}">${timerOn ? (S.timer.running ? '⏸' : '▶') : '▶'}</button>
-    <button class="icon-btn" data-action="todo-menu" data-id="${t.id}" title="更多">⋯</button>
+    <span class="prio-bar" style="background:${overdue ? '#ff5a52' : todoPrioColor(pr)}"></span>
+    ${mainHtml}
+    <button class="todo-chip timer ${timerOn ? 'on' : ''}" data-action="timer" data-id="${t.id}" title="${timerOn ? '暂停/继续计时' : '开始计时'}">${timerOn ? (S.timer.running ? '⏸' : '▶') : '计'}</button>
+    <button class="check todo-chip done" data-action="complete-todo" data-id="${t.id}" title="完成">✓</button>
   </div>`;
 }
-function todoItemFreeHtml(t) {
-  return todoItemHtml(t).replace('data-zone="today"', 'data-zone="free"');
-}
+function todoItemFreeHtml(t) { return todoItemHtml(t, 'free'); }
 /* ---------------- 待办页时间轴（日 / 三 / 周 / 月） ---------------- */
-const PRIO_COLOR = { 1: '#1f6fff', 2: '#7c5cff', 3: '#0ea5a4', 4: '#e05555' };
-function todoTlColor(t) { return PRIO_COLOR[Number(t.prio) || 3] || '#0ea5a4'; }
+const PRIO_COLOR = { 0: '#9aa1ac', 1: '#2f6bff', 2: '#ff5a52' };
+function todoTlColor(t) { const p = todoPrio(t); return PRIO_COLOR[p] || '#2f6bff'; }
 function todoTlDayNow() { if (todoTlDay == null) todoTlDay = dayStart(nowMs()); return todoTlDay; }
 function todoTlTasks(day) {
   const end = day + DAY;
@@ -1238,29 +1374,50 @@ function todoTlShift(dir) {
 }
 
 function pageTodoHtml() {
-  const today = dayStart(nowMs());
-  const tl = todayTodos();
+  const day = todoTlDayNow();
+  const tl = todayTodos(day);
   const fl = freeTodos();
-  const d = new Date(today);
+  const tasks = todoTlTasks(day);
+  const doneN = tasks.filter(t => t.done).length;
+  const focusMin = Math.round(dayFocusMs(day) / 60000);
+  const isToday = day === dayStart(nowMs());
+  const rel = relativeDayLabel(day);
+  const todayTitle = isToday ? '今日待办' : rel + '待办';
+  const selN = todoSelIds.size;
+  const selAll = tl.length + fl.length;
+  const selBar = todoSelMode ? `<div class="card todo-sel-bar">
+      <div class="sel-info">已选 <b>${selN}</b> 项<span class="sel-tip">点待办条即可勾选 / 取消</span></div>
+      <div class="sel-actions">
+        <button class="btn small ghost" data-action="todo-sel-all">${selN > 0 && selN >= selAll ? '取消全选' : '全选'}</button>
+        <button class="btn small ghost" data-action="todo-sel-tag" ${selN ? '' : 'disabled'}>批量打标签</button>
+        <button class="btn small primary" data-action="todo-sel-done" ${selN ? '' : 'disabled'}>完成</button>
+        <button class="btn small danger" data-action="todo-sel-del" ${selN ? '' : 'disabled'}>删除</button>
+        <button class="btn small ghost" data-action="todo-batch-toggle">退出</button>
+      </div>
+    </div>` : '';
   return `
   <div class="page-head">
     <div>
       <h1>待办</h1>
-      <div class="page-sub">${fmtDateFull(nowMs())} · 今日待办 ${tl.length} 项 · 自由区 ${fl.length} 项 · 待办时间轴</div>
+      <div class="page-sub">${rel} · 完成 ${doneN}/${tasks.length} · 专注 ${focusMin > 0 ? fmtDur(focusMin) : '0 分钟'} · 今日待办 ${tl.length} · 自由区 ${fl.length}</div>
     </div>
     <div class="head-actions">
+      <button class="btn ${todoSelMode ? 'primary' : 'ghost'}" data-action="todo-batch-toggle">${todoSelMode ? '退出多选' : '多选批量'}</button>
+      <button class="btn ghost" data-action="todo-quick-menu">快速添加 ▾</button>
       <button class="btn primary" data-action="add-todo">＋ 添加待办</button>
     </div>
   </div>
+  ${selBar}
   ${todoTimelineHtml()}
   <div class="todo-cols">
     <div class="card panel">
       <div class="panel-head">
-        <div class="panel-title">今日待办 <span class="pill-count">${tl.length}</span></div>
+        <div class="panel-title">${todayTitle} <span class="pill-count">${tl.length}</span></div>
         <button class="btn ghost small" data-action="add-todo-today">＋ 添加</button>
       </div>
+      <div class="panel-desc">${isToday ? '今天要做、还没定具体时间的事' : rel + '（' + fmtDate(day) + '）要做、还没定具体时间的事'}</div>
       <div class="dropzone" data-zone="today" id="zoneToday">
-        ${tl.map(todoItemHtml).join('') || '<div class="empty-state"><div class="big">今天还没有待办</div>点右上角「添加待办」，或去任务页左滑安排一项</div>'}
+        ${tl.map(t => todoItemHtml(t, 'today')).join('') || '<div class="empty-state"><div class="big">' + (isToday ? '今天还没有待办' : rel + '还没有待办') + '</div>点右上角「快速添加」，或从自由区拖一项过来</div>'}
       </div>
     </div>
     <div class="card panel">
@@ -1268,7 +1425,7 @@ function pageTodoHtml() {
         <div class="panel-title">自由区 <span class="pill-count">${fl.length}</span></div>
         <button class="btn ghost small" data-action="add-todo-free">＋ 添加</button>
       </div>
-      <div class="panel-desc">先放在这里，想做的时候拖到左边「今日待办」</div>
+      <div class="panel-desc">还没定哪天的待办放这里，可以直接拖到左边「${todayTitle}」</div>
       <div class="dropzone free" data-zone="free" id="zoneFree">
         ${fl.map(todoItemFreeHtml).join('') || '<div class="empty-state"><div class="big">自由区是空的</div>还没安排时间的事都可以先记在这里</div>'}
       </div>
@@ -1287,7 +1444,7 @@ function bodySubText(t) {
   } else {
     const today = dayStart(nowMs());
     const inst = S.tasks.find(x => x.isBody !== 1 && x.originId === t.id && x.forDay === today);
-    const free = pendingTodos().some(x => x.originId === t.id && x.inTodo === 0);
+    const free = pendingTodos().some(x => x.originId === t.id && !x.forDay);
     parts.push(inst ? (inst.startMs ? '已排 ' + fmtTime(inst.startMs) : '今日待办') : (free ? '自由待办' : '未安排'));
   }
   const kids = childrenOf(t.id);
@@ -1395,14 +1552,15 @@ function pageNotesHtml() {
     </div>
   </div>
   ${list.length ? '<div class="notes-grid">' + list.map(n => {
-    const imgs = (n.attachments || []).filter(a => a.kind === 'image').slice(0, 3);
-    const files = (n.attachments || []).filter(a => a.kind !== 'image');
+    const atts = n.attachments || [];
+    const imgs = atts.map((a, idx) => ({ a, idx })).filter(x => x.a.kind === 'image').slice(0, 3);
+    const files = atts.map((a, idx) => ({ a, idx })).filter(x => x.a.kind !== 'image');
     return `<div class="card note-card" data-action="open-note" data-id="${n.id}">
       <button class="icon-btn note-del" data-action="delete-note" data-id="${n.id}" title="删除笔记">🗑</button>
       <h3>${highlight(n.title || '（无标题）', q)}</h3>
       <div class="note-body">${highlight(n.body || '', q)}</div>
-      ${imgs.length ? '<div class="att-chips">' + imgs.map(a => `<img class="att-thumb" src="${attUrl(a.path)}" alt="">`).join('') + '</div>' : ''}
-      ${files.length ? '<div class="att-chips">' + files.slice(0, 3).map(a => `<span class="att-chip">📎 <span class="nm">${esc(a.name)}</span></span>`).join('') + (files.length > 3 ? '<span class="att-chip">+' + (files.length - 3) + '</span>' : '') + '</div>' : ''}
+      ${imgs.length ? '<div class="att-chips">' + imgs.map(({ a, idx }) => `<img class="att-thumb" src="${attUrl(a.path)}" alt="" data-action="note-att-open" data-note-id="${n.id}" data-att="${idx}" title="点击预览（双击可缩放）">`).join('') + '</div>' : ''}
+      ${files.length ? '<div class="att-chips">' + files.slice(0, 3).map(({ a, idx }) => `<span class="att-chip file-chip" data-action="note-att-open" data-note-id="${n.id}" data-att="${idx}" title="点击打开">${attIcon(a)} <span class="nm">${esc(a.name)}</span></span>`).join('') + (files.length > 3 ? '<span class="att-chip">+' + (files.length - 3) + '</span>' : '') + '</div>' : ''}
       <div class="note-foot"><span>${fmtDate(n.updatedMs || n.createdMs)} ${fmtTime(n.updatedMs || n.createdMs)}</span><span>${(n.attachments || []).length ? (n.attachments.length + ' 个附件') : ''}</span></div>
     </div>`;
   }).join('') + '</div>' : '<div class="card"><div class="empty-state" style="padding:70px 20px"><div class="big">' + (q ? '没有找到匹配的笔记' : '还没有笔记') + '</div>' + (q ? '换个关键词试试' : '点右上角「新建笔记」记下第一段想法') + '</div></div>'}`;
@@ -1435,7 +1593,7 @@ function pageDayHtml() {
   const lanesEnd = [];
   const placed = [];
   for (const t of scheduled) {
-    const st = t.startMs, en = st + (t.durMin || 60) * 60000;
+    const st = t.startMs, en = st + Math.max(5, t.durMin || 60) * 60000;
     let lane = lanesEnd.findIndex(e => e <= st);
     if (lane < 0) { lane = lanesEnd.length; lanesEnd.push(en); } else lanesEnd[lane] = en;
     placed.push({ t, lane });
@@ -1451,14 +1609,17 @@ function pageDayHtml() {
   let blockHtml = '';
   scheduled.forEach((t, idx) => {
     const top = ((t.startMs - day) / 3600000) * HOUR_PX;
-    const durMin = Math.max(15, t.durMin || 60);
-    const height = Math.max(28, durMin * HOUR_PX / 60 - 4);
+    const durMin = Math.max(5, t.durMin || 60);
+    const height = Math.max(26, durMin * HOUR_PX / 60 - 4);
     const lane = placed.find(p => p.t.id === t.id).lane;
     const w = 100 / laneCount;
     const isDone = !!t.done;
     const timerOn = S.timer && S.timer.taskId === t.id;
-    blockHtml += `<div class="tl-block ${isDone ? 'done' : ''} ${timerOn ? 'timer-on' : ''}" data-action="day-block" data-id="${t.id}"
+    const editable = dayEditMode && !isDone;
+    blockHtml += `<div class="tl-block ${isDone ? 'done' : ''} ${timerOn ? 'timer-on' : ''} ${editable ? 'editing' : ''}" data-action="day-block" data-id="${t.id}"
+      title="${editable ? '拖动改开始时间；拉上/下边缘改时长' : ''}"
       style="top:${top}px;height:${height}px;left:${lane * w}%;width:calc(${w}% - 6px);background:${colors[idx % colors.length]}">
+      ${editable ? '<span class="tl-handle top" title="拖动改开始时间"></span><span class="tl-handle bottom" title="拖动改时长"></span>' : ''}
       <div class="bt">${esc(t.title)}</div>
       <div class="bh">${fmtTime(t.startMs)}–${fmtTime(t.startMs + durMin * 60000)}</div>
     </div>`;
@@ -1481,6 +1642,7 @@ function pageDayHtml() {
         <button class="btn ghost small" data-action="day-next">后一天 ›</button>
         <button class="btn small" data-action="day-today">今天</button>
       </div>
+      <button class="btn small ${dayEditMode ? 'primary' : 'ghost'}" data-action="day-edit">${dayEditMode ? '完成' : '编辑'}</button>
       <button class="btn primary" data-action="schedule-new">＋ 排到时间轴</button>
     </div>
   </div>
@@ -1498,13 +1660,105 @@ function pageDayHtml() {
           ${nowHtml}
         </div>
       </div>
-      <div class="hint-note">只有「完成」才会出现在完成记录和绿色完成块里；任务页的「标记」不会出现在这里。</div>
+      <div class="hint-note">${dayEditMode ? '<b>编辑模式：</b>拖动任务条改开始时间，拉上/下边缘改时长（5 分钟一档）；拖完可撤销。' : '点「编辑」后可拖动任务条改时间与时长。'}双击时间轴空白处，可在对应时间快速排一项。只有「完成」才会出现在完成记录和绿色完成块里；任务页的「标记」不会出现在这里。</div>
     </div>
     <div class="card done-panel">
       <div class="done-title">当天完成 <span class="pill-count">${completed.length}</span></div>
       ${completed.length ? completed.map(r => `<div class="done-row"><span class="done-check">✓</span><span class="t">${fmtTime(r.ts)}</span><span class="n">${esc(r.title)}</span></div>`).join('') : '<div class="empty-state" style="padding:24px 8px">还没有完成记录</div>'}
     </div>
   </div>`;
+}
+
+/* ---------------- 一日时间轴交互（对齐手机端编辑模式） ---------------- */
+function bindDayTimeline() {
+  const tl = document.querySelector('#page .tl');
+  if (!tl) return;
+  tl.addEventListener('dblclick', (e) => {
+    if (e.target.closest('.tl-block')) return;
+    const rect = tl.getBoundingClientRect();
+    const rawMin = ((e.clientY - rect.top) / 60) * 60;
+    const mins = Math.max(0, Math.min(24 * 60 - 15, Math.round(rawMin / 15) * 15));
+    openTodoEditor(null, {
+      schedule: true, day: selDay, time: pad2(Math.floor(mins / 60)) + ':' + pad2(mins % 60), zone: 'today'
+    });
+  });
+  if (!dayEditMode) return;
+  document.querySelectorAll('.tl-block.editing[data-id]').forEach(block => {
+    block.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !block.classList.contains('editing')) return;
+      const t = S.tasks.find(x => x.id === Number(block.dataset.id));
+      if (!t || t.startMs == null || t.done) return;
+      const handle = e.target.closest('.tl-handle');
+      const mode = handle ? (handle.classList.contains('top') ? 'resizeTop' : 'resizeBottom') : 'move';
+      const HOUR_PX = 60;
+      const day = selDay;
+      const origStart = Math.max(0, Math.round((t.startMs - day) / 60000));
+      const origDur = Math.max(5, Number(t.durMin) || 60);
+      const origEnd = origStart + origDur;
+      const startY = e.clientY;
+      const src = t.srcId ? S.tasks.find(x => x.id === t.srcId) : null;
+      const oldSnap = { startMs: t.startMs, durMin: t.durMin, flag: t.flag, backdated: t.backdated };
+      const oldSrcResched = src ? src.resched : undefined;
+      let moved = false, newStart = origStart, newDur = origDur;
+      const bh = block.querySelector('.bh');
+      e.preventDefault();
+      try { block.setPointerCapture(e.pointerId); } catch (_) {}
+      const onMove = (ev) => {
+        if (!moved && Math.abs(ev.clientY - startY) > 3) {
+          moved = true;
+          block.classList.add('dragging');
+        }
+        if (!moved) return;
+        const deltaMin = Math.round((ev.clientY - startY) / (HOUR_PX / 60) / 5) * 5;
+        if (mode === 'move') {
+          newStart = Math.max(0, Math.min(1440 - origDur, origStart + deltaMin));
+          newDur = origDur;
+        } else if (mode === 'resizeBottom') {
+          newStart = origStart;
+          newDur = Math.max(5, Math.min(1440 - origStart, origDur + deltaMin));
+        } else {
+          newStart = Math.max(0, Math.min(origEnd - 5, origStart + deltaMin));
+          newDur = origEnd - newStart;
+        }
+        block.style.top = (newStart / 60 * HOUR_PX) + 'px';
+        block.style.height = Math.max(26, newDur / 60 * HOUR_PX - 4) + 'px';
+        const sAbs = day + newStart * 60000;
+        if (bh) bh.textContent = fmtTime(sAbs) + '–' + fmtTime(sAbs + newDur * 60000);
+      };
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+        try { block.releasePointerCapture(e.pointerId); } catch (_) {}
+      };
+      const onCancel = () => { cleanup(); render(); };
+      const onUp = async () => {
+        cleanup();
+        if (!moved) return;  // 没拖动就交给 click，打开原任务菜单
+        suppressDayClickUntil = Date.now() + 350;
+        block.classList.remove('dragging');
+        if (newStart === origStart && newDur === origDur) { render(); return; }
+        const newStartMs = day + newStart * 60000;
+        const newEndMs = newStartMs + newDur * 60000;
+        t.startMs = newStartMs;
+        t.durMin = newDur;
+        t.flag = 0;
+        t.backdated = newEndMs <= nowMs() ? 1 : 0;
+        if (src) src.resched = 1;   // 逾期红色派生项重新排上时间轴：原任务记为已重排
+        await persist(); render();
+        toast('已改到 ' + fmtTime(newStartMs) + '–' + fmtTime(newEndMs) + '（' + newDur + ' 分钟）', '撤销', async () => {
+          const tt = S.tasks.find(x => x.id === t.id);
+          if (!tt) return;
+          Object.assign(tt, oldSnap);
+          if (src) src.resched = oldSrcResched;
+          await persist(); render();
+        });
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+    });
+  });
 }
 
 /* ---------------- 页面：设置 ---------------- */
@@ -1557,7 +1811,7 @@ async function refreshSyncStatus() {
 }
 
 function pageSettingsHtml() {
-  const info = window.__yiriInfo || { version: '1.1.0', dataDir: '' };
+  const info = window.__yiriInfo || { version: '1.2.0', dataDir: '' };
   const s = S.settings;
   return `
   <div class="page-head"><div><h1>设置</h1><div class="page-sub">一日 · 电脑版 v${esc(info.version)}</div></div></div>
@@ -1625,10 +1879,13 @@ function render() {
   applyAccent();
   document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
   const el = document.getElementById('page');
-  let prevTodoScroll = null, prevWkScroll = null;
+  let prevTodoScroll = null, prevWkScroll = null, prevDayScroll = null;
   if (page === 'todo' && lastRenderPage === 'todo') {
     const sc = document.querySelector('.todo-tl-scroll'); if (sc) prevTodoScroll = sc.scrollTop;
     const wc = document.querySelector('.wk-scroll'); if (wc) prevWkScroll = wc.scrollTop;
+  }
+  if (page === 'day' && lastRenderPage === 'day' && lastRenderDay === selDay) {
+    const dw = document.querySelector('.tl-wrap'); if (dw) prevDayScroll = dw.scrollTop;
   }
   if (page === 'todo') el.innerHTML = pageTodoHtml();
   else if (page === 'task') el.innerHTML = pageTaskHtml();
@@ -1644,6 +1901,10 @@ function render() {
   }
   if (page === 'notes') bindNoteSearch();
   if (page === 'settings') bindSettingControls();
+  if (page === 'day') {
+    bindDayTimeline();
+    if (prevDayScroll != null) { const dw = document.querySelector('.tl-wrap'); if (dw) dw.scrollTop = prevDayScroll; }
+  }
   if (page === 'day' && (lastRenderPage !== 'day' || lastRenderDay !== selDay)) {
     const jumpDay = selDay;
     requestAnimationFrame(() => {
@@ -2027,14 +2288,15 @@ function deleteBodyAsk(t) {
 
 /* ---------------- 待办页交互 ---------------- */
 function bindTodoDrag() {
+  if (todoSelMode) return;
   document.querySelectorAll('.todo-item').forEach(item => {
     const id = Number(item.dataset.todoId);
     item.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('button')) return;
+      if (e.button !== 0 || e.target.closest('button') || e.target.closest('[data-action="todo-select-toggle"]')) return;
       const startX = e.clientX, startY = e.clientY;
-      const rect = item.getBoundingClientRect();
       let started = false;
-      const startZone = item.dataset.zone || (S.tasks.find(t => t.id === id)?.inTodo === 0 ? 'free' : 'today');
+      const startTask = S.tasks.find(t => t.id === id);
+      const startZone = item.dataset.zone || (startTask && !startTask.forDay ? 'free' : 'today');
       const ghost = document.getElementById('dragGhost');
       const cleanup = () => {
         item.classList.remove('drag-src');
@@ -2064,16 +2326,25 @@ function bindTodoDrag() {
         const zoneEl = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.dropzone[data-zone]');
         cleanup();
         if (!started) return;
+        suppressTodoClickUntil = Date.now() + 300;
         if (!zoneEl) return;
         const targetZone = zoneEl.dataset.zone;
         if (!targetZone || targetZone === startZone) return;
         const t = S.tasks.find(x => x.id === id);
         if (!t) return;
-        const today = dayStart(nowMs());
-        if (targetZone === 'free') { t.inTodo = 0; t.forDay = 0; }
-        else { t.inTodo = 1; t.forDay = today; }
+        const oldForDay = t.forDay || 0;
+        const oldInTodo = t.inTodo == null ? 1 : t.inTodo;
+        const targetDay = todoTlDayNow();
+        const dayText = targetDay === dayStart(nowMs()) ? '今日待办' : relativeDayLabel(targetDay) + '待办';
+        if (targetZone === 'free') { t.forDay = 0; t.inTodo = 1; }
+        else { t.forDay = targetDay; t.inTodo = 1; }
         await persist(); render();
-        toast(targetZone === 'free' ? '「' + t.title + '」已移到自由区' : '「' + t.title + '」已移到今日待办');
+        toast(targetZone === 'free' ? '「' + t.title + '」已移到自由区' : '「' + t.title + '」已移到' + dayText, '撤销', async () => {
+          const tt = S.tasks.find(x => x.id === id);
+          if (!tt) return;
+          tt.forDay = oldForDay; tt.inTodo = oldInTodo;
+          await persist(); render();
+        });
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
@@ -2082,28 +2353,175 @@ function bindTodoDrag() {
   });
 }
 
+/* ---------------- 手机式待办快捷操作：快速添加 / 批量粘贴 / 多选批量 ---------------- */
+function splitTodoLevel(line) {
+  let i = 0, dash = 0, space = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === '-' || ch === '·' || ch === '•' || ch === '*') { dash++; i++; }
+    else if (ch === '\t') { space += 2; i++; }
+    else if (ch === ' ' || ch === '　') { space++; i++; }
+    else break;
+  }
+  return { level: dash > 0 ? dash : Math.floor(space / 2), title: line.slice(i).trim() };
+}
+function addPendingFromLine(title, parentId, forDay, extra = {}) {
+  const t = {
+    id: uid(), title, note: extra.note == null ? null : extra.note, prio: extra.prio == null ? 1 : extra.prio,
+    startMs: null, durMin: 0, done: false, doneAt: null, marked: false, createdMs: nowMs(),
+    flag: 0, srcId: 0, resched: 0, backdated: 0, parentId: parentId || 0, inTodo: 1, treeRoot: 0,
+    isBody: 0, originId: 0, quad: 3, cycle: 0, cycleDays: null, cycleN: 1, bodyTime: -1,
+    forDay: forDay || 0, lastDoneMs: 0, tag: extra.tag == null ? null : extra.tag, memoId: 0, ord: 0, cycInto: 0
+  };
+  S.tasks.push(t);
+  return t;
+}
+function todoAddLines(text, mode, forDay) {
+  // mode = 'chain'：快速添加（连续单行，链式父子关系）；'batch'：整段粘贴
+  // 行首 - / · / * 为子任务，-- 为二级；也支持每两格缩进
+  const lines = String(text || '').split(/\r?\n/);
+  const stack = [];
+  const made = [];
+  for (const raw of lines) {
+    const { level, title } = splitTodoLevel(raw);
+    if (!title) continue;
+    const lv = Math.min(level, stack.length);
+    const parentId = lv > 0 ? stack[lv - 1] : 0;
+    const t = addPendingFromLine(title, parentId, forDay);
+    while (stack.length > lv) stack.pop();
+    stack.push(t.id);
+    made.push(t);
+  }
+  return made;
+}
+function openTodoQuickMenu(anchor) {
+  const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 400, bottom: 120 };
+  openPopup([
+    { label: '快速添加（回车连续录入）', fn: () => openQuickAddDialog() },
+    { label: '批量粘贴多行', fn: () => openBatchPasteDialog() },
+    { label: '多选批量（完成 / 删除 / 打标签）', fn: () => { todoSelMode = true; todoSelIds = new Set(); closePopup(); render(); } },
+    { label: '打开完整添加表单', fn: () => openTodoEditor(null, { zone: 'today' }) }
+  ], r.left, r.bottom + 6);
+}
+function openQuickAddDialog() {
+  const day = todoTlDayNow();
+  const dayLabel = day === dayStart(nowMs()) ? '今日待办' : relativeDayLabel(day) + '待办';
+  const modal = openModal(`
+    <h2>快速添加</h2>
+    <div class="m-sub">输入一条按回车就加入，输入框会清空；行首 <b>-</b> 或空格是上一条的子任务，<b>--</b> 为二级</div>
+    <div class="form-row">
+      <div class="field"><label>加到</label><select id="qaZone">
+        <option value="today">${dayLabel}（${fmtDate(day)}）</option>
+        <option value="free">自由区</option>
+      </select></div>
+    </div>
+    <div class="field"><label>任务名</label><input type="text" id="qaInput" placeholder="例如：背 30 个单词；下一行输入 - 复习昨天错词" autofocus></div>
+    <div class="qa-tip" id="qaTip">回车添加一条，可连着敲</div>
+    <div class="qa-list" id="qaList"></div>
+    <div class="m-actions"><button class="btn primary" id="qaDone">完成</button></div>`);
+  const input = document.getElementById('qaInput');
+  const tip = document.getElementById('qaTip');
+  const list = document.getElementById('qaList');
+  const chain = [];
+  let count = 0;
+  const doAdd = async () => {
+    const raw = input.value;
+    if (!raw.trim()) return;
+    const forDay = document.getElementById('qaZone').value === 'free' ? 0 : day;
+    const { level, title } = splitTodoLevel(raw);
+    if (!title) return;
+    const lv = Math.min(level, chain.length);
+    const parentId = lv > 0 ? chain[lv - 1] : 0;
+    const parent = parentId ? S.tasks.find(x => x.id === parentId) : null;
+    const t = addPendingFromLine(title, parentId, forDay);
+    while (chain.length > lv) chain.pop();
+    chain.push(t.id);
+    count++;
+    input.value = '';
+    tip.textContent = '已添加 ' + count + ' 条' + (parent ? '（「' + title + '」挂在「' + parent.title + '」下面）' : '');
+    const row = document.createElement('div');
+    row.className = 'qa-row' + (parent ? ' child' : '');
+    row.textContent = (parent ? '└ ' : '') + title;
+    list.appendChild(row);
+    list.scrollTop = list.scrollHeight;
+    await persist(); render();
+    input.focus();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); doAdd(); }
+  });
+  document.getElementById('qaDone').onclick = async () => {
+    if (input.value.trim()) await doAdd();
+    closeModal();
+    toast(count ? '已添加 ' + count + ' 条待办' : '没有添加内容');
+  };
+}
+function openBatchPasteDialog() {
+  const day = todoTlDayNow();
+  const dayLabel = day === dayStart(nowMs()) ? '今日待办' : relativeDayLabel(day) + '待办';
+  openModal(`
+    <h2>批量添加任务</h2>
+    <div class="m-sub">每行一条；行首加 <b>-</b> 变成上一条的子任务，<b>--</b> 为二级</div>
+    <div class="form-row">
+      <div class="field"><label>加到</label><select id="bpZone">
+        <option value="today">${dayLabel}（${fmtDate(day)}）</option>
+        <option value="free">自由区</option>
+      </select></div>
+    </div>
+    <div class="field"><label>任务列表</label><textarea id="bpText" style="min-height:150px" placeholder="例如：&#10;英语：背 30 个单词&#10;- 复习昨天错词&#10;数学：刷 10 道积分题&#10;专业课：整理信号与系统笔记"></textarea></div>
+    <div class="m-actions"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn primary" id="bpSave">加入待办</button></div>`);
+  document.getElementById('bpSave').onclick = async () => {
+    const text = document.getElementById('bpText').value;
+    const forDay = document.getElementById('bpZone').value === 'free' ? 0 : day;
+    const made = todoAddLines(text, 'batch', forDay);
+    if (!made.length) { toast('没有可添加的内容'); return; }
+    closeModal();
+    await persist(); render();
+    toast('已添加 ' + made.length + ' 条待办');
+  };
+}
+function todoSelTasks() { return pendingTodos().filter(t => todoSelIds.has(t.id)); }
+function todoSelAllIds() { return [...todayTodos(todoTlDayNow()), ...freeTodos()].map(t => t.id); }
+function exitTodoSelMode() { todoSelMode = false; todoSelIds = new Set(); render(); }
+
 function openTodoEditor(src, preset = {}) {
   const edit = !!src;
   const t = src || {};
-  const today = dayStart(nowMs());
+  const now = nowMs();
+  const today = dayStart(now);
+  const selectedDay = todoTlDayNow();
   const startMs = preset.startMs != null ? preset.startMs : (t.startMs != null ? t.startMs : null);
   const hasStart = startMs != null;
-  const dayVal = fmtDateInput(preset.day || (hasStart ? startMs : today));
+  const baseDay = preset.day || (hasStart ? dayStart(startMs) : ((t.forDay && t.forDay > 0) ? t.forDay : selectedDay));
+  const dayVal = fmtDateInput(baseDay);
   const timeVal = preset.time || (hasStart ? fmtTime(startMs) : '');
-  const zoneVal = preset.zone || (t.inTodo === 0 ? 'free' : 'today');
+  let zoneVal = 'today';
+  if (preset.zone === 'free') zoneVal = 'free';
+  else if (preset.zone === 'today' || preset.presetZone === 'today') zoneVal = 'today';
+  else if (edit && !t.forDay && t.startMs == null) zoneVal = 'free';
+  const pr = todoPrio(t);
+  const selLabel = selectedDay === today ? '今日待办' : relativeDayLabel(selectedDay) + '待办';
   openModal(`
-    <h2>${edit ? '编辑待办' : (preset.schedule ? '排到时间轴' : '添加待办')}</h2>
-    <div class="m-sub">${preset.schedule ? '设置日期和时间后，会显示在一日时间轴上' : '不设时间就放进今日待办或自由区'}</div>
+    <h2>${edit ? '修改待办' : (preset.schedule ? '排到时间轴' : '添加待办')}</h2>
+    <div class="m-sub">${preset.schedule ? '填好日期和开始时间后，会显示在一日时间轴上' : '日期 + 开始时间 = 排入一日时间轴；只填日期 = 进那天的今日待办；只放进自由区 = 日期留空或选自由区'}</div>
     <div class="field"><label>待办内容</label><input type="text" id="tdTitle" value="${esc(t.title || '')}" placeholder="要做什么？" autofocus></div>
-    <div class="field"><label>备注（可留空）</label><input type="text" id="tdNote" value="${esc(t.note || '')}"></div>
+    <div class="field"><label>备注（可留空）</label><input type="text" id="tdNote" value="${esc(t.note || '')}" placeholder="补充说明，会显示在待办副标题里"></div>
     <div class="form-row">
-      <div class="field"><label>日期（可留空 = 不排时间轴）</label><input type="date" id="tdDate" value="${hasStart || preset.schedule ? dayVal : ''}"></div>
+      <div class="field"><label>优先级</label><select id="tdPrio">
+        <option value="2" ${pr === 2 ? 'selected' : ''}>高优先级</option>
+        <option value="1" ${pr === 1 ? 'selected' : ''}>中优先级</option>
+        <option value="0" ${pr === 0 ? 'selected' : ''}>低优先级</option>
+      </select></div>
+      <div class="field"><label>标签（可留空）</label><input type="text" id="tdTag" value="${esc(t.tag || '')}" placeholder="如：英语"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>日期（属于哪天的待办）</label><input type="date" id="tdDate" value="${dayVal}"></div>
       <div class="field"><label>开始时间（可留空）</label><input type="time" id="tdTime" value="${timeVal}"></div>
     </div>
     <div class="form-row">
-      <div class="field"><label>时长（分钟）</label><input type="number" id="tdDur" min="5" step="5" value="${t.durMin || 60}"></div>
+      <div class="field"><label>时长（排到时间轴时使用，分钟）</label><input type="number" id="tdDur" min="5" step="5" value="${t.durMin || 60}"></div>
       <div class="field"><label>放在</label><select id="tdZone">
-        <option value="today" ${zoneVal === 'today' ? 'selected' : ''}>今日待办</option>
+        <option value="today" ${zoneVal === 'today' ? 'selected' : ''}>${selLabel}</option>
         <option value="free" ${zoneVal === 'free' ? 'selected' : ''}>自由区</option>
       </select></div>
     </div>
@@ -2112,26 +2530,35 @@ function openTodoEditor(src, preset = {}) {
     const title = document.getElementById('tdTitle').value.trim();
     if (!title) { toast('请填写待办内容'); return; }
     const note = document.getElementById('tdNote').value.trim() || null;
+    const tag = document.getElementById('tdTag').value.trim() || null;
+    const prio = todoPrio({ prio: document.getElementById('tdPrio').value });
     const dstr = document.getElementById('tdDate').value;
     const tstr = document.getElementById('tdTime').value;
     const zone = document.getElementById('tdZone').value;
     const durMin = Math.max(5, Number(document.getElementById('tdDur').value) || 60);
-    let start = null, dayFor = dayStart(nowMs());
+    const dateDay = dstr ? parseDateInput(dstr, baseDay) : selectedDay;
+    let start = null, dayFor = selectedDay;
     if (dstr && tstr) {
-      const d = parseDateInput(dstr, today);
       const min = parseTimeInput(tstr);
-      if (min != null) { start = dateAt(d, Math.floor(min / 60), min % 60); dayFor = dayStart(start); }
+      if (min != null) { start = dateAt(dateDay, Math.floor(min / 60), min % 60); dayFor = dayStart(start); }
     }
-    if (zone === 'free' && start == null) dayFor = 0;
+    if (start == null) dayFor = zone === 'free' ? 0 : (dstr ? dateDay : selectedDay);
     if (edit) {
-      Object.assign(t, { title, note, startMs: start, durMin: start == null ? 0 : durMin, inTodo: zone === 'free' && start == null ? 0 : 1, forDay: dayFor });
+      Object.assign(t, { title, note, prio, tag, startMs: start, durMin: start == null ? 0 : durMin, inTodo: 1, forDay: dayFor });
+      if (start != null) {
+        t.flag = 0;
+        t.backdated = (start + durMin * 60000 <= now) ? 1 : 0;
+        // 逾期红色派生项重新排上时间轴：原任务记为已重排，不再重复生成红色待办
+        if (t.srcId > 0) { const src = S.tasks.find(x => x.id === t.srcId); if (src) src.resched = 1; }
+      }
     } else {
       S.tasks.push({
-        id: uid(), title, note, prio: 1, startMs: start, durMin: start == null ? 0 : durMin,
-        done: false, doneAt: null, marked: false, createdMs: nowMs(), flag: 0, srcId: 0, resched: 0, backdated: 0,
-        parentId: 0, inTodo: zone === 'free' && start == null ? 0 : 1, treeRoot: 0, isBody: 0, originId: 0,
+        id: uid(), title, note, prio, startMs: start, durMin: start == null ? 0 : durMin,
+        done: false, doneAt: null, marked: false, createdMs: now, flag: 0, srcId: 0, resched: 0,
+        backdated: start != null && start + durMin * 60000 <= now ? 1 : 0,
+        parentId: 0, inTodo: 1, treeRoot: 0, isBody: 0, originId: 0,
         quad: 3, cycle: 0, cycleDays: null, cycleN: 1, bodyTime: -1, forDay: dayFor, lastDoneMs: 0,
-        tag: null, memoId: 0, ord: 0, cycInto: 0
+        tag, memoId: 0, ord: 0, cycInto: 0
       });
     }
     closeModal();
@@ -2142,22 +2569,102 @@ function openTodoEditor(src, preset = {}) {
 }
 
 function openTodoMenu(t, x, y) {
-  const inFree = t.inTodo === 0;
+  const inFree = !t.forDay;
+  const targetDay = todoTlDayNow();
+  const dayText = targetDay === dayStart(nowMs()) ? '今日待办' : relativeDayLabel(targetDay) + '待办';
   openPopup([
-    { label: '编辑待办', fn: () => openTodoEditor(t) },
-    { label: inFree ? '移到今日待办' : '移到自由区', fn: async () => {
-      const today = dayStart(nowMs());
-      if (inFree) { t.inTodo = 1; t.forDay = today; } else { t.inTodo = 0; t.forDay = 0; }
-      await persist(); render(); toast(inFree ? '已移到今日待办' : '已移到自由区');
+    { label: '修改待办', fn: () => openTodoEditor(t) },
+    { label: inFree ? '移到' + dayText : '移到自由区', fn: async () => {
+      const oldForDay = t.forDay || 0, oldInTodo = t.inTodo == null ? 1 : t.inTodo;
+      t.inTodo = 1;
+      if (inFree) t.forDay = targetDay; else t.forDay = 0;
+      await persist(); render();
+      toast(inFree ? '已移到' + dayText : '已移到自由区', '撤销', async () => {
+        const tt = S.tasks.find(x => x.id === t.id);
+        if (!tt) return;
+        tt.forDay = oldForDay; tt.inTodo = oldInTodo;
+        await persist(); render();
+      });
     } },
     { label: (S.timer && S.timer.taskId === t.id) ? '暂停/继续计时' : '开始计时', fn: () => toggleTimerFor(t) },
+    { label: t.done ? '取消完成' : '完成待办', fn: () => {
+      if (t.done) toggleTodoDone(t);
+      else confirmModal('确认完成', '「' + t.title + '」\n完成后可以马上撤销。', '完成', () => toggleTodoDone(t));
+    } },
     'sep',
-    { label: '删除', danger: true, fn: () => confirmModal('删除待办', '「' + t.title + '」将被删除。', '删除', async () => {
-      S.tasks = S.tasks.filter(x => x.id !== t.id);
-      if (S.timer && S.timer.taskId === t.id) S.timer = null;
+    { label: '删除', danger: true, fn: () => confirmModal('删除待办', '「' + t.title + '」' + ((t.parentId || S.tasks.some(x => x.parentId === t.id && x.isBody !== 1)) ? '及它下面的待办子任务' : '') + '将被删除。', '删除', async () => {
+      const ids = new Set([t.id]);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        S.tasks.forEach(x => { if (x.isBody !== 1 && x.parentId && ids.has(x.parentId) && !ids.has(x.id)) { ids.add(x.id); grew = true; } });
+      }
+      S.tasks = S.tasks.filter(x => !ids.has(x.id));
+      ids.forEach(id => todoSelIds.delete(id));
+      if (S.timer && ids.has(S.timer.taskId)) S.timer = null;
       await persist(); render(); toast('已删除');
     }, true) }
   ], x, y);
+}
+function openBatchTagDialog() {
+  const list = todoSelTasks();
+  if (!list.length) { toast('请先勾选待办'); return; }
+  const tags = [...new Set(S.tasks.map(t => t.tag).filter(Boolean))].slice(0, 16);
+  openModal(`
+    <h2>批量打标签</h2>
+    <div class="m-sub">给选中的 ${list.length} 条待办设置同一个标签；留空保存会清除标签</div>
+    ${tags.length ? '<div class="tag-pick">' + tags.map(tag => `<button type="button" class="tag-opt" data-tag-opt="${esc(tag)}">#${esc(tag)}</button>`).join('') + '</div>' : ''}
+    <div class="field"><label>标签</label><input type="text" id="btTag" placeholder="输入标签，如：英语" autofocus></div>
+    <div class="m-actions"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn primary" id="btSave">应用到 ${list.length} 条</button></div>`);
+  const inp = document.getElementById('btTag');
+  document.querySelectorAll('.tag-opt').forEach(b => { b.onclick = () => { inp.value = b.dataset.tagOpt; inp.focus(); }; });
+  document.getElementById('btSave').onclick = async () => {
+    const val = inp.value.trim() || null;
+    list.forEach(t => { t.tag = val; });
+    closeModal(); todoSelMode = false; todoSelIds = new Set();
+    await persist(); render();
+    toast('已为 ' + list.length + ' 条待办' + (val ? '打上 #' + val : '清除标签'));
+  };
+}
+async function batchCompleteSelected() {
+  const list = todoSelTasks().filter(t => !t.done);
+  if (!list.length) { exitTodoSelMode(); toast('选中的待办都已完成'); return; }
+  const now = nowMs();
+  const ids = new Set(list.map(t => t.id));
+  for (const t of list) {
+    if (S.timer && S.timer.taskId === t.id) stopTimer(false);
+    t.done = true; t.doneAt = now;
+    addRecord('done', t.id, t.title, '完成');
+    if (t.originId) syncBodyFromInstance(t, true);
+  }
+  S.tasks = S.tasks.filter(x => !(x.srcId && ids.has(x.srcId) && !x.done));
+  todoSelMode = false; todoSelIds = new Set();
+  await persist(); render();
+  toast('已完成 ' + list.length + ' 条待办', '撤销', async () => {
+    for (const t of list) {
+      const tt = S.tasks.find(x => x.id === t.id);
+      if (!tt) continue;
+      tt.done = false; tt.doneAt = null;
+      addRecord('undone', tt.id, tt.title, '取消完成');
+      if (tt.originId) syncBodyFromInstance(tt, false);
+    }
+    await persist(); render();
+  });
+}
+async function batchDeleteSelected() {
+  const list = todoSelTasks();
+  if (!list.length) return;
+  const ids = new Set(list.map(t => t.id));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    S.tasks.forEach(x => { if (x.isBody !== 1 && x.parentId && ids.has(x.parentId) && !ids.has(x.id)) { ids.add(x.id); grew = true; } });
+  }
+  S.tasks = S.tasks.filter(x => !ids.has(x.id));
+  if (S.timer && ids.has(S.timer.taskId)) S.timer = null;
+  todoSelMode = false; todoSelIds = new Set();
+  await persist(); render();
+  toast('已删除 ' + ids.size + ' 条待办');
 }
 
 /* ---------------- 笔记交互 ---------------- */
@@ -2203,15 +2710,15 @@ function openNoteEditor(id = null) {
     const box = document.getElementById('neAtts');
     if (!draft.attachments.length) { box.innerHTML = '<span class="muted" style="font-size:12px">还没有附件</span>'; return; }
     box.innerHTML = draft.attachments.map((a, i) => a.kind === 'image'
-      ? `<span style="position:relative;display:inline-flex;flex-direction:column;align-items:center;gap:3px"><img class="att-thumb" src="${attUrl(a.path)}" data-att-view="${i}"><button class="icon-btn" data-att-del="${i}" style="position:absolute;top:-6px;right:-6px;width:20px;height:20px;background:#fff;border:1px solid var(--line);font-size:11px">×</button><span style="font-size:10px;color:#9aa4b4;max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}</span></span>`
-      : `<span class="att-chip">📎 <span class="nm">${esc(a.name)}</span><button class="icon-btn" data-att-del="${i}" style="width:18px;height:18px;font-size:11px">×</button></span>`).join('');
+      ? `<span style="position:relative;display:inline-flex;flex-direction:column;align-items:center;gap:3px"><img class="att-thumb" src="${attUrl(a.path)}" data-att-view="${i}" title="点击预览（双击放大）"><button class="icon-btn" data-att-del="${i}" style="position:absolute;top:-6px;right:-6px;width:20px;height:20px;background:#fff;border:1px solid var(--line);font-size:11px">×</button><span style="font-size:10px;color:#9aa4b4;max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}</span></span>`
+      : `<span class="att-chip file-chip" data-att-view="${i}" title="点击打开">${attIcon(a)} <span class="nm">${esc(a.name)}</span><button class="icon-btn" data-att-del="${i}" style="width:18px;height:18px;font-size:11px">×</button></span>`).join('');
   };
   renderAtts();
   noteModal.addEventListener('click', async (e) => {
     const del = e.target.closest('[data-att-del]');
     if (del) { draft.attachments.splice(Number(del.dataset.attDel), 1); renderAtts(); return; }
     const view = e.target.closest('[data-att-view]');
-    if (view) { const a = draft.attachments[Number(view.dataset.attView)]; if (a) openImagePreview(a); return; }
+    if (view) { const a = draft.attachments[Number(view.dataset.attView)]; if (a) openNoteAttachment(a); return; }
   });
   document.getElementById('neAddAtt').onclick = async () => {
     const picked = await window.yiri.pickAttachments();
@@ -2237,11 +2744,60 @@ function openNoteEditor(id = null) {
   };
 }
 
+function attIsPdf(a) { return !!(a && (a.kind === 'pdf' || /pdf/i.test(a.mime || '') || /\.pdf$/i.test(a.name || ''))); }
+function attIsImage(a) { return !!(a && (a.kind === 'image' || /^image\//i.test(a.mime || '') || /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(a.name || ''))); }
+function attIsText(a) {
+  return !!(a && /\.(txt|text|md|markdown|json|csv|tsv|log|xml|ya?ml|ini|conf|cfg|js|ts|jsx|tsx|kt|java|py|html?|css|sh)$/i.test(a.name || ''));
+}
+function attIcon(a) {
+  if (attIsPdf(a)) return '📄';
+  if (attIsImage(a)) return '🖼';
+  if (attIsText(a)) return '📝';
+  return '📎';
+}
+/** 笔记附件统一入口：图片→可缩放预览；PDF→内置阅读器；文本→内置查看器；其余用系统程序打开 */
+function openNoteAttachment(a) {
+  if (!a) return;
+  if (attIsImage(a)) return openImagePreview(a);
+  if (attIsPdf(a)) return openPdfPreview(a);
+  if (attIsText(a)) return openTextPreview(a);
+  if (window.yiri && window.yiri.openPath) window.yiri.openPath(a.path);
+  toast('已用系统程序打开「' + a.name + '」');
+}
 function openImagePreview(a) {
-  openModal(`<h2>${esc(a.name)}</h2><div style="margin-top:10px;display:grid;place-items:center;background:#f3f6fb;border-radius:12px;padding:10px"><img src="${attUrl(a.path)}" style="max-width:100%;max-height:62vh;border-radius:8px"></div>
+  openModal(`<h2>${esc(a.name)}</h2><div class="m-sub">双击图片放大 / 还原 · 也可以点下面按钮用系统程序打开</div>
+    <div class="img-preview-stage"><img id="imgPreviewEl" src="${attUrl(a.path)}" alt="" title="双击放大 / 还原"></div>
     <div class="m-actions"><button class="btn ghost" id="imgOpenSys">用系统程序打开</button><button class="btn primary" onclick="closeModal()">关闭</button></div>`, { wide: true });
+  const img = document.getElementById('imgPreviewEl');
+  if (img) img.addEventListener('dblclick', () => {
+    img.classList.toggle('zoomed');
+    if (img.parentElement) img.parentElement.scrollTop = 0;
+  });
   const b = document.getElementById('imgOpenSys');
   if (b) b.onclick = () => window.yiri.openPath(a.path);
+}
+function openPdfPreview(a) {
+  openModal(`<h2>📄 ${esc(a.name)}</h2><div class="m-sub">内置 PDF 阅读器 · 直接在窗口里滚动查看</div>
+    <div class="pdf-stage"><iframe id="pdfPreviewFrame" src="${attUrl(a.path)}" title="${esc(a.name)}"></iframe></div>
+    <div class="m-actions"><button class="btn ghost" id="pdfOpenSys">用系统程序打开</button><button class="btn primary" onclick="closeModal()">关闭</button></div>`, { xwide: true });
+  const b = document.getElementById('pdfOpenSys');
+  if (b) b.onclick = () => window.yiri.openPath(a.path);
+}
+async function openTextPreview(a) {
+  openModal(`<h2>📝 ${esc(a.name)}</h2><div class="m-sub">内置文本查看器</div>
+    <div class="text-preview" id="textPreviewBody">正在读取…</div>
+    <div class="m-actions"><button class="btn ghost" id="txtOpenSys">用系统程序打开</button><button class="btn primary" onclick="closeModal()">关闭</button></div>`, { xwide: true });
+  const b = document.getElementById('txtOpenSys');
+  if (b) b.onclick = () => window.yiri.openPath(a.path);
+  const body = document.getElementById('textPreviewBody');
+  try {
+    const res = await window.yiri.readText(a.path);
+    if (!body) return;
+    if (res && res.ok) body.textContent = res.text || '（空文件）';
+    else body.textContent = '读取失败：' + ((res && res.error) || '未知错误');
+  } catch (e) {
+    if (body) body.textContent = '读取失败：' + String(e.message || e);
+  }
 }
 
 /* ---------------- 一日页交互 ---------------- */
@@ -2361,6 +2917,8 @@ document.addEventListener('click', async (e) => {
   if (act === 'nav') {
     const pg = el.dataset.page;
     if (pg === page) return;
+    if (pg !== 'todo') { todoSelMode = false; todoSelIds = new Set(); }
+    if (pg !== 'day') dayEditMode = false;
     page = pg;
     if (page === 'day' && selDay == null) selDay = dayStart(nowMs());
     if (page === 'todo' || page === 'day') { await ensureCycles(); }
@@ -2374,15 +2932,44 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'todo-tl-view') { todoTlView = Number(el.dataset.view) || 0; todoTlScrolledKey = ''; renderPageOnly(); return; }
-  if (act === 'todo-tl-prev') { todoTlShift(-1); renderPageOnly(); return; }
-  if (act === 'todo-tl-next') { todoTlShift(1); renderPageOnly(); return; }
-  if (act === 'todo-tl-today') { todoTlDay = dayStart(nowMs()); todoTlScrolledKey = ''; renderPageOnly(); return; }
-  if (act === 'todo-tl-pick-day') { const d = Number(el.dataset.day); if (d) { todoTlDay = d; todoTlView = 0; todoTlScrolledKey = ''; renderPageOnly(); } return; }
-  if (act === 'todo-tl-now') { todoTlDay = dayStart(nowMs()); todoTlView = 0; todoTlScrolledKey = ''; renderPageOnly(); maybeScrollTodoTl(true); return; }
+  if (act === 'todo-tl-prev') { todoTlShift(-1); todoSelIds = new Set(); renderPageOnly(); return; }
+  if (act === 'todo-tl-next') { todoTlShift(1); todoSelIds = new Set(); renderPageOnly(); return; }
+  if (act === 'todo-tl-today') { todoTlDay = dayStart(nowMs()); todoSelIds = new Set(); todoTlScrolledKey = ''; renderPageOnly(); return; }
+  if (act === 'todo-tl-pick-day') { const d = Number(el.dataset.day); if (d) { todoTlDay = d; todoSelIds = new Set(); todoTlView = 0; todoTlScrolledKey = ''; renderPageOnly(); } return; }
+  if (act === 'todo-tl-now') { todoTlDay = dayStart(nowMs()); todoSelIds = new Set(); todoTlView = 0; todoTlScrolledKey = ''; renderPageOnly(); maybeScrollTodoTl(true); return; }
   if (act === 'todo-plan-stats') { openPlanStatsModal(); return; }
-  if (act === 'add-todo') { openTodoEditor(null, { presetZone: 'today' }); return; }
+  if (act === 'add-todo') { openTodoEditor(null, { zone: 'today' }); return; }
   if (act === 'add-todo-today') { openTodoEditor(null, { zone: 'today' }); return; }
   if (act === 'add-todo-free') { openTodoEditor(null, { zone: 'free' }); return; }
+  if (act === 'todo-quick-menu') { openTodoQuickMenu(el); return; }
+  if (act === 'todo-batch-toggle') {
+    todoSelMode = !todoSelMode; todoSelIds = new Set(); render(); return;
+  }
+  if (act === 'todo-select-toggle') {
+    if (!todoSelMode) return;
+    const id = Number(el.dataset.id);
+    if (todoSelIds.has(id)) todoSelIds.delete(id); else todoSelIds.add(id);
+    render(); return;
+  }
+  if (act === 'todo-sel-all') {
+    const ids = todoSelAllIds();
+    if (todoSelIds.size > 0 && todoSelIds.size >= ids.length) todoSelIds = new Set();
+    else todoSelIds = new Set(ids);
+    render(); return;
+  }
+  if (act === 'todo-sel-tag') { openBatchTagDialog(); return; }
+  if (act === 'todo-sel-done') {
+    const list = todoSelTasks();
+    if (!list.length) { toast('请先勾选待办'); return; }
+    confirmModal('批量完成', '确认把选中的 ' + list.length + ' 条待办标记为完成？\n完成后可以马上撤销。', '完成 ' + list.length + ' 条', () => batchCompleteSelected());
+    return;
+  }
+  if (act === 'todo-sel-del') {
+    const list = todoSelTasks();
+    if (!list.length) { toast('请先勾选待办'); return; }
+    confirmModal('批量删除', '选中的 ' + list.length + ' 条待办将被删除（含它下面的待办子任务）。', '删除 ' + list.length + ' 条', () => batchDeleteSelected(), true);
+    return;
+  }
   if (act === 'complete-todo') {
     const t = S.tasks.find(x => x.id === Number(el.dataset.id));
     if (!t) return;
@@ -2403,8 +2990,9 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'timer-stop') { stopTimer(true); toast('已停止计时'); return; }
   if (act === 'todo-menu') {
+    if (todoSelMode || Date.now() < suppressTodoClickUntil) return;
     const t = S.tasks.find(x => x.id === Number(el.dataset.id));
-    if (t) openTodoMenu(t, e.clientX, e.clientY);
+    if (t) openTodoMenu(t, e.clientX || 420, e.clientY || 200);
     return;
   }
   if (act === 'add-task') { openTaskEditor(null); return; }
@@ -2420,7 +3008,13 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'new-note') { if (page !== 'notes') { page = 'notes'; render(); } openNoteEditor(null); return; }
-  if (act === 'open-note') { if (e.target.closest('[data-action="delete-note"]')) return; openNoteEditor(Number(el.dataset.id)); return; }
+  if (act === 'note-att-open') {
+    const n = S.notes.find(x => x.id === Number(el.dataset.noteId));
+    const a = n && n.attachments ? n.attachments[Number(el.dataset.att)] : null;
+    if (a) openNoteAttachment(a);
+    return;
+  }
+  if (act === 'open-note') { if (e.target.closest('[data-action="delete-note"],[data-action="note-att-open"]')) return; openNoteEditor(Number(el.dataset.id)); return; }
   if (act === 'delete-note') {
     const n = S.notes.find(x => x.id === Number(el.dataset.id));
     if (n) confirmModal('删除笔记', '「' + (n.title || '无标题') + '」将被删除。', '删除', async () => {
@@ -2432,11 +3026,18 @@ document.addEventListener('click', async (e) => {
   if (act === 'day-prev') { selDay -= DAY; render(); return; }
   if (act === 'day-next') { selDay += DAY; render(); return; }
   if (act === 'day-today') { selDay = dayStart(nowMs()); render(); return; }
+  if (act === 'day-edit') {
+    dayEditMode = !dayEditMode;
+    render();
+    toast(dayEditMode ? '编辑模式：拖动任务条改时间，拉上/下边缘改时长' : '已退出编辑模式');
+    return;
+  }
   if (act === 'schedule-new') {
     openTodoEditor(null, { schedule: true, day: selDay || dayStart(nowMs()), time: fmtTime(nowMs()), zone: 'today' });
     return;
   }
   if (act === 'day-block') {
+    if (Date.now() < suppressDayClickUntil) return;
     const t = S.tasks.find(x => x.id === Number(el.dataset.id));
     if (t) openDayBlockMenu(t, e.clientX, e.clientY);
     return;
@@ -2520,10 +3121,10 @@ function demoData() {
   const t1 = todo('英语阅读 · 真题精读', { tag: '英语', startMs: now - 20 * 60000, durMin: 60 });
   const t2 = todo('数学一 · 高数强化', { tag: '数学', startMs: now - 10 * 60000, durMin: 90 });
   const t3 = todo('专业课 · 深大 802 真题', { tag: '专业课', startMs: now + 50 * 60000, durMin: 90 });
-  const t4 = todo('整理错题本', { tag: '复盘' });
-  const t5 = todo('回邮件给导师', { tag: '杂事' });
-  const t7 = todo('跑步 3 公里', { tag: '运动', inTodo: 0, forDay: 0 });
-  const t8 = todo('复盘本周计划', { inTodo: 0, forDay: 0 });
+  const t4 = todo('整理错题本', { tag: '复盘', prio: 2, note: '重点看概率论与线代错题' });
+  const t5 = todo('回邮件给导师', { tag: '杂事', prio: 0 });
+  const t7 = todo('跑步 3 公里', { tag: '运动', prio: 0, forDay: 0, note: '傍晚风小的时候去' });
+  const t8 = todo('复盘本周计划', { prio: 1, forDay: 0, note: '周日晚上写周总结' });
   const t9 = todo('政治 · 肖四背诵', { tag: '政治', done: true, doneAt: now - 35 * 60000 });
   const records = [
     { id: nid(), kind: 'done', taskId: t9.id, title: t9.title, ts: t9.doneAt, detail: '完成' },
@@ -2568,7 +3169,9 @@ function demoData() {
   });
   window.yiri.onSyncStatus((st) => { syncStatusCache = st; updateSyncStatusDom(); });
   setInterval(updateTimerPill, 500);
-  setInterval(() => { if (page === 'todo' || page === 'day' || page === 'task') { /* 保持相对时间新鲜 */ } }, 30000);
+  const overdueTick = async () => { try { await ensureOverdue(); } catch (e) {} };
+  setTimeout(overdueTick, 1200);
+  setInterval(overdueTick, 30000);
 
   // 调试 / 自动化截图钩子
   window.__yiriDemo = async () => { const ownSync = S && S.settings && S.settings.sync ? { ...S.settings.sync } : null; S = demoData(); if (ownSync) S.settings.sync = ownSync; pendingSkipTombstone = true; await persist(); page = 'todo'; selDay = dayStart(nowMs()); todoTlDay = dayStart(nowMs()); todoTlView = 0; todoTlScrolledKey = ''; await ensureCycles(); render(); };

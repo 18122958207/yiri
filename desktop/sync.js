@@ -210,6 +210,8 @@ function exportSyncJson(data, since = 0) {
       rev_dev: t.revDev || '',
       flag: jnum(t.flag, 0),
       src_id: 0,
+      // 扩展字段：安卓忽略，电脑↔电脑同步时用来恢复「逾期派生待办 → 原任务」的关系
+      src_uuid: t.srcId ? (uuidMap.get(t.srcId) || '') : '',
       resched: jnum(t.resched, 0),
       backdated: jnum(t.backdated, 0),
       parent_uuid: uuidMap.get(t.parentId) || '',
@@ -504,6 +506,8 @@ function mergeSyncJson(data, inc, opts = {}) {
     t.revDev = String(o.rev_dev || '');
     if (isNew || o.ord !== undefined) t.ord = jnum(o.ord, 0);
     if (isNew || o.cyc_into !== undefined) t.cycInto = jnum(o.cyc_into, 0);
+    // 与手机端口径统一：待办一律 in_todo=1，自由区由 for_day=0 区分（兼容旧版电脑端同步过来的 in_todo=0 自由待办）
+    if (t.isBody !== 1 && t.startMs == null) t.inTodo = 1;
   }
 
   // 父子 / 本体关系按 uuid 重新指
@@ -512,15 +516,20 @@ function mergeSyncJson(data, inc, opts = {}) {
   for (const o of taskIn) {
     const local = tasksByUuid.get(String(o.uuid || ''));
     if (!local) continue;
+    const uuid = String(o.uuid || '');
     const pu = String(o.parent_uuid || '');
     const ou = String(o.origin_uuid || '');
+    // 逾期派生项：电脑端带 src_uuid；安卓端按「源任务 uuid@od」生成 uuid，也能还原出来源
+    const su = String(o.src_uuid || '') || (uuid.endsWith('@od') ? uuid.slice(0, -3) : '');
     local.parentId = pu ? (uuidToTaskId.get(pu) || 0) : 0;
     local.originId = ou ? (uuidToTaskId.get(ou) || 0) : 0;
+    local.srcId = su ? (uuidToTaskId.get(su) || 0) : 0;
   }
   // 清理指向不存在任务的本地引用
   for (const t of data.tasks) {
     if (t.parentId && !taskIds.has(t.parentId)) t.parentId = 0;
     if (t.originId && !taskIds.has(t.originId)) t.originId = 0;
+    if (t.srcId && !taskIds.has(t.srcId)) t.srcId = 0;
   }
 
   // ---------- 3) 笔记 ----------

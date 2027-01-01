@@ -7,7 +7,7 @@ const sync = require('./sync');
 const { SyncEngine, ensureSyncData, addDiffTombstones, maxUpdatedMs, exportSyncJson, mergeSyncJson, findAttachment, genUuid } = sync;
 
 const APP_NAME = '一日';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }
@@ -74,6 +74,9 @@ function normalizeData(raw) {
     if (t.cycle === undefined) t.cycle = 0;
     if (t.cycInto === undefined) t.cycInto = 0;
     if (t.lastDoneMs === undefined) t.lastDoneMs = 0;
+    // v1.2.0 起与手机端对齐：待办统一放进 in_todo=1，自由区用 for_day=0 表示；
+    // 旧版电脑端自由区用 in_todo=0 表示，这里一次性迁移，避免和手机同步后彼此看不到。
+    if (t.isBody !== 1 && t.startMs == null && t.inTodo !== 1) t.inTodo = 1;
   });
   out.notes.forEach(n => {
     if (!Array.isArray(n.attachments)) n.attachments = [];
@@ -429,6 +432,17 @@ function setupIpc() {
     return out;
   });
 
+  ipcMain.handle('attachments:readText', async (event, p) => {
+    try {
+      if (!p || !fs.existsSync(p)) return { ok: false, error: '文件不存在' };
+      const st = fs.statSync(p);
+      if (st.size > 2 * 1024 * 1024) return { ok: false, error: '文本太大（超过 2MB），请用系统程序打开' };
+      return { ok: true, text: fs.readFileSync(p).toString('utf8') };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+
   ipcMain.handle('shell:openPath', async (event, p) => {
     if (!p || !fs.existsSync(p)) return '文件不存在';
     return await shell.openPath(p);
@@ -510,11 +524,15 @@ async function runSyncAutomation(outDir) {
   const d1 = loadData();
   const pTask = d1.tasks.find(t => t.uuid === 'phone-task-1');
   const cTask = d1.tasks.find(t => t.uuid === 'phone-child-1');
+  const pFree = d1.tasks.find(t => t.uuid === 'phone-free-1');
+  const pOd = d1.tasks.find(t => t.uuid === 'phone-task-1@od');
   const pNote = d1.notes.find(n => n.uuid === 'phone-note-1');
   const att = pNote && pNote.attachments && pNote.attachments[0];
   log('client', {
     phoneTask: !!pTask,
     childLinked: !!(pTask && cTask && cTask.parentId === pTask.id),
+    phoneFree: !!(pFree && pFree.inTodo === 1 && pFree.forDay === 0 && pFree.startMs == null),
+    overdueLinked: !!(pTask && pOd && pOd.srcId === pTask.id && pOd.flag === 1 && pOd.forDay === 0 && pOd.inTodo === 1),
     phoneNote: !!pNote,
     attExists: !!(att && att.path && fs.existsSync(att.path)),
     attBytes: att && att.path && fs.existsSync(att.path) ? fs.readFileSync(att.path).toString('utf8') : '',
@@ -530,7 +548,11 @@ async function runSyncAutomation(outDir) {
   const now = Date.now();
   const pushPayload = {
     app: '一日', schema: 18,
-    tasks: [{ uuid: 'client-push-task', title: '客户端推给电脑的任务', is_body: 1, tree_root: 1, quad: 1, cycle: 0, cycle_n: 1, body_time: -1, dur_min: 0, prio: 1, done: false, done_at: null, marked: false, in_todo: 1, created_ms: now, updated_ms: now, rev: 1, rev_dev: 'android2' }],
+    tasks: [
+      { uuid: 'client-push-task', title: '客户端推给电脑的任务', is_body: 1, tree_root: 1, quad: 1, cycle: 0, cycle_n: 1, body_time: -1, dur_min: 0, prio: 1, done: false, done_at: null, marked: false, in_todo: 1, created_ms: now, updated_ms: now, rev: 1, rev_dev: 'android2' },
+      { uuid: 'client-push-free', title: '客户端推的自由待办', is_body: 0, tree_root: 0, quad: 1, cycle: 0, cycle_n: 1, body_time: -1, dur_min: 0, start_ms: null, prio: 1, done: false, done_at: null, marked: false, in_todo: 1, for_day: 0, created_ms: now, updated_ms: now, rev: 1, rev_dev: 'android2' },
+      { uuid: 'client-push-od', title: '客户端推的逾期派生', src_uuid: 'client-push-task', is_body: 0, tree_root: 0, quad: 1, cycle: 0, cycle_n: 1, body_time: -1, dur_min: 0, start_ms: null, prio: 2, done: false, done_at: null, marked: false, flag: 1, in_todo: 1, for_day: 0, created_ms: now, updated_ms: now, rev: 1, rev_dev: 'android2' }
+    ],
     notes: [], note_files: [], sessions: [], records: [], tombstones: [], memos: [], app_usage: []
   };
   let postRes = { status: 0, body: Buffer.alloc(0) };
@@ -544,11 +566,24 @@ async function runSyncAutomation(outDir) {
   try { resp = JSON.parse(postRes.body.toString('utf8')); } catch (e) {}
   await wait(700);
   const d2 = loadData();
+  let pushed = null;
+  try { pushed = JSON.parse(fs.readFileSync('/tmp/yiri_mock_push.json', 'utf8')); } catch (e) {}
+  const pushedTasks = (pushed && Array.isArray(pushed.tasks)) ? pushed.tasks : [];
+  const pFreePush = pushedTasks.find(t => t.uuid === 'pc-free-1');
+  const pOdPush = pushedTasks.find(t => t.uuid === 'pc-od-1');
+  const cPush = d2.tasks.find(t => t.uuid === 'client-push-task');
+  const cFree = d2.tasks.find(t => t.uuid === 'client-push-free');
+  const cOd = d2.tasks.find(t => t.uuid === 'client-push-od');
   log('server', {
     status: postRes.status,
-    mergedPush: d2.tasks.some(t => t.uuid === 'client-push-task'),
+    mergedPush: !!cPush,
+    mergedFree: !!(cFree && cFree.inTodo === 1 && cFree.forDay === 0),
+    mergedOdLinked: !!(cPush && cOd && cOd.srcId === cPush.id),
     responseHasDesktop: !!(resp && Array.isArray(resp.tasks) && resp.tasks.some(t => t.uuid === 'pc-task-1')),
     responseHasPhoneTask: !!(resp && Array.isArray(resp.tasks) && resp.tasks.some(t => t.uuid === 'phone-task-1')),
+    pushedFreeInTodo: pFreePush && pFreePush.in_todo,
+    pushedFreeForDay: pFreePush && pFreePush.for_day,
+    pushedOdSrcUuid: pOdPush && pOdPush.src_uuid,
     responseApp: resp && resp.app
   });
   // 服务端附件下载
@@ -574,8 +609,9 @@ async function runSyncAutomation(outDir) {
     fs.writeFileSync(path.join(outDir, 'sync-settings.png'), img.toPNG());
   } catch (e) {}
   const c = results.client || {}, sv = results.server || {}, f = results.files || {};
-  const pass = !!(c.phoneTask && c.childLinked && c.phoneNote && c.attExists && c.attBytes === 'PHONEIMG' && c.presetDeleted && c.desktopKept && c.sessionSynced && c.recordSynced &&
-    sv.status === 200 && sv.mergedPush && sv.responseHasDesktop && sv.responseHasPhoneTask &&
+  const pass = !!(c.phoneTask && c.childLinked && c.phoneFree && c.overdueLinked && c.phoneNote && c.attExists && c.attBytes === 'PHONEIMG' && c.presetDeleted && c.desktopKept && c.sessionSynced && c.recordSynced &&
+    sv.status === 200 && sv.mergedPush && sv.mergedFree && sv.mergedOdLinked && sv.responseHasDesktop && sv.responseHasPhoneTask &&
+    sv.pushedFreeInTodo === 1 && sv.pushedFreeForDay === 0 && sv.pushedOdSrcUuid === 'pc-task-1' &&
     f.fileStatus === 200 && f.fileBody === 'PCATT' && f.wrongCode === 403 && f.ping === 200 &&
     rs.hasPhone && rs.hasPush);
   results.SUMMARY = { pass };
@@ -604,6 +640,38 @@ async function runAutomation(outDir) {
   await exec('window.__yiriDemo()');
   await wait(1100);
   await cap('1-待办页');
+
+  // 待办项手机化外观 + 页头统计
+  const todoUiRes = await exec(`(() => {
+    const item = [...document.querySelectorAll('.todo-item[data-zone="today"]')].find(x => x.textContent.includes('整理错题本'));
+    const free = document.querySelector('.todo-item[data-zone="free"]');
+    const sub = (document.querySelector('.page-sub') || {}).textContent || '';
+    const chips = item ? {
+      bar: !!item.querySelector('.prio-bar'),
+      timer: (item.querySelector('button[data-action="timer"]') || {}).textContent.trim(),
+      check: !!item.querySelector('.check'),
+      meta: (item.querySelector('.todo-meta') || {}).textContent || ''
+    } : null;
+    return {
+      ok: !!(item && free && chips && chips.bar && chips.timer === '计' && chips.check && chips.meta.includes('高优先级') && chips.meta.includes('重点看概率论') && /完成\\s+\\d+\\/\\d+/.test(sub) && sub.includes('专注')),
+      sub, chips, freeTitle: free ? (free.querySelector('.todo-title') || {}).textContent : ''
+    };
+  })()`);
+  log('TODO_UI', todoUiRes);
+
+  // 待办页跟随时间轴选中的日期（昨日→今日待办为空，自由区不变）
+  const dayFollowRes = await exec(`(async () => {
+    todoTlDay = dayStart(nowMs()) - DAY; todoTlScrolledKey = ''; renderPageOnly();
+    await new Promise(r => setTimeout(r, 200));
+    const sub = (document.querySelector('.page-sub') || {}).textContent || '';
+    const title = (document.querySelector('.panel-title') || {}).textContent || '';
+    const todayItems = document.querySelectorAll('#zoneToday .todo-item').length;
+    const freeItems = document.querySelectorAll('#zoneFree .todo-item').length;
+    todoTlDay = dayStart(nowMs()); todoTlScrolledKey = ''; renderPageOnly();
+    await new Promise(r => setTimeout(r, 300));
+    return { ok: sub.includes('昨天') && title.includes('昨天待办') && todayItems === 0 && freeItems === 2, sub, title, todayItems, freeItems };
+  })()`);
+  log('TODO_DAY_FOLLOW', dayFollowRes);
 
   // 待办：自由区拖到今日待办（模拟指针拖动）
   const dragRes = await exec(`(async () => {
@@ -691,9 +759,137 @@ async function runAutomation(outDir) {
     const s = window.__yiriState();
     const t = s.tasks.find(x => x.id === id);
     const inFreeZone = !!document.querySelector('.todo-item[data-todo-id="' + id + '"][data-zone="free"]');
-    return { ok: !!(t && t.inTodo === 0 && inFreeZone), inTodo: t && t.inTodo, forDay: t && t.forDay, inFreeZone };
+    return { ok: !!(t && t.inTodo === 1 && t.forDay === 0 && inFreeZone), inTodo: t && t.inTodo, forDay: t && t.forDay, inFreeZone };
   })()`);
   log('TODO_DRAG_BACK', dragBackRes);
+
+  // 待办手机式操作：快速添加（回车连续录入、行首 - 子任务）
+  const quickRes = await exec(`(async () => {
+    document.querySelector('[data-action="todo-quick-menu"]').click();
+    await new Promise(r => setTimeout(r, 200));
+    const pop = document.querySelector('.popup');
+    const btn = pop ? [...pop.querySelectorAll('button')].find(b => b.textContent.includes('快速添加')) : null;
+    if (!btn) return { ok:false, why:'no quick menu item' };
+    btn.click();
+    await new Promise(r => setTimeout(r, 250));
+    const inp = document.getElementById('qaInput');
+    inp.value = '快速添加一';
+    inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await new Promise(r => setTimeout(r, 350));
+    inp.value = '- 快速添加子';
+    inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await new Promise(r => setTimeout(r, 350));
+    const tip = (document.getElementById('qaTip') || {}).textContent || '';
+    const rows = document.querySelectorAll('#qaList .qa-row').length;
+    document.getElementById('qaDone').click();
+    await new Promise(r => setTimeout(r, 400));
+    const s = window.__yiriState();
+    const p = s.tasks.find(t => t.title === '快速添加一');
+    const c = s.tasks.find(t => t.title === '快速添加子');
+    const today = dayStart(Date.now());
+    return { ok: !!(p && c && p.forDay === today && p.inTodo === 1 && c.parentId === p.id && c.forDay === today && tip.includes('已添加 2 条') && rows === 2 && !document.getElementById('qaInput')), tip, rows, parentId: c && c.parentId, pId: p && p.id, childDom: !!document.querySelector('.todo-item[data-todo-id="' + (c && c.id) + '"]') };
+  })()`);
+  log('TODO_QUICK', quickRes);
+
+  // 批量粘贴多行 + 多选批量打标签 / 完成 / 删除
+  const batchRes = await exec(`(async () => {
+    document.querySelector('[data-action="todo-quick-menu"]').click();
+    await new Promise(r => setTimeout(r, 180));
+    const pop = document.querySelector('.popup');
+    const btn = pop ? [...pop.querySelectorAll('button')].find(b => b.textContent.includes('批量粘贴')) : null;
+    if (!btn) return { ok:false, why:'no batch menu item' };
+    btn.click();
+    await new Promise(r => setTimeout(r, 220));
+    document.getElementById('bpText').value = '批量甲\\n- 批量乙\\n批量丙';
+    document.getElementById('bpSave').click();
+    await new Promise(r => setTimeout(r, 450));
+    let s = window.__yiriState();
+    const a = s.tasks.find(t => t.title === '批量甲');
+    const b = s.tasks.find(t => t.title === '批量乙');
+    const c = s.tasks.find(t => t.title === '批量丙');
+    if (!a || !b || !c) return { ok:false, why:'batch items missing', a:!!a, b:!!b, c:!!c };
+    const parentOk = b.parentId === a.id && a.forDay === dayStart(Date.now());
+    const ids = [a.id, b.id, c.id];
+    document.querySelector('[data-action="todo-batch-toggle"]').click();
+    await new Promise(r => setTimeout(r, 220));
+    for (const id of ids) { document.querySelector('.todo-item[data-todo-id="' + id + '"]').click(); await new Promise(r => setTimeout(r, 180)); }
+    const selBar = (document.querySelector('.todo-sel-bar') || {}).textContent || '';
+    document.querySelector('[data-action="todo-sel-tag"]').click();
+    await new Promise(r => setTimeout(r, 220));
+    document.getElementById('btTag').value = '批量标签';
+    document.getElementById('btSave').click();
+    await new Promise(r => setTimeout(r, 420));
+    s = window.__yiriState();
+    const tagged = ids.every(id => { const x = s.tasks.find(t => t.id === id); return x && x.tag === '批量标签'; });
+    // 多选两条 → 批量完成
+    document.querySelector('[data-action="todo-batch-toggle"]').click();
+    await new Promise(r => setTimeout(r, 200));
+    for (const id of [a.id, c.id]) { document.querySelector('.todo-item[data-todo-id="' + id + '"]').click(); await new Promise(r => setTimeout(r, 180)); }
+    document.querySelector('[data-action="todo-sel-done"]').click();
+    await new Promise(r => setTimeout(r, 250));
+    const ok1 = document.getElementById('confirmOk'); if (ok1) ok1.click();
+    await new Promise(r => setTimeout(r, 500));
+    s = window.__yiriState();
+    const doneOk = !!(s.tasks.find(t => t.id === a.id).done && s.tasks.find(t => t.id === c.id).done && !s.tasks.find(t => t.id === b.id).done && s.records.filter(r => r.kind === 'done' && [a.id, c.id].includes(r.taskId)).length === 2);
+    // 多选剩下一条 → 批量删除
+    document.querySelector('[data-action="todo-batch-toggle"]').click();
+    await new Promise(r => setTimeout(r, 200));
+    document.querySelector('.todo-item[data-todo-id="' + b.id + '"]').click();
+    await new Promise(r => setTimeout(r, 180));
+    document.querySelector('[data-action="todo-sel-del"]').click();
+    await new Promise(r => setTimeout(r, 250));
+    const ok2 = document.getElementById('confirmOk'); if (ok2) ok2.click();
+    await new Promise(r => setTimeout(r, 450));
+    s = window.__yiriState();
+    const delOk = !s.tasks.find(t => t.id === b.id) && !todoSelMode;
+    // 清理测试数据
+    const q1 = s.tasks.find(t => t.title === '快速添加一');
+    const q2 = s.tasks.find(t => t.title === '快速添加子');
+    const cleanup = new Set([a.id, b.id, c.id, q1 && q1.id, q2 && q2.id].filter(Boolean));
+    S.tasks = S.tasks.filter(t => !cleanup.has(t.id));
+    S.records = S.records.filter(r => !cleanup.has(r.taskId));
+    await persist(); render();
+    return { ok: parentOk && tagged && selBar.includes('已选 3 项') && doneOk && delOk, parentOk, tagged, selBar: selBar.replace(/\\s+/g, ' ').trim().slice(0, 40), doneOk, delOk };
+  })()`);
+  log('TODO_BATCH', batchRes);
+
+  // 逾期待办：计划时段过完未完成 → 自由区红色待办；重新排时间轴 → 原任务标记已重排
+  const overdueRes = await exec(`(async () => {
+    const now = Date.now(), today = dayStart(now);
+    const src = {
+      id: uid(), title: '逾期测试任务', note: null, prio: 2, startMs: now - 2 * 3600000, durMin: 30,
+      done: false, doneAt: null, marked: false, createdMs: now - 3 * 3600000, flag: 0, srcId: 0,
+      resched: 0, backdated: 0, parentId: 0, inTodo: 1, treeRoot: 0, isBody: 0, originId: 0,
+      quad: 3, cycle: 0, cycleDays: null, cycleN: 1, bodyTime: -1, forDay: today, lastDoneMs: 0,
+      tag: '测试', memoId: 0, ord: 0, cycInto: 0
+    };
+    S.tasks.push(src); await persist();
+    const n = await ensureOverdue();
+    await new Promise(r => setTimeout(r, 300));
+    const copy = window.__yiriState().tasks.find(t => t.srcId === src.id);
+    const copyDom = copy ? document.querySelector('.todo-item.overdue[data-todo-id="' + copy.id + '"]') : null;
+    const overdueVisual = !!(copyDom && copyDom.querySelector('.todo-warn'));
+    const copySnap = copy ? { flag: copy.flag, forDay: copy.forDay, inTodo: copy.inTodo, uuid: copy.uuid, srcId: copy.srcId } : null;
+    let editOk = false;
+    if (copy) {
+      openTodoEditor(copy, {});
+      await new Promise(r => setTimeout(r, 260));
+      document.getElementById('tdDate').value = fmtDateInput(dayStart(now) + DAY);
+      document.getElementById('tdTime').value = '09:00';
+      document.getElementById('tdSave').click();
+      await new Promise(r => setTimeout(r, 500));
+      const s2 = window.__yiriState();
+      const c2 = s2.tasks.find(t => t.id === copy.id);
+      const sr2 = s2.tasks.find(t => t.id === src.id);
+      editOk = !!(c2 && c2.startMs != null && c2.flag === 0 && c2.backdated === 0 && sr2 && sr2.resched === 1);
+    }
+    const clean = new Set([src.id, copy && copy.id].filter(Boolean));
+    S.tasks = S.tasks.filter(t => !clean.has(t.id));
+    S.records = S.records.filter(r => !clean.has(r.taskId));
+    await persist(); render();
+    return { ok: n >= 1 && !!(copySnap && copySnap.flag === 1 && copySnap.forDay === 0 && copySnap.inTodo === 1 && copySnap.srcId === src.id && String(copySnap.uuid || '').endsWith('@od')) && overdueVisual && editOk, n, flag: copySnap && copySnap.flag, forDay: copySnap && copySnap.forDay, uuidOd: copySnap && String(copySnap.uuid || '').endsWith('@od'), overdueVisual, editOk };
+  })()`);
+  log('OVERDUE', overdueRes);
 
   // 计时：开始 → 暂停 → 继续 → 停止，写入专注记录
   const timerRes = await exec(`(async () => {
@@ -875,16 +1071,105 @@ async function runAutomation(outDir) {
     await new Promise(r => setTimeout(r, 500));
     const pimg = document.querySelector('#modalRoot img');
     const previewOk = !!(pimg && pimg.naturalWidth > 0);
+    let zoomOk = false;
+    if (pimg) {
+      pimg.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 150));
+      zoomOk = pimg.classList.contains('zoomed');
+      pimg.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 100));
+      zoomOk = zoomOk && !pimg.classList.contains('zoomed');
+    }
     closeModal();
-    return { cardOk, loaded: !!(img && img.naturalWidth > 0), previewOk, src: img ? img.getAttribute('src').slice(0, 20) : '' };
+    return { cardOk, loaded: !!(img && img.naturalWidth > 0), previewOk, zoomOk, src: img ? img.getAttribute('src').slice(0, 20) : '' };
   })()`);
   log('ATTACH', attRes);
   await cap('9b-笔记页-附件图片');
 
-  // 一日时间轴
+  // 笔记附件：PDF 内置阅读器 / 文本查看器（从列表直接打开）
+  const pdfFile = path.join(outDir, '_doc_test.pdf');
+  fs.writeFileSync(pdfFile, Buffer.from('JVBERi0xLjMKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSCj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9CYXNlRm9udCAvSGVsdmV0aWNhIC9FbmNvZGluZyAvV2luQW5zaUVuY29kaW5nIC9OYW1lIC9GMSAvU3VidHlwZSAvVHlwZTEgL1R5cGUgL0ZvbnQKPj4KZW5kb2JqCjMgMCBvYmoKPDwKL0NvbnRlbnRzIDcgMCBSIC9NZWRpYUJveCBbIDAgMCAzMDAgMTgwIF0gL1BhcmVudCA2IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9QYWdlTW9kZSAvVXNlTm9uZSAvUGFnZXMgNiAwIFIgL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL0F1dGhvciAoYW5vbnltb3VzKSAvQ3JlYXRpb25EYXRlIChEOjIwMjYxMjI0MjA1NDA1KzA4JzAwJykgL0NyZWF0b3IgKGFub255bW91cykgL0tleXdvcmRzICgpIC9Nb2REYXRlIChEOjIwMjYxMjI0MjA1NDA1KzA4JzAwJykgL1Byb2R1Y2VyIChSZXBvcnRMYWIgUERGIExpYnJhcnkgLSBcKG9wZW5zb3VyY2VcKSkgCiAgL1N1YmplY3QgKHVuc3BlY2lmaWVkKSAvVGl0bGUgKHVudGl0bGVkKSAvVHJhcHBlZCAvRmFsc2UKPj4KZW5kb2JqCjYgMCBvYmoKPDwKL0NvdW50IDEgL0tpZHMgWyAzIDAgUiBdIC9UeXBlIC9QYWdlcwo+PgplbmRvYmoKNyAwIG9iago8PAovRmlsdGVyIFsgL0FTQ0lJODVEZWNvZGUgL0ZsYXRlRGVjb2RlIF0gL0xlbmd0aCAxNTYKPj4Kc3RyZWFtCkdhcFFoMEU9RiwwVVxIM1RccE5ZVF5RS2s/dGM+SVAsO1cjVTFeMjNpaFBFTV8/Q1QzIUszSDM9V2tXbFRnZmxlITQ8W21LXUZVcjZ0UVg3LkttOGsuMEw/XVE9WnFaLnRqXTZRWTdrJUExPDFGQEh0Lk9CUT5USWJVTHJhYlFEVmBrdDNPKjhCc2IjYzo2NlxeXWFfXit0QU5+PmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDgKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDYxIDAwMDAwIG4gCjAwMDAwMDAwOTIgMDAwMDAgbiAKMDAwMDAwMDE5OSAwMDAwMCBuIAowMDAwMDAwMzkyIDAwMDAwIG4gCjAwMDAwMDA0NjAgMDAwMDAgbiAKMDAwMDAwMDcyMSAwMDAwMCBuIAowMDAwMDAwNzgwIDAwMDAwIG4gCnRyYWlsZXIKPDwKL0lEIApbPDMyNGZhNjk5ZTlhNzJlNDU5YTU3NDhjOTU3NmQwOGE2PjwzMjRmYTY5OWU5YTcyZTQ1OWE1NzQ4Yzk1NzZkMDhhNj5dCiUgUmVwb3J0TGFiIGdlbmVyYXRlZCBQREYgZG9jdW1lbnQgLS0gZGlnZXN0IChvcGVuc291cmNlKQoKL0luZm8gNSAwIFIKL1Jvb3QgNCAwIFIKL1NpemUgOAo+PgpzdGFydHhyZWYKMTAyNgolJUVPRgo=', 'base64'));
+  const txtFile = path.join(outDir, '_doc_test.txt');
+  fs.writeFileSync(txtFile, '一日文本附件预览测试\n第二行：内置查看器读取本地文本', 'utf8');
+  const docNoteRes = await exec(`(async () => {
+    const n = { id: uid(), title: 'PDF与文本附件', body: '测试内置阅读器', attachments: [
+      { id: 'attpdf', name: '测试文档.pdf', path: ${JSON.stringify(pdfFile)}, size: 1397, kind: 'pdf' },
+      { id: 'atttxt', name: '说明.txt', path: ${JSON.stringify(txtFile)}, size: 80, kind: 'file' }
+    ], createdMs: Date.now(), updatedMs: Date.now() };
+    S.notes.push(n); await persist(); page = 'notes'; render();
+    await new Promise(r => setTimeout(r, 450));
+    let nth = document.querySelector('.note-card[data-id="' + n.id + '"]');
+    let chip = nth ? [...nth.querySelectorAll('.file-chip')].find(x => x.textContent.includes('测试文档')) : null;
+    if (!chip) return { ok:false, why:'no pdf chip' };
+    chip.click();
+    await new Promise(r => setTimeout(r, 800));
+    const frame = document.getElementById('pdfPreviewFrame');
+    const pdfOk = !!(frame && frame.src.startsWith('yiri-att://') && document.querySelector('.modal.xwide'));
+    closeModal();
+    await new Promise(r => setTimeout(r, 150));
+    nth = document.querySelector('.note-card[data-id="' + n.id + '"]');
+    chip = nth ? [...nth.querySelectorAll('.file-chip')].find(x => x.textContent.includes('说明.txt')) : null;
+    if (!chip) return { ok:false, why:'no txt chip', pdfOk };
+    chip.click();
+    await new Promise(r => setTimeout(r, 700));
+    const txt = (document.getElementById('textPreviewBody') || {}).textContent || '';
+    const strOk = txt.includes('一日文本附件预览测试');
+    closeModal();
+    return { ok: pdfOk && strOk, pdfOk, strOk, txt: txt.slice(0, 36) };
+  })()`);
+  log('NOTEDOC', docNoteRes);
+  await cap('9c-笔记页-PDF与文本附件');
+
+  // 一日时间轴 + 编辑模式（对齐手机端：拖动改时间、拉边缘改时长、双击空白排程）
   await exec(`window.__yiriGo('day')`);
   await wait(600);
   await cap('10-一日页-时间轴');
+  await exec(`document.querySelector('[data-action="day-edit"]').click()`);
+  await wait(400);
+  await cap('10b-一日页-编辑模式');
+  const dayEditRes = await exec(`(async () => {
+    const handles = document.querySelectorAll('.tl-block.editing .tl-handle').length;
+    const s0 = window.__yiriState();
+    const t = s0.tasks.find(x => x.isBody !== 1 && x.startMs != null && !x.done && x.title.includes('深大 802'));
+    if (!t) return { ok:false, why:'no scheduled task' };
+    const before = { startMs: t.startMs, durMin: t.durMin };
+    const opt = (x, y, id) => ({ bubbles:true, cancelable:true, clientX:x, clientY:y, button:0, pointerId:id, pointerType:'mouse', isPrimary:true });
+    let block = document.querySelector('.tl-block[data-id="' + t.id + '"]');
+    let r = block.getBoundingClientRect();
+    block.dispatchEvent(new PointerEvent('pointerdown', opt(r.left + r.width / 2, r.top + r.height / 2, 21)));
+    window.dispatchEvent(new PointerEvent('pointermove', opt(r.left + r.width / 2, r.top + r.height / 2 + 30, 21)));
+    await new Promise(x => setTimeout(x, 80));
+    window.dispatchEvent(new PointerEvent('pointerup', opt(r.left + r.width / 2, r.top + r.height / 2 + 30, 21)));
+    await new Promise(x => setTimeout(x, 550));
+    const t1 = window.__yiriState().tasks.find(x => x.id === t.id);
+    const afterMove = { startMs: t1.startMs, durMin: t1.durMin };
+    block = document.querySelector('.tl-block[data-id="' + t.id + '"]');
+    const h = block.querySelector('.tl-handle.bottom');
+    const hr = h.getBoundingClientRect();
+    h.dispatchEvent(new PointerEvent('pointerdown', opt(hr.left + hr.width / 2, hr.top + 5, 22)));
+    window.dispatchEvent(new PointerEvent('pointermove', opt(hr.left + hr.width / 2, hr.top + 5 + 15, 22)));
+    await new Promise(x => setTimeout(x, 80));
+    window.dispatchEvent(new PointerEvent('pointerup', opt(hr.left + hr.width / 2, hr.top + 5 + 15, 22)));
+    await new Promise(x => setTimeout(x, 550));
+    const t2 = window.__yiriState().tasks.find(x => x.id === t.id);
+    const afterResize = { startMs: t2.startMs, durMin: t2.durMin };
+    const tl = document.querySelector('#page .tl');
+    const tr = tl.getBoundingClientRect();
+    tl.dispatchEvent(new MouseEvent('dblclick', { bubbles:true, cancelable:true, clientX:tr.left + 240, clientY:tr.top + 13 * 60 + 4 }));
+    await new Promise(x => setTimeout(x, 300));
+    const modalTitle = (document.querySelector('.modal h2') || {}).textContent || '';
+    const timeVal = (document.getElementById('tdTime') || {}).value || '';
+    closeModal();
+    document.querySelector('[data-action="day-edit"]').click();
+    await new Promise(x => setTimeout(x, 350));
+    const stillEditing = document.querySelectorAll('.tl-block.editing').length;
+    const movedMin = Math.round((afterMove.startMs - before.startMs) / 60000);
+    return {
+      ok: handles >= 4 && movedMin === 30 && afterMove.durMin === before.durMin && afterResize.startMs === afterMove.startMs && Math.round(afterResize.durMin - afterMove.durMin) === 15 && modalTitle.includes('排到时间轴') && timeVal.startsWith('13:') && stillEditing === 0,
+      handles, before, afterMove, afterResize, movedMin, modalTitle, timeVal, stillEditing
+    };
+  })()`);
+  log('DAYEDIT', dayEditRes);
 
   // 悬浮窗：同时两个任务都在
   const floatRes = await exec(`(async () => {
@@ -958,14 +1243,16 @@ async function runAutomation(outDir) {
   log('SAVE', { tasks: saved.tasks.length, notes: saved.notes.length, floatEnabled: !!saved.settings.floatEnabled, version: saved.version });
 
   // 汇总
-  const pass = !!(dragRes && dragRes.ok) && !!(dragBackRes && dragBackRes.ok) && !!(tlDay && tlDay.blocks > 0 && tlDay.nowLine && tlDay.tabs === 4 && tlDay.scrollTop > 0) &&
+  const pass = !!(todoUiRes && todoUiRes.ok) && !!(dayFollowRes && dayFollowRes.ok) &&
+    !!(dragRes && dragRes.ok) && !!(dragBackRes && dragBackRes.ok) && !!(quickRes && quickRes.ok) && !!(batchRes && batchRes.ok) && !!(overdueRes && overdueRes.ok) &&
+    !!(tlDay && tlDay.blocks > 0 && tlDay.nowLine && tlDay.tabs === 4 && tlDay.scrollTop > 0) && !!(dayEditRes && dayEditRes.ok) &&
     !!(tl3 && tl3.cols === 3) && !!(tlWeek && tlWeek.cols === 7 && tlWeek.scrollTop > 0) && !!(tlMonth && tlMonth.cells >= 28 && tlMonth.bars >= 1) &&
     !!(tlPlan && tlPlan.hasPlan && tlPlan.grouped > 0 && tlPlan.byTime > 0) && !!(tlBack && tlBack.blocks > 0) &&
     !!(timerRes && timerRes.ok) && !!(completeRes && completeRes.ok) && !!(swipeDone && swipeDone.marked && !swipeDone.done && swipeDone.doneRecs === 0) &&
     !!(cascadeRes && cascadeRes.allMarked && cascadeRes.doneRecs === 0) && !!(menuRes && menuRes.done && menuRes.hasConfirm) && !!(dragTaskRes && dragTaskRes.parentId === dragTaskRes.expected) &&
-    !!(noteRes && noteRes.created && noteRes.filtered === 1 && noteRes.marks > 0) && !!(attRes && attRes.loaded && attRes.previewOk) &&
+    !!(noteRes && noteRes.created && noteRes.filtered === 1 && noteRes.marks > 0) && !!(attRes && attRes.loaded && attRes.previewOk && attRes.zoomOk) && !!(docNoteRes && docNoteRes.ok) &&
     !!(floatCompleteRes && floatCompleteRes.done && (floatCompleteRes.bodyMarked === null || floatCompleteRes.bodyMarked === true) && floatCompleteRes.uiDone) &&
-    !!(setRes && setRes.afterHour === 8 && setRes.width === 440 && setRes.opacity === 0.6) && !!(floatStyle && floatStyle.width === 440 && Math.abs(Number(floatStyle.opacity) - 0.6) < 0.02) && saved.notes.length >= 3;
+    !!(setRes && setRes.afterHour === 8 && setRes.width === 440 && setRes.opacity === 0.6) && !!(floatStyle && floatStyle.width === 440 && Math.abs(Number(floatStyle.opacity) - 0.6) < 0.02) && saved.notes.length >= 4;
   results.SUMMARY = { pass };
   console.log('TEST SUMMARY pass=' + pass);
   try { fs.writeFileSync(path.join(outDir, 'test-results.json'), JSON.stringify(results, null, 2), 'utf8'); } catch (e) {}
