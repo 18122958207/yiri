@@ -624,10 +624,15 @@ class TimelineView @JvmOverloads constructor(
     }
 
     private fun drawColumnTitle(canvas: Canvas, text: String, l: Float, r: Float, y: Float) {
-        val x = l + dp(5f)
-        val avail = r - x - dp(2f)
+        // 标题跟着这一栏的宽度走：在栏内居中，窄了就省略号截断，拖动分隔线时一起变
+        val avail = (r - l - dp(6f)).coerceAtLeast(dp(10f))
         val t = TextUtils.ellipsize(text, subPaint, avail, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(t, x, y, subPaint)
+        val tw = subPaint.measureText(t)
+        val x = l + ((r - l) - tw) / 2f
+        canvas.save()
+        canvas.clipRect(l, 0f, r, padTop)
+        canvas.drawText(t, x.coerceAtLeast(l + dp(1f)), y, subPaint)
+        canvas.restore()
     }
 
     /** 文字用的同色（加深一点，白底上看得清） */
