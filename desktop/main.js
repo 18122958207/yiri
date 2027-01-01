@@ -7,7 +7,7 @@ const sync = require('./sync');
 const { SyncEngine, ensureSyncData, addDiffTombstones, maxUpdatedMs, exportSyncJson, mergeSyncJson, findAttachment, genUuid } = sync;
 
 const APP_NAME = '一日';
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }
@@ -1016,7 +1016,7 @@ async function runAutomation(outDir) {
     await new Promise(r => setTimeout(r, 500));
     const s2 = window.__yiriState();
     const t2 = s2.tasks.find(x => x.id === t.id);
-    return { labels, hasConfirm, done: t2.done, marked: t2.marked };
+    return { labels, hasConfirm, done: t2.done, marked: t2.marked, noMarkItem: labels.every(x => x !== '标记' && x !== '取消标记') };
   })()`);
   log('MENUDONE', menuRes);
   await cap('7-任务页-菜单完成本体');
@@ -1134,56 +1134,150 @@ async function runAutomation(outDir) {
   log('NOTEDOC', docNoteRes);
   await cap('9c-笔记页-PDF与文本附件');
 
-  // 一日时间轴 + 编辑模式（对齐手机端：拖动改时间、拉边缘改时长、双击空白排程）
+// 一日回看页（对齐手机端：计划 / 专注·完成 / 使用三栏、周视图、环形统计、补录计时）
   await exec(`window.__yiriGo('day')`);
   await wait(600);
-  await cap('10-一日页-时间轴');
-  await exec(`document.querySelector('[data-action="day-edit"]').click()`);
-  await wait(400);
-  await cap('10b-一日页-编辑模式');
-  const dayEditRes = await exec(`(async () => {
-    const handles = document.querySelectorAll('.tl-block.editing .tl-handle').length;
-    const s0 = window.__yiriState();
-    const t = s0.tasks.find(x => x.isBody !== 1 && x.startMs != null && !x.done && x.title.includes('深大 802'));
-    if (!t) return { ok:false, why:'no scheduled task' };
+  await cap('10-一日页-回看');
+  const reviewRes = await exec(`(async () => {
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const cols = [...document.querySelectorAll('.rv-col-head span')].map(x => x.textContent);
+    const planBlocks = document.querySelectorAll('.rv-plan').length;
+    const tracks = document.querySelectorAll('.rv-track, .rv-marker').length;
+    const usage = !!document.querySelector('.rv-usage-empty');
+    const hasOldEdit = !!document.querySelector('[data-action="day-edit"]');
+    const hasEditInReview = !!document.querySelector('.todo-tl-scroll .tl-block.editing');
+    // 统计切换：完成任务 + 按优先级
+    const metricBtns = [...document.querySelectorAll('[data-action="review-metric"]')];
+    const catBtns = [...document.querySelectorAll('[data-action="review-cat"]')];
+    const doneBtn = metricBtns.find(b => b.textContent.includes('完成'));
+    if (doneBtn) doneBtn.click();
+    await wait(220);
+    const catPriBtn = [...document.querySelectorAll('[data-action="review-cat"]')].find(b => b.textContent.includes('优先级'));
+    if (catPriBtn) catPriBtn.click();
+    await wait(220);
+    const statTitle = (document.querySelector('.rv-stat-head b') || {}).textContent || '';
+    const rows = [...document.querySelectorAll('.rv-stat-row .n')].map(x => x.textContent);
+    const donutBg = getComputedStyle(document.querySelector('.rv-donut')).backgroundImage;
+    // 补录计时弹窗 + 保存
+    const sBefore = window.__yiriState().sessions.length;
+    document.querySelector('[data-action="review-backfill"]').click();
+    await wait(280);
+    const modalTitle = (document.querySelector('.modal h2') || {}).textContent || '';
+    const bfItems = document.querySelectorAll('.bf-item').length;
+    const bfDefault = (document.getElementById('bfTitle') || {}).value || '';
+    const titleInput = document.getElementById('bfTitle');
+    const startInput = document.getElementById('bfStart');
+    const durInput = document.getElementById('bfDur');
+    if (titleInput && startInput && durInput) {
+      titleInput.value = '补录专注测试';
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+      startInput.value = '08:00';
+      durInput.value = '20';
+      document.getElementById('bfSave').click();
+      await wait(650);
+    }
+    const sAfter = window.__yiriState().sessions;
+    const savedSession = sAfter.length === sBefore + 1 && sAfter.some(x => x.title === '补录专注测试' && Number(x.durMs) === 20 * 60000);
+    // 周视图
+    const weekBtn = document.querySelector('[data-action="review-view"][data-view="1"]');
+    if (weekBtn) weekBtn.click();
+    await wait(380);
+    const weekCols = document.querySelectorAll('.rv-week-col').length;
+    const weekHint = (document.querySelector('.review-bar-hint') || {}).textContent || '';
+    const weekBackfill = !!document.querySelector('[data-action="review-backfill"]');
+    const weekStat = (document.querySelector('.rv-stat-head b') || {}).textContent || '';
+    const weekTracks = document.querySelectorAll('.rv-wtrack, .rv-wdot').length;
+    return {
+      ok: cols.join('|') === '|计划|专注 · 完成|使用' && planBlocks > 0 && tracks > 0 && usage && !hasOldEdit && !hasEditInReview &&
+        statTitle === '今日统计' && rows.some(x => x.includes('优先级')) && donutBg.includes('gradient') &&
+        modalTitle.includes('补录') && bfItems > 0 && bfDefault.length > 0 && savedSession &&
+        weekCols === 7 && weekHint.includes('每列左') && weekTracks > 0 && !weekBackfill && weekStat === '本周统计',
+      cols, planBlocks, tracks, usage, hasOldEdit, hasEditInReview, statTitle, rows, donutBg: donutBg.slice(0, 48),
+      modalTitle, bfItems, bfDefault, savedSession, weekCols, weekHint, weekTracks, weekBackfill, weekStat
+    };
+  })()`);
+  log('REVIEW', reviewRes);
+  await cap('10b-一日页-周视图');
+  await exec(`document.querySelector('[data-action="review-view"][data-view="0"]').click()`);
+  await wait(350);
+  await exec(`(() => { const bs = document.querySelectorAll('[data-action="review-metric"]'); if (bs[1]) bs[1].click(); })()`);
+  await wait(220);
+  await cap('10c-一日页-统计切换');
+
+  // 待办时间轴编辑模式（对齐手机端：编辑在待办页日视图，拖动改时间、拉边缘改时长、双击空白排程）
+  await exec(`window.__yiriGo('todo')`);
+  await wait(450);
+  const todoEditRes = await exec(`(async () => {
+    const dayTab = document.querySelector('[data-action="todo-tl-view"][data-view="0"]');
+    if (dayTab) { dayTab.click(); await new Promise(r => setTimeout(r, 260)); }
+    const beforeEditing = document.querySelectorAll('.todo-tl-scroll .tl-block.editing').length;
+    const editBtn = document.querySelector('[data-action="todo-edit"]');
+    if (!editBtn) return { ok: false, why: 'no todo edit button' };
+    editBtn.click();
+    await new Promise(r => setTimeout(r, 350));
+    const editScroll = document.querySelector('.todo-tl-scroll').scrollTop;
+    const day = todoTlDayNow();
+    const handles = document.querySelectorAll('.todo-tl-scroll .tl-block.editing .tl-handle').length;
+    const list = todoTlTasks(day).filter(x => !x.done);
+    const t = list.find(x => x.title.includes('深大 802')) || list[0];
+    if (!t) return { ok: false, why: 'no scheduled task', handles };
     const before = { startMs: t.startMs, durMin: t.durMin };
-    const opt = (x, y, id) => ({ bubbles:true, cancelable:true, clientX:x, clientY:y, button:0, pointerId:id, pointerType:'mouse', isPrimary:true });
-    let block = document.querySelector('.tl-block[data-id="' + t.id + '"]');
+    const opt = (x, y, id) => ({ bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: id, pointerType: 'mouse', isPrimary: true });
+    let block = document.querySelector('.todo-tl-scroll .tl-block[data-id="' + t.id + '"]');
+    if (!block) return { ok: false, why: 'no block', handles, before };
+    block.scrollIntoView({ block: 'center' });
+    await new Promise(r => setTimeout(r, 130));
     let r = block.getBoundingClientRect();
     block.dispatchEvent(new PointerEvent('pointerdown', opt(r.left + r.width / 2, r.top + r.height / 2, 21)));
-    window.dispatchEvent(new PointerEvent('pointermove', opt(r.left + r.width / 2, r.top + r.height / 2 + 30, 21)));
-    await new Promise(x => setTimeout(x, 80));
-    window.dispatchEvent(new PointerEvent('pointerup', opt(r.left + r.width / 2, r.top + r.height / 2 + 30, 21)));
-    await new Promise(x => setTimeout(x, 550));
+    window.dispatchEvent(new PointerEvent('pointermove', opt(r.left + r.width / 2, r.top + r.height / 2 + 28, 21)));
+    await new Promise(x => setTimeout(x, 90));
+    window.dispatchEvent(new PointerEvent('pointerup', opt(r.left + r.width / 2, r.top + r.height / 2 + 28, 21)));
+    await new Promise(x => setTimeout(x, 620));
     const t1 = window.__yiriState().tasks.find(x => x.id === t.id);
     const afterMove = { startMs: t1.startMs, durMin: t1.durMin };
-    block = document.querySelector('.tl-block[data-id="' + t.id + '"]');
+    block = document.querySelector('.todo-tl-scroll .tl-block[data-id="' + t.id + '"]');
+    block.scrollIntoView({ block: 'center' });
+    await new Promise(r => setTimeout(r, 130));
     const h = block.querySelector('.tl-handle.bottom');
+    if (!h) return { ok: false, why: 'no bottom handle', handles, before, afterMove };
     const hr = h.getBoundingClientRect();
     h.dispatchEvent(new PointerEvent('pointerdown', opt(hr.left + hr.width / 2, hr.top + 5, 22)));
     window.dispatchEvent(new PointerEvent('pointermove', opt(hr.left + hr.width / 2, hr.top + 5 + 15, 22)));
-    await new Promise(x => setTimeout(x, 80));
+    await new Promise(x => setTimeout(x, 90));
     window.dispatchEvent(new PointerEvent('pointerup', opt(hr.left + hr.width / 2, hr.top + 5 + 15, 22)));
-    await new Promise(x => setTimeout(x, 550));
+    await new Promise(x => setTimeout(x, 620));
     const t2 = window.__yiriState().tasks.find(x => x.id === t.id);
     const afterResize = { startMs: t2.startMs, durMin: t2.durMin };
-    const tl = document.querySelector('#page .tl');
+    const tl = document.querySelector('.todo-tl-scroll .tl');
+    tl.scrollIntoView({ block: 'center' });
+    await new Promise(r => setTimeout(r, 130));
     const tr = tl.getBoundingClientRect();
-    tl.dispatchEvent(new MouseEvent('dblclick', { bubbles:true, cancelable:true, clientX:tr.left + 240, clientY:tr.top + 13 * 60 + 4 }));
-    await new Promise(x => setTimeout(x, 300));
-    const modalTitle = (document.querySelector('.modal h2') || {}).textContent || '';
+    tl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: tr.left + 240, clientY: tr.top + 5 * 56 + 4 }));
+    await new Promise(x => setTimeout(x, 330));
+    const modal = document.querySelector('.modal');
+    const modalTitle = ((modal && modal.querySelector('h2')) || {}).textContent || '';
     const timeVal = (document.getElementById('tdTime') || {}).value || '';
+    const expected = fmtTime(day + 5 * 3600000);
     closeModal();
-    document.querySelector('[data-action="day-edit"]').click();
-    await new Promise(x => setTimeout(x, 350));
-    const stillEditing = document.querySelectorAll('.tl-block.editing').length;
+    document.querySelector('[data-action="todo-edit"]').click();
+    await new Promise(x => setTimeout(x, 360));
+    const stillEditing = document.querySelectorAll('.todo-tl-scroll .tl-block.editing').length;
     const movedMin = Math.round((afterMove.startMs - before.startMs) / 60000);
     return {
-      ok: handles >= 4 && movedMin === 30 && afterMove.durMin === before.durMin && afterResize.startMs === afterMove.startMs && Math.round(afterResize.durMin - afterMove.durMin) === 15 && modalTitle.includes('排到时间轴') && timeVal.startsWith('13:') && stillEditing === 0,
-      handles, before, afterMove, afterResize, movedMin, modalTitle, timeVal, stillEditing
+      ok: beforeEditing === 0 && editScroll > 0 && handles >= 4 && movedMin === 30 && afterMove.durMin === before.durMin &&
+        afterResize.startMs === afterMove.startMs && Math.round(afterResize.durMin - afterMove.durMin) === 15 &&
+        modalTitle.includes('排到时间轴') && timeVal === expected && stillEditing === 0,
+      beforeEditing, editScroll, handles, before, afterMove, afterResize, movedMin, modalTitle, timeVal, expected, stillEditing
     };
   })()`);
-  log('DAYEDIT', dayEditRes);
+  log('DAYEDIT', todoEditRes);
+  await exec(`(() => { const b = document.querySelector('[data-action="todo-tl-now"]'); if (b) b.click(); })()`);
+  await wait(450);
+  await exec(`document.querySelector('[data-action="todo-edit"]').click()`);
+  await wait(380);
+  await cap('1b-待办页-编辑模式');
+  await exec(`document.querySelector('[data-action="todo-edit"]').click()`);
+  await wait(280);
 
   // 悬浮窗：同时两个任务都在
   const floatRes = await exec(`(async () => {
@@ -1271,11 +1365,11 @@ async function runAutomation(outDir) {
   // 汇总
   const pass = !!(todoUiRes && todoUiRes.ok) && !!(dayFollowRes && dayFollowRes.ok) &&
     !!(dragRes && dragRes.ok) && !!(dragBackRes && dragBackRes.ok) && !!(quickRes && quickRes.ok) && !!(batchRes && batchRes.ok) && !!(overdueRes && overdueRes.ok) &&
-    !!(tlDay && tlDay.blocks > 0 && tlDay.nowLine && tlDay.tabs === 4 && tlDay.scrollTop > 0) && !!(dayEditRes && dayEditRes.ok) &&
+    !!(tlDay && tlDay.blocks > 0 && tlDay.nowLine && tlDay.tabs === 4 && tlDay.scrollTop > 0) && !!(reviewRes && reviewRes.ok) && !!(todoEditRes && todoEditRes.ok) &&
     !!(tl3 && tl3.cols === 3) && !!(tlWeek && tlWeek.cols === 7 && tlWeek.scrollTop > 0) && !!(tlMonth && tlMonth.cells >= 28 && tlMonth.bars >= 1) &&
     !!(tlPlan && tlPlan.hasPlan && tlPlan.grouped > 0 && tlPlan.byTime > 0) && !!(tlBack && tlBack.blocks > 0) &&
     !!(timerRes && timerRes.ok) && !!(completeRes && completeRes.ok) && !!(swipeDone && swipeDone.marked && !swipeDone.done && swipeDone.doneRecs === 0) &&
-    !!(cascadeRes && cascadeRes.allMarked && cascadeRes.doneRecs === 0) && !!(menuRes && menuRes.done && menuRes.hasConfirm) && !!(dragTaskRes && dragTaskRes.parentId === dragTaskRes.expected) &&
+    !!(cascadeRes && cascadeRes.allMarked && cascadeRes.doneRecs === 0) && !!(menuRes && menuRes.done && menuRes.hasConfirm && menuRes.noMarkItem) && !!(dragTaskRes && dragTaskRes.parentId === dragTaskRes.expected) &&
     !!(noteRes && noteRes.created && noteRes.filtered === 1 && noteRes.marks > 0) && !!(attRes && attRes.loaded && attRes.previewOk && attRes.zoomOk) && !!(docNoteRes && docNoteRes.ok) &&
     !!(floatCompleteRes && floatCompleteRes.done && (floatCompleteRes.bodyMarked === null || floatCompleteRes.bodyMarked === true) && floatCompleteRes.uiDone) &&
     !!(setRes && setRes.afterHour === 8 && setRes.width === 440 && setRes.opacity === 0.6 && setRes.toggleOk) && !!(floatStyle && floatStyle.width === 440 && Math.abs(Number(floatStyle.opacity) - 0.6) < 0.02) && dset.settings.overdueAuto === true && saved.notes.length >= 4;
