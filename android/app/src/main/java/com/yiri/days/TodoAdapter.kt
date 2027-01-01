@@ -74,55 +74,10 @@ class TodoAdapter(
 
         holder.itemView.setOnClickListener { onClick(t) }
 
-        // 整行长按即可拖动（不必非要按住右侧的小把手）；轻点仍是打开详情
-        var started = false
-        var downX = 0f
-        var downY = 0f
-        var hold: Runnable? = null
-        holder.itemView.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    started = false
-                    downX = e.rawX
-                    downY = e.rawY
-                    // 先抢下手势：主线程忙时 320ms 的定时器会迟到，
-                    // 只要 RecyclerView 先吃到 MOVE 就会把长按打断成 CANCEL
-                    v.parent.requestDisallowInterceptTouchEvent(true)
-                    val r = Runnable {
-                        if (!started) {
-                            started = true
-                            v.parent.requestDisallowInterceptTouchEvent(true)
-                            dragHandler.onDown(v, t, downX, downY)
-                        }
-                    }
-                    hold = r
-                    v.postDelayed(r, 280)
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (started) dragHandler.onMove(e.rawX, e.rawY)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    hold?.let { v.removeCallbacks(it) }
-                    hold = null
-                    v.parent.requestDisallowInterceptTouchEvent(false)
-                    if (started) {
-                        dragHandler.onUp(e.rawX, e.rawY)
-                    } else {
-                        v.performClick()
-                    }
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    hold?.let { v.removeCallbacks(it) }
-                    hold = null
-                    if (started) dragHandler.onCancel()
-                    v.parent.requestDisallowInterceptTouchEvent(false)
-                    true
-                }
-                else -> false
-            }
+        // 整行不拦触摸：列表要能正常上下滚。拖动请按右侧 ⋮⋮ 手柄，长按整行弹菜单。
+        holder.itemView.setOnLongClickListener {
+            onLongClick(t)
+            true
         }
 
         holder.grip.setOnClickListener { onLongClick(t) }

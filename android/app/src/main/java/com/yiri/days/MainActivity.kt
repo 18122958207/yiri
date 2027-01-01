@@ -10,7 +10,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -27,7 +31,7 @@ import kotlin.math.max
 
 class MainActivity : AppCompatActivity() {
 
-    private enum class Page { TODO, TREE, REVIEW, SETTINGS }
+    private enum class Page { TODO, TREE, MEMO, REVIEW, SETTINGS }
 
     private lateinit var store: Store
     private lateinit var timeline: TimelineView
@@ -82,6 +86,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageReview: View
     private lateinit var pageSettings: View
     private lateinit var pageTree: View
+    private lateinit var pageMemo: View
+    private lateinit var memoBox: LinearLayout
+    private lateinit var tvMemoSub: TextView
+    private lateinit var tvMemoEmpty: TextView
+    private lateinit var etMemoSearch: EditText
+    private var memoQuery = ""
+    private lateinit var memoDrag: MemoDrag
+    private val memoCards = HashMap<Long, View>()
     private var tvTreeSub: TextView? = null
     private var treeGhost: TextView? = null
     private var dragBody: Task? = null
@@ -242,8 +254,12 @@ class MainActivity : AppCompatActivity() {
             zoneAtFn = { x, y -> dropZoneAt(x, y) }
         )
 
+        // 跟手浮层、环菜单提前建好（拖动只改可见性与位置），避免触摸回调里改视图树
+        runCatching { todoDrag.prepare() }
+        runCatching { ensureRing() }
+
         adapter = TodoAdapter(
-            onClick = { t -> TaskDialog.show(this, store, t, day, ::onDataChanged) },
+            onClick = { t -> TaskDialog.show(this, store, t, day, ::onDataChanged, onLocateMemo = ::locateMemo) },
             onLongClick = { t -> todoMenu(t) },
             onTimer = { t -> startTimerFor(t) },
             onDone = { t -> completeTask(t) },
@@ -292,6 +308,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         timer = FloatingTimer(this, findViewById(R.id.root), ::refresh)
+
+        memoDrag = MemoDrag(this, findViewById(R.id.root))
+        memoDrag.onDrop = { m, text -> addTaskFromMemo(m, text) }
+        runCatching { memoDrag.prepare() }
+        findViewById<View>(R.id.btnMemoAdd).setOnClickListener { memoDialog(null) }
 
         applySplit()
         applyAccent()
@@ -396,20 +417,42 @@ class MainActivity : AppCompatActivity() {
         btnDueDone.setOnClickListener { finishDue() }
 
         pageTree = findViewById(R.id.pageTree)
+        pageMemo = findViewById(R.id.pageMemo)
+        memoBox = findViewById(R.id.memoBox)
+        tvMemoSub = findViewById(R.id.tvMemoSub)
+        tvMemoEmpty = findViewById(R.id.tvMemoEmpty)
+        etMemoSearch = findViewById(R.id.etMemoSearch)
+        etMemoSearch.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s?.toString()?.trim() ?: ""
+                if (q != memoQuery) {
+                    memoQuery = q
+                    refreshMemo()
+                }
+            }
+        })
+        findViewById<View>(R.id.btnMemoClear).setOnClickListener {
+            etMemoSearch.setText("")
+            memoQuery = ""
+            refreshMemo()
+        }
         tvTreeSub = findViewById(R.id.tvTreeSub)
 
         boxCopyLeft = findViewById(R.id.boxCopyLeft)
 
         navInds = listOf(
-            findViewById(R.id.indTodo), findViewById(R.id.indTree),
+            findViewById(R.id.indTodo), findViewById(R.id.indTree), findViewById(R.id.indMemo),
             findViewById(R.id.indReview), findViewById(R.id.indSettings)
         )
         navLabels = listOf(
-            findViewById(R.id.tvNavTodo), findViewById(R.id.tvNavTree),
+            findViewById(R.id.tvNavTodo), findViewById(R.id.tvNavTree), findViewById(R.id.tvNavMemo),
             findViewById(R.id.tvNavReview), findViewById(R.id.tvNavSettings)
         )
         findViewById<View>(R.id.navTodo).setOnClickListener { switchPage(Page.TODO) }
         findViewById<View>(R.id.navTree).setOnClickListener { switchPage(Page.TREE) }
+        findViewById<View>(R.id.navMemo).setOnClickListener { switchPage(Page.MEMO) }
         findViewById<View>(R.id.navReview).setOnClickListener { switchPage(Page.REVIEW) }
         findViewById<View>(R.id.navSettings).setOnClickListener { switchPage(Page.SETTINGS) }
     }
@@ -423,6 +466,7 @@ class MainActivity : AppCompatActivity() {
         pageReview.visibility = if (p == Page.REVIEW) View.VISIBLE else View.GONE
         pageSettings.visibility = if (p == Page.SETTINGS) View.VISIBLE else View.GONE
         pageTree.visibility = if (p == Page.TREE) View.VISIBLE else View.GONE
+        pageMemo.visibility = if (p == Page.MEMO) View.VISIBLE else View.GONE
         navInds.forEachIndexed { i, v ->
             v.visibility = if (i == p.ordinal) View.VISIBLE else View.INVISIBLE
         }
@@ -434,6 +478,7 @@ class MainActivity : AppCompatActivity() {
         if (p == Page.SETTINGS) safeBuildSettings()
         if (p == Page.REVIEW) refreshReview()
         if (p == Page.TREE) refreshTree()
+        if (p == Page.MEMO) refreshMemo()
     }
 
     private fun applyAccent() {
@@ -564,9 +609,21 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- 待办快捷操作 ----------------
 
+    /** 悬浮窗只有一个：跨应用那个面板开着就带上计时，不再另起一个小方块 */
+    private fun syncTimerFloat() {
+        runCatching {
+            if (FloatNow.isShown()) {
+                timer.hide()
+                FloatNow.refresh()
+            } else {
+                timer.sync()
+            }
+        }
+    }
+
     private fun startTimerFor(t: Task) {
         TimerMan.start(this, t.id, t.title)
-        timer.show()
+        syncTimerFloat()
         Toast.makeText(this, "开始计时：${t.title}", Toast.LENGTH_SHORT).show()
     }
 
@@ -575,6 +632,7 @@ class MainActivity : AppCompatActivity() {
         if (TimerMan.isActive(this) && TimerMan.taskId(this) == t.id) {
             TimerMan.stop(this)
             timer.hide()
+            runCatching { FloatNow.refresh() }
         }
         val old = t
         pushUndo("已标记完成") { store.restoreSnapshot(old) }
@@ -608,14 +666,18 @@ class MainActivity : AppCompatActivity() {
     private fun taskActions(t: Task) {
         val s = t.startMs
         if (s == null) {
+            val memo = if (t.memoId > 0) store.memoById(t.memoId) else null
+            val items = ArrayList(listOf("计时", "完成", "修改", "删除"))
+            if (memo != null) items.add("定位到备忘")
             AlertDialog.Builder(this)
                 .setTitle(t.title)
-                .setItems(arrayOf("计时", "完成", "修改", "删除")) { _, which ->
+                .setItems(items.toTypedArray()) { _, which ->
                     when (which) {
                         0 -> startTimerFor(t)
                         1 -> completeTask(t)
-                        2 -> TaskDialog.show(this, store, t, day, ::onDataChanged)
+                        2 -> TaskDialog.show(this, store, t, day, ::onDataChanged, onLocateMemo = ::locateMemo)
                         3 -> confirmDelete(t)
+                        4 -> locateMemo(t.memoId)
                     }
                 }
                 .show()
@@ -1360,7 +1422,7 @@ class MainActivity : AppCompatActivity() {
             switchPage(Page.TODO)
             blockActions(TimelineView.Block(t.id, t.title, T.minutesOf(s), 0, 0))
         } else {
-            TaskDialog.show(this, store, t, day, ::onDataChanged)
+            TaskDialog.show(this, store, t, day, ::onDataChanged, onLocateMemo = ::locateMemo)
         }
     }
 
@@ -1411,9 +1473,16 @@ class MainActivity : AppCompatActivity() {
             if (page == Page.TODO &&
                 (boxTimeline.layoutParams as LinearLayout.LayoutParams).weight != 1f
             ) {
-                boxBottom.visibility = View.GONE
-                (boxTimeline.layoutParams as LinearLayout.LayoutParams).weight = 1f
-                splitBox.requestLayout()
+                // 等这一帧触摸处理完再改布局，避免在事件分发里重排整棵树
+                splitBox.post {
+                    if (page == Page.TODO &&
+                        (boxTimeline.layoutParams as LinearLayout.LayoutParams).weight != 1f
+                    ) {
+                        boxBottom.visibility = View.GONE
+                        (boxTimeline.layoutParams as LinearLayout.LayoutParams).weight = 1f
+                        splitBox.requestLayout()
+                    }
+                }
             }
         } else {
             hideRing()
@@ -1700,6 +1769,300 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "已复制「${t.title}」到自由区", Toast.LENGTH_SHORT).show()
     }
 
+    // ---------------- 备忘 ----------------
+
+    private fun p(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+
+    private fun col(id: Int): Int = ContextCompat.getColor(this, id)
+
+    private fun refreshMemo() {
+        memoBox.removeAllViews()
+        memoCards.clear()
+        val all = runCatching { store.memos() }.getOrDefault(emptyList())
+        val q = memoQuery.trim()
+        val list = if (q.isEmpty()) all else all.filter { m ->
+            m.title.contains(q, ignoreCase = true) ||
+                m.items().any { it.contains(q, ignoreCase = true) }
+        }
+        tvMemoEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+        tvMemoEmpty.text =
+            if (q.isNotEmpty()) "没找到含「$q」的备忘"
+            else "还没有备忘录\n点右上角 ＋ 新建一条（一行就是一个事项）"
+        tvMemoSub.text = when {
+            q.isNotEmpty() -> "找到 ${list.size} 条 · 关键词「$q」"
+            list.isEmpty() -> "一行就是一个事项，可拖到待办区"
+            else -> "${list.size} 条备忘 · 长按左侧 ⋮⋮ 可拖到下方加入待办"
+        }
+        list.forEach { memoBox.addView(memoCard(it)) }
+    }
+
+    private fun memoCard(m: Memo): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(p(12), p(10), p(10), p(8))
+            setBackgroundResource(R.drawable.bg_card)
+        }
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleHit = memoQuery.trim().let { q ->
+            q.isNotEmpty() && m.title.contains(q, ignoreCase = true)
+        }
+        head.addView(TextView(this).apply {
+            text = m.title.ifBlank { "（无标题）" }
+            textSize = 14f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(col(if (titleHit) R.color.primary else R.color.text))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(TextView(this).apply {
+            text = "${m.items().size} 项"
+            textSize = 10f
+            setTextColor(col(R.color.textDim))
+            setPadding(0, 0, p(6), 0)
+        })
+        head.addView(TextView(this).apply {
+            text = "⋯"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(col(R.color.primary))
+            width = p(30)
+            height = p(26)
+            setOnClickListener { memoMenu(m) }
+        })
+        card.addView(head)
+
+        val items = m.items()
+        if (items.isEmpty()) {
+            card.addView(TextView(this).apply {
+                text = "正文是空的，点右上角的 ⋯ 编辑"
+                textSize = 11.5f
+                setTextColor(col(R.color.textDim))
+                setPadding(0, p(6), 0, p(4))
+            })
+        }
+        items.forEach { line -> card.addView(memoItemRow(m, line)) }
+
+        card.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = p(8) }
+        memoCards[m.id] = card
+        return card
+    }
+
+    private fun memoItemRow(m: Memo, text: String): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, p(3), 0, p(3))
+        }
+        val handle = TextView(this).apply {
+            this.text = "⋮⋮"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(col(R.color.textDim))
+            width = p(26)
+            height = p(32)
+        }
+        row.addView(handle)
+        val hit = memoQuery.trim().let { q ->
+            q.isNotEmpty() && text.contains(q, ignoreCase = true)
+        }
+        row.addView(TextView(this).apply {
+            this.text = text
+            textSize = 12.5f
+            setTextColor(col(if (hit) R.color.primary else R.color.text))
+            if (hit) setTypeface(null, android.graphics.Typeface.BOLD)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(p(2), 0, p(6), 0)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(TextView(this).apply {
+            this.text = "＋"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(col(R.color.primary))
+            setBackgroundResource(R.drawable.bg_chip)
+            width = p(30)
+            height = p(26)
+            setOnClickListener { addTaskFromMemo(m, text) }
+        })
+        // 只有左侧 ⋮⋮ 手柄能拖：正文区域留给列表滚动
+        attachMemoDrag(handle, m, text)
+        return row
+    }
+
+    /** 长按一条事项开始拖动（不用系统拖拽，自己画跟手浮层） */
+    private fun attachMemoDrag(row: View, m: Memo, text: String) {
+        // row 现在是左侧的 ⋮⋮ 手柄
+        var started = false
+        var downX = 0f
+        var downY = 0f
+        var hold: Runnable? = null
+        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        row.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    started = false
+                    downX = e.rawX
+                    downY = e.rawY
+                    // 这里先不抢父级（ScrollView）的拦截权，否则在事项行上上下滑就滚不动列表
+                    val r = Runnable {
+                        if (!started) {
+                            started = true
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            memoDrag.begin(m, text, downX, downY)
+                        }
+                    }
+                    hold = r
+                    v.postDelayed(r, 300)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (started) {
+                        memoDrag.move(e.rawX, e.rawY)
+                    } else if (Math.abs(e.rawY - downY) > slop || Math.abs(e.rawX - downX) > slop) {
+                        // 手指明显移动了 → 当滚动处理，不再触发长按拖动
+                        hold?.let { v.removeCallbacks(it) }
+                        hold = null
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    hold?.let { v.removeCallbacks(it) }
+                    hold = null
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    if (started) memoDrag.end(e.rawX, e.rawY)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    hold?.let { v.removeCallbacks(it) }
+                    hold = null
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    if (started) memoDrag.cancel()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    /** 备忘的一条 → 待办区的一条任务（默认 30 分钟，可再改） */
+    private fun addTaskFromMemo(m: Memo, text: String) {
+        val title = text.trim()
+        if (title.isEmpty()) return
+        // 同一条事项已经有未完成的待办就不再重复生成，避免误点出一堆同名任务
+        val exist = runCatching {
+            store.allTasks().firstOrNull {
+                it.memoId == m.id && it.title == title && !it.done
+            }
+        }.getOrNull()
+        if (exist != null) {
+            Toast.makeText(this, "这条已经在待办区了：$title", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val id = store.addTask(title, null, 1, null, 30, inTodo = 1, memoId = m.id)
+        refresh()
+        Remind.scheduleAll(this, store)
+        syncChanged()
+        Toast.makeText(this, "已加入待办区：$title", Toast.LENGTH_SHORT).show()
+        pushUndo("已加入待办") {
+            store.deleteTask(id, title)
+            refresh()
+            syncChanged()
+        }
+    }
+
+    private fun memoMenu(m: Memo) {
+        val labels = arrayOf("编辑", "全部加入待办区", "删除")
+        AlertDialog.Builder(this)
+            .setTitle(m.title.ifBlank { "（无标题）" })
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> memoDialog(m)
+                    1 -> {
+                        var n = 0
+                        m.items().forEach { line ->
+                            store.addTask(line, null, 1, null, 30, inTodo = 1, memoId = m.id)
+                            n++
+                        }
+                        refresh()
+                        Remind.scheduleAll(this, store)
+                        syncChanged()
+                        Toast.makeText(this, "已加入待办区 $n 条", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> AlertDialog.Builder(this)
+                        .setMessage("删除备忘「${m.title}」？已经生成的任务不受影响。")
+                        .setPositiveButton("删除") { _, _ ->
+                            store.deleteMemo(m.id, m.title)
+                            refreshMemo()
+                            syncChanged()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                }
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun memoDialog(src: Memo?) {
+        val v = LayoutInflater.from(this).inflate(R.layout.dialog_memo, null, false)
+        val etTitle = v.findViewById<EditText>(R.id.etMemoTitle)
+        val etBody = v.findViewById<EditText>(R.id.etMemoBody)
+        etTitle.setText(src?.title ?: "")
+        etBody.setText(src?.body ?: "")
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(if (src == null) "新建备忘" else "编辑备忘")
+            .setView(v)
+            .setPositiveButton("保存", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val title = etTitle.text.toString().trim()
+                val body = etBody.text.toString()
+                if (title.isEmpty() && body.trim().isEmpty()) {
+                    Toast.makeText(this, "标题或正文至少写一样", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                store.saveMemo(src?.id ?: 0L, title.ifEmpty { "（无标题）" }, body)
+                refreshMemo()
+                syncChanged()
+                if (page == Page.MEMO) refreshMemo()
+                dlg.dismiss()
+            }
+        }
+        dlg.show()
+    }
+
+    /** 从任务跳回它的来源备忘：切到备忘页、滚到那条并闪一下 */
+    private fun locateMemo(memoId: Long, line: String? = null) {
+        val m = store.memoById(memoId)
+        if (m == null) {
+            Toast.makeText(this, "这条备忘已经被删掉了", Toast.LENGTH_SHORT).show()
+            return
+        }
+        switchPage(Page.MEMO)
+        refreshMemo()
+        val card = memoCards[m.id] ?: return
+        card.post {
+            runCatching {
+                val sv = pageMemo as? ScrollView
+                sv?.smoothScrollTo(0, memoBox.top + card.top - p(6))
+                val old = card.background
+                card.setBackgroundColor(Prefs.accentColor(this@MainActivity) and 0x33FFFFFF)
+                card.postDelayed({
+                    runCatching { card.background = old }
+                }, 1600)
+            }
+        }
+        Toast.makeText(this, "已定位到备忘：${m.title}", Toast.LENGTH_SHORT).show()
+    }
+
     // ---------------- 定位到时间轴 ----------------
 
     private fun locateTask(t: Task) {
@@ -1896,7 +2259,12 @@ class MainActivity : AppCompatActivity() {
             .append("状态：").append(state).append("\n")
             .append("优先级：").append(Ui.prioLabel(task.prio))
         if (!task.note.isNullOrBlank()) msg.append("\n备注：").append(task.note)
-        AlertDialog.Builder(this)
+        val fromMemo = if (task.memoId > 0) store.memoById(task.memoId) else null
+        if (fromMemo != null) {
+            msg.append("\n📝 来自备忘：").append(fromMemo.title.ifBlank { "（无标题）" })
+            msg.append("\n（点这段文字可以跳回备忘）")
+        }
+        val dlg = AlertDialog.Builder(this)
             .setTitle(task.title)
             .setMessage(msg.toString())
             .setPositiveButton("计时") { _, _ -> startTimerFor(task) }
@@ -1909,9 +2277,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("修改") { _, _ ->
-                TaskDialog.show(this, store, task, day, ::onDataChanged)
+                TaskDialog.show(this, store, task, day, ::onDataChanged, onLocateMemo = ::locateMemo)
             }
-            .show()
+            .create()
+        dlg.show()
+        if (fromMemo != null) {
+            runCatching {
+                dlg.findViewById<TextView>(android.R.id.message)?.setOnClickListener {
+                    dlg.dismiss()
+                    locateMemo(fromMemo.id)
+                }
+            }
+        }
     }
 
     private fun blockActions(b: TimelineView.Block) {
@@ -1921,7 +2298,7 @@ class MainActivity : AppCompatActivity() {
         }
         val task = store.getTask(b.id) ?: return
         val startMs = task.startMs ?: return
-        TaskDialog.show(this, store, task, day, ::onDataChanged)
+        TaskDialog.show(this, store, task, day, ::onDataChanged, onLocateMemo = ::locateMemo)
     }
 
     private fun blockActionsOld(b: TimelineView.Block) {
@@ -1934,7 +2311,7 @@ class MainActivity : AppCompatActivity() {
                 when (which) {
                     0 -> {
                         TimerMan.start(this, task.id, task.title)
-                        timer.show()
+                        syncTimerFloat()
                         Toast.makeText(this, "开始计时：${task.title}", Toast.LENGTH_SHORT).show()
                     }
                     1 -> {
@@ -1946,7 +2323,7 @@ class MainActivity : AppCompatActivity() {
                         refresh()
                         Remind.scheduleAll(this, store)
                     }
-                    2 -> TaskDialog.show(this, store, task, day, ::onDataChanged)
+                    2 -> TaskDialog.show(this, store, task, day, ::onDataChanged, onLocateMemo = ::locateMemo)
                     3 -> confirmDelete(task)
                 }
             }
@@ -1959,7 +2336,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("在 ${T.fmtTime(start)} 新建任务？")
             .setPositiveButton("新建") { _, _ ->
-                TaskDialog.show(this, store, null, day, ::onDataChanged, start)
+                TaskDialog.show(this, store, null, day, ::onDataChanged, presetStart = start, onLocateMemo = ::locateMemo)
             }
             .setNegativeButton("取消", null)
             .show()
@@ -1976,12 +2353,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun todoMenu(t: Task) {
+        val items = ArrayList(listOf("修改", "删除"))
+        if (t.memoId > 0) items.add("定位到备忘")
         AlertDialog.Builder(this)
             .setTitle(t.title)
-            .setItems(arrayOf("修改", "删除")) { _, which ->
+            .setItems(items.toTypedArray()) { _, which ->
                 when (which) {
-                    0 -> TaskDialog.show(this, store, t, day, ::onDataChanged)
+                    0 -> TaskDialog.show(this, store, t, day, ::onDataChanged, onLocateMemo = ::locateMemo)
                     1 -> confirmDelete(t)
+                    2 -> locateMemo(t.memoId)
                 }
             }
             .show()
@@ -2237,7 +2617,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(row)
         settingsBox.addView(card)
 
-        addSection("悬浮窗（浮在别的 App 上面）")
+        addSection("悬浮窗（现在做什么 + 计时，浮在别的 App 上面）")
         addCard().let { c ->
             addRow(
                 c, "显示悬浮窗",
@@ -2246,6 +2626,7 @@ class MainActivity : AppCompatActivity() {
                 if (Prefs.floatOn(this)) {
                     Prefs.setFloatOn(this, false)
                     FloatNow.hide()
+                    syncTimerFloat()
                     safeBuildSettings()
                 } else {
                     Prefs.setFloatOn(this, true)
@@ -2258,6 +2639,7 @@ class MainActivity : AppCompatActivity() {
                             .show()
                     } else {
                         FloatNow.sync(this, store)
+                        syncTimerFloat()
                         safeBuildSettings()
                     }
                 }
@@ -2502,7 +2884,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.0", "ver") { about() }
+            addRow(c, "版本", "3.2", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -2574,6 +2956,7 @@ class MainActivity : AppCompatActivity() {
         // 停掉自己的循环，避免重建后多个定时器叠加、重复推送
         runCatching { handler.removeCallbacks(dirtyWatcher) }
         runCatching { handler.removeCallbacks(ticker) }
+        FloatNow.onTimerChanged = null
         BtSync.stopAuto()
         btReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         btReceiver = null
@@ -2862,7 +3245,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         findViewById<View>(R.id.root).post { fixSystemBarOverlap() }
         TimerMan.reconcile(this)
-        timer.sync()
+        FloatNow.onTimerChanged = { runCatching { refresh() } }
+        syncTimerFloat()
         runCatching { checkOverdue() }
         Remind.scheduleAll(this, store)
         if (!firstLoad) refresh()

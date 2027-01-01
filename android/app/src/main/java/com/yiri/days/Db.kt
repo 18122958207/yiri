@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 9
+        const val VERSION = 10
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -41,6 +41,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "body_time INTEGER DEFAULT -1," +
                 "for_day INTEGER DEFAULT 0," +
                 "last_done_ms INTEGER DEFAULT 0," +
+                "memo_id INTEGER DEFAULT 0," +
                 "uuid TEXT," +
                 "created_ms INTEGER," +
                 "updated_ms INTEGER)"
@@ -66,6 +67,15 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "uuid TEXT)"
         )
         db.execSQL(
+            "CREATE TABLE IF NOT EXISTS memos(" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "title TEXT," +
+                "body TEXT," +
+                "created_ms INTEGER," +
+                "updated_ms INTEGER," +
+                "uuid TEXT)"
+        )
+        db.execSQL(
             "CREATE TABLE IF NOT EXISTS tombstones(" +
                 "uuid TEXT PRIMARY KEY," +
                 "kind TEXT," +
@@ -77,6 +87,15 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS memos(" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "title TEXT," +
+                "body TEXT," +
+                "created_ms INTEGER," +
+                "updated_ms INTEGER," +
+                "uuid TEXT)"
+        )
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS tombstones(" +
                 "uuid TEXT PRIMARY KEY," +
@@ -94,8 +113,13 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
             "cycle" to "INTEGER DEFAULT 0", "cycle_days" to "TEXT",
             "cycle_n" to "INTEGER DEFAULT 1", "body_time" to "INTEGER DEFAULT -1",
             "for_day" to "INTEGER DEFAULT 0", "last_done_ms" to "INTEGER DEFAULT 0",
+            "memo_id" to "INTEGER DEFAULT 0",
             "uuid" to "TEXT",
             "created_ms" to "INTEGER", "updated_ms" to "INTEGER"
+        ))
+        ensure(db, "memos", mapOf(
+            "title" to "TEXT", "body" to "TEXT",
+            "created_ms" to "INTEGER", "updated_ms" to "INTEGER", "uuid" to "TEXT"
         ))
         ensure(db, "sessions", mapOf(
             "task_id" to "INTEGER DEFAULT 0", "title" to "TEXT",

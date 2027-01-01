@@ -104,7 +104,8 @@ class Store private constructor(appCtx: Context) {
         bodyTime = c.getInt(c.getColumnIndexOrThrow("body_time")),
         forDay = c.getLong(c.getColumnIndexOrThrow("for_day")),
         lastDoneMs = c.getLong(c.getColumnIndexOrThrow("last_done_ms")),
-        tag = c.getString(c.getColumnIndexOrThrow("tag"))
+        tag = c.getString(c.getColumnIndexOrThrow("tag")),
+        memoId = c.getLong(c.getColumnIndexOrThrow("memo_id"))
     )
 
     private fun query(sql: String, args: Array<String>): List<Task> {
@@ -191,13 +192,15 @@ class Store private constructor(appCtx: Context) {
         forDay: Long = 0,
         originId: Long = 0,
         uuid: String? = null,
-        tag: String? = null
+        tag: String? = null,
+        memoId: Long = 0
     ): Long {
         val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
             put("title", title)
             put("note", note)
             put("tag", tag?.takeIf { it.isNotBlank() })
+            put("memo_id", memoId)
             put("prio", prio)
             if (startMs == null) putNull("start_ms") else put("start_ms", startMs)
             put("dur_min", durMin)
@@ -228,6 +231,77 @@ class Store private constructor(appCtx: Context) {
             addRecord("create", id, title, now, if (startMs == null) "加入待办" else "安排在 ${T.fmtTime(startMs)}")
         }
         return id
+    }
+
+    // ---------------- 备忘录 ----------------
+
+    fun memos(): List<Memo> {
+        val list = ArrayList<Memo>()
+        read.rawQuery("SELECT * FROM memos ORDER BY updated_ms DESC, _id DESC", null).use { c ->
+            while (c.moveToNext()) list.add(memoOf(c))
+        }
+        return list
+    }
+
+    fun memoById(id: Long): Memo? {
+        if (id <= 0) return null
+        read.rawQuery("SELECT * FROM memos WHERE _id = ?", arrayOf(id.toString())).use { c ->
+            return if (c.moveToFirst()) memoOf(c) else null
+        }
+    }
+
+    private fun memoOf(c: Cursor) = Memo(
+        id = c.getLong(c.getColumnIndexOrThrow("_id")),
+        title = c.getString(c.getColumnIndexOrThrow("title")) ?: "",
+        body = c.getString(c.getColumnIndexOrThrow("body")) ?: "",
+        createdMs = c.getLong(c.getColumnIndexOrThrow("created_ms")),
+        updatedMs = c.getLong(c.getColumnIndexOrThrow("updated_ms")),
+        uuid = c.getString(c.getColumnIndexOrThrow("uuid"))
+    )
+
+    /** 新建（id=0）或修改一条备忘录 */
+    fun saveMemo(id: Long, title: String, body: String): Long {
+        val now = System.currentTimeMillis()
+        return if (id <= 0) {
+            val cv = ContentValues().apply {
+                put("title", title)
+                put("body", body)
+                put("created_ms", now)
+                put("updated_ms", now)
+                put("uuid", T.uuid())
+            }
+            write.insert("memos", null, cv)
+        } else {
+            val cv = ContentValues().apply {
+                put("title", title)
+                put("body", body)
+                put("updated_ms", now)
+            }
+            write.update("memos", cv, "_id = ?", arrayOf(id.toString()))
+            addRecord("memo", 0, title, now, "修改备忘录")
+            id
+        }
+    }
+
+    fun deleteMemo(id: Long, title: String) {
+        val uuid = runCatching {
+            var u = ""
+            read.rawQuery("SELECT uuid FROM memos WHERE _id = ?", arrayOf(id.toString())).use { c ->
+                if (c.moveToFirst()) u = c.getString(0) ?: ""
+            }
+            u
+        }.getOrDefault("")
+        write.delete("memos", "_id = ?", arrayOf(id.toString()))
+        if (uuid.isNotBlank()) {
+            val cv = ContentValues().apply {
+                put("uuid", uuid)
+                put("kind", "memo")
+                put("deleted_ms", System.currentTimeMillis())
+            }
+            write.insertWithOnConflict("tombstones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+        // 由它生成的任务不动（任务已经是独立的一条），只是以后点不到原备忘
+        addRecord("memo", 0, title, System.currentTimeMillis(), "删除备忘录")
     }
 
     /**
@@ -507,6 +581,7 @@ class Store private constructor(appCtx: Context) {
             put("start_ms", startMs)
             putNull("end_ms")
             put("paused_ms", 0)
+            put("uuid", T.uuid())
         }
         return write.insert("sessions", null, cv)
     }
@@ -523,8 +598,8 @@ class Store private constructor(appCtx: Context) {
     /** 这条计时是否已经收尾（进程被杀时用来清理残留在 SharedPreferences 的状态） */
     fun isSessionClosed(id: Long): Boolean {
         read.rawQuery("SELECT end_ms FROM sessions WHERE _id = ?", arrayOf(id.toString())).use { c ->
-            // 行都不在了也当作已收尾，避免残留一个假悬浮窗
-            return !c.moveToFirst() || !c.isNull(0)
+            // 行都不在了也当作已收尾，避免残留一个假悬浮窗；end_ms 为 0 是脏数据，当作还没结束
+            return !c.moveToFirst() || (!c.isNull(0) && c.getLong(0) > 0L)
         }
     }
 
@@ -554,7 +629,7 @@ class Store private constructor(appCtx: Context) {
                         taskId = c.getLong(c.getColumnIndexOrThrow("task_id")),
                         title = c.getString(c.getColumnIndexOrThrow("title")) ?: "",
                         startMs = c.getLong(c.getColumnIndexOrThrow("start_ms")),
-                        endMs = if (c.isNull(endIdx)) null else c.getLong(endIdx),
+                        endMs = if (c.isNull(endIdx) || c.getLong(endIdx) <= 0L) null else c.getLong(endIdx),
                         pausedMs = c.getLong(c.getColumnIndexOrThrow("paused_ms"))
                     )
                 )
@@ -572,6 +647,7 @@ class Store private constructor(appCtx: Context) {
             put("title", title)
             put("ts_ms", ts)
             put("detail", detail)
+            put("uuid", T.uuid())
         }
         write.insert("records", null, cv)
     }
@@ -677,6 +753,7 @@ class Store private constructor(appCtx: Context) {
         put("title", o.optString("title", ""))
         put("note", if (o.isNull("note")) null else o.optString("note"))
         put("tag", if (o.isNull("tag")) null else o.optString("tag").ifBlank { null })
+        put("memo_id", o.optLong("memo_id", 0))
         put("prio", o.optInt("prio", 1))
         if (o.isNull("start_ms")) putNull("start_ms") else put("start_ms", o.getLong("start_ms"))
         put("dur_min", o.optInt("dur_min", 60))
@@ -751,6 +828,7 @@ class Store private constructor(appCtx: Context) {
                     putCol(c, "title")
                     putCol(c, "note")
                     putCol(c, "tag")
+                    putCol(c, "memo_id")
                     putCol(c, "prio")
                     putCol(c, "start_ms")
                     putCol(c, "dur_min")
@@ -782,12 +860,13 @@ class Store private constructor(appCtx: Context) {
         val sessions = JSONArray()
         read.rawQuery("SELECT * FROM sessions ORDER BY _id ASC", null).use { c ->
             while (c.moveToNext()) {
+                val ei = c.getColumnIndexOrThrow("end_ms")
                 sessions.put(JSONObject().apply {
                     put("id", c.getLong(c.getColumnIndexOrThrow("_id")))
                     put("task_id", c.getLong(c.getColumnIndexOrThrow("task_id")))
                     put("title", c.getString(c.getColumnIndexOrThrow("title")) ?: "")
                     put("start_ms", c.getLong(c.getColumnIndexOrThrow("start_ms")))
-                    put("end_ms", c.getLong(c.getColumnIndexOrThrow("end_ms")))
+                    if (c.isNull(ei)) put("end_ms", JSONObject.NULL) else put("end_ms", c.getLong(ei))
                     put("paused_ms", c.getLong(c.getColumnIndexOrThrow("paused_ms")))
                     put("uuid", c.getString(c.getColumnIndexOrThrow("uuid")) ?: "")
                     put("task_uuid", uuidMap[c.getLong(c.getColumnIndexOrThrow("task_id"))] ?: "")
@@ -812,6 +891,21 @@ class Store private constructor(appCtx: Context) {
             }
         }
         root.put("records", records)
+
+        // 备忘录：整条带上，另一台按 uuid + updated_ms 合并
+        val memos = JSONArray()
+        read.rawQuery("SELECT * FROM memos ORDER BY _id ASC", null).use { c ->
+            while (c.moveToNext()) {
+                memos.put(JSONObject().apply {
+                    putCol(c, "uuid")
+                    putCol(c, "title")
+                    putCol(c, "body")
+                    putCol(c, "created_ms")
+                    putCol(c, "updated_ms")
+                })
+            }
+        }
+        root.put("memos", memos)
 
         // 删除墓碑：告诉另一台「这条是被删了」，而不是「它没有」
         val tombs = JSONArray()
@@ -975,6 +1069,39 @@ class Store private constructor(appCtx: Context) {
                 )
             }
 
+            // 备忘录：同 uuid 取更新；对方删掉的按墓碑删
+            val memoLocal = HashMap<String, Pair<Long, Long>>()  // uuid -> (id, updated_ms)
+            read.rawQuery("SELECT _id, uuid, IFNULL(updated_ms,0) FROM memos", null).use { c ->
+                while (c.moveToNext()) {
+                    val u = c.getString(1) ?: ""
+                    if (u.isNotBlank()) memoLocal[u] = c.getLong(0) to c.getLong(2)
+                }
+            }
+            val memosIn = root.optJSONArray("memos") ?: JSONArray()
+            for (i in 0 until memosIn.length()) {
+                val o = memosIn.getJSONObject(i)
+                val uuid = o.optString("uuid", "")
+                if (uuid.isBlank()) continue
+                val incUpd = o.optLong("updated_ms", o.optLong("created_ms", 0))
+                val tomb = tombMap[uuid] ?: 0L
+                if (tomb > 0 && incUpd <= tomb) continue
+                val local = memoLocal[uuid]
+                val cv = ContentValues().apply {
+                    put("title", o.optString("title", ""))
+                    put("body", o.optString("body", ""))
+                    put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
+                    put("updated_ms", incUpd)
+                    put("uuid", uuid)
+                }
+                if (local == null) {
+                    write.insert("memos", null, cv)
+                    added++
+                } else if (incUpd > local.second) {
+                    write.update("memos", cv, "_id = ?", arrayOf(local.first.toString()))
+                    updated++
+                }
+            }
+
             val sessions = root.optJSONArray("sessions") ?: JSONArray()
             for (i in 0 until sessions.length()) {
                 val o = sessions.getJSONObject(i)
@@ -989,7 +1116,8 @@ class Store private constructor(appCtx: Context) {
                         if (!c.isNull(0)) localEnd = c.getLong(0)
                     }
                 }
-                val incEnd = if (o.isNull("end_ms")) null else o.getLong("end_ms")
+                // 0 不是合法时间戳：老版本导出的进行中计时会写成 0，这里一并当「未结束」
+                val incEnd = if (o.isNull("end_ms")) null else o.optLong("end_ms", 0L).takeIf { it > 0L }
                 if (!exists) {
                     val cv = ContentValues().apply {
                         put("task_id", tid)
@@ -1050,6 +1178,7 @@ class Store private constructor(appCtx: Context) {
             db.delete("tasks", null, null)
             db.delete("sessions", null, null)
             db.delete("records", null, null)
+            db.delete("memos", null, null)
 
             val tasks = root.optJSONArray("tasks") ?: JSONArray()
             for (i in 0 until tasks.length()) {
@@ -1061,6 +1190,19 @@ class Store private constructor(appCtx: Context) {
                 cv.put("parent_id", o.optLong("parent_id", 0))
                 cv.put("origin_id", o.optLong("origin_id", 0))
                 db.insert("tasks", null, cv)
+            }
+
+            val memos = root.optJSONArray("memos") ?: JSONArray()
+            for (i in 0 until memos.length()) {
+                val o = memos.getJSONObject(i)
+                val cv = ContentValues().apply {
+                    put("title", o.optString("title", ""))
+                    put("body", o.optString("body", ""))
+                    put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
+                    put("updated_ms", o.optLong("updated_ms", System.currentTimeMillis()))
+                    put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
+                }
+                db.insert("memos", null, cv)
             }
 
             val sessions = root.optJSONArray("sessions") ?: JSONArray()

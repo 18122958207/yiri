@@ -37,6 +37,34 @@ class TodoDrag(
 ) {
 
     private var ghost: TextView? = null
+
+    /**
+     * 跟手浮层提前建好放进去（GONE），拖动时只改文字/位置/可见性。
+     * 以前是每次起拖再 addView、松手 removeView —— 在触摸回调里改视图树，
+     * 竖向布局（手机）时偶发 FrameLayout.onMeasure 读到空子视图而闪退。
+     */
+    private val chip: TextView by lazy {
+        TextView(act).apply {
+            textSize = 13f
+            maxWidth = dp(210f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(ContextCompat.getColor(act, R.color.text))
+            setBackgroundResource(R.drawable.bg_chip_sel)
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            elevation = dp(10f).toFloat()
+            visibility = View.GONE
+        }
+    }
+
+    /** 由外面在 onCreate 里调一次，把浮层挂进 root（之后不再增删） */
+    fun prepare() {
+        if (chip.parent == null) {
+            root.addView(chip, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+    }
     private var task: Task? = null
     private var active = false
     private var hoverZone = DropKind.NONE
@@ -53,25 +81,19 @@ class TodoDrag(
         task = t
         root.getLocationOnScreen(rootLoc)
 
-        val chip = TextView(act).apply {
-            text = t.title
-            textSize = 13f
-            maxWidth = dp(210f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setTextColor(ContextCompat.getColor(act, R.color.text))
-            setBackgroundResource(R.drawable.bg_chip_sel)
-            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-            elevation = dp(10f).toFloat()
-        }
+        prepare()
+        chip.text = t.title
         chip.measure(
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         ghostW = chip.measuredWidth
         ghostH = chip.measuredHeight
-        root.addView(chip, FrameLayout.LayoutParams(ghostW, ghostH))
-        ghost = chip
+        val c = chip
+        c.layoutParams = FrameLayout.LayoutParams(ghostW, ghostH)
+        c.visibility = View.VISIBLE
+        c.alpha = 1f
+        ghost = c
         hoverZone = DropKind.NONE
         onDragState(true)
         // 起拖瞬间待办区正在收起，scroll 高度还没更新，先别滚，等布局稳定
@@ -147,7 +169,7 @@ class TodoDrag(
 
     private fun cleanup() {
         val was = active
-        ghost?.let { root.removeView(it) }
+        ghost?.visibility = View.GONE
         ghost = null
         task = null
         active = false

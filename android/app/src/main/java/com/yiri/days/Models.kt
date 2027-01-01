@@ -42,8 +42,26 @@ data class Task(
     /** 周期任务本体：最近一次完成的时刻 */
     val lastDoneMs: Long = 0,
     /** 标签（如「数学」），用于按分类看已安排的任务，null/空 = 未分类 */
-    val tag: String? = null
+    val tag: String? = null,
+    /** 由哪条备忘录的事项生成，0 = 不是来自备忘 */
+    val memoId: Long = 0
 )
+
+/** 备忘录：正文一行 = 一个「事项」，可拖到待办区变成任务 */
+data class Memo(
+    val id: Long,
+    val title: String,
+    val body: String,
+    val createdMs: Long,
+    val updatedMs: Long,
+    val uuid: String? = null
+) {
+    /** 正文里所有非空行 */
+    fun items(): List<String> = body
+        .replace("\r\n", "\n")
+        .replace("\\n", "\n")   // 兼容从别处粘进来、带字面 \n 的文本
+        .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+}
 
 data class Session(
     val id: Long,

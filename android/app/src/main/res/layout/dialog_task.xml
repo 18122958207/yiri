@@ -54,6 +54,19 @@
             android:textColor="@color/text"
             android:importantForAutofill="no" />
 
+        <TextView
+            android:id="@+id/tvMemoLink"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:textSize="11.5sp"
+            android:textColor="@color/primary"
+            android:visibility="gone" />
+
         <HorizontalScrollView
             android:id="@+id/scrollTags"
             android:layout_width="match_parent"

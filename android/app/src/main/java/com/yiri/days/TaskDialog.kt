@@ -30,13 +30,15 @@ object TaskDialog {
         parentId: Long = 0,
         treeRoot: Int = 0,
         inTodo: Int = 1,
-        onSaved: ((Task?, Long) -> Unit)? = null
+        onSaved: ((Task?, Long) -> Unit)? = null,
+        onLocateMemo: ((Long) -> Unit)? = null
     ) {
         val v = LayoutInflater.from(act).inflate(R.layout.dialog_task, null, false)
         val etTitle = v.findViewById<EditText>(R.id.etTitle)
         val etNote = v.findViewById<EditText>(R.id.etNote)
         val etDur = v.findViewById<EditText>(R.id.etDur)
         val etTag = v.findViewById<EditText>(R.id.etTag)
+        val tvMemoLink = v.findViewById<TextView>(R.id.tvMemoLink)
         val tagChips = v.findViewById<LinearLayout>(R.id.tagChips)
         val tvTime = v.findViewById<TextView>(R.id.tvTime)
         val btnDate = v.findViewById<TextView>(R.id.btnPickDate)
@@ -46,6 +48,7 @@ object TaskDialog {
         val p1 = v.findViewById<TextView>(R.id.p1)
         val p2 = v.findViewById<TextView>(R.id.p2)
 
+        var dlgRef: androidx.appcompat.app.AlertDialog? = null
         var selStart: Long? = src?.startMs ?: presetStart
         var prio: Int = src?.prio ?: 1
         var dur: Int = src?.durMin ?: 60
@@ -85,6 +88,19 @@ object TaskDialog {
             }
         }
         renderTagChips()
+
+        // 这条任务是从某条备忘拖出来的：给一个跳回去的入口
+        if (src != null && src.memoId > 0 && onLocateMemo != null) {
+            val memo = runCatching { store.memoById(src.memoId) }.getOrNull()
+            if (memo != null) {
+                tvMemoLink.visibility = android.view.View.VISIBLE
+                tvMemoLink.text = "📝 来自备忘「${memo.title.ifBlank { "（无标题）" }}」 · 点这里跳过去"
+                tvMemoLink.setOnClickListener {
+                    dlgRef?.dismiss()
+                    onLocateMemo.invoke(src.memoId)
+                }
+            }
+        }
 
         fun renderPrio() {
             listOf(p0, p1, p2).forEachIndexed { i, tv ->
@@ -196,6 +212,7 @@ object TaskDialog {
                 dlg.dismiss()
             }
         }
+        dlgRef = dlg
         dlg.show()
     }
 }

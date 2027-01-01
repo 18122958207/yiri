@@ -43,18 +43,26 @@ object FloatNow {
     private var tagView: TextView? = null
     private var titleView: TextView? = null
     private var subView: TextView? = null
+    private var timerRow: LinearLayout? = null
+    private var timerText: TextView? = null
     private var params: WindowManager.LayoutParams? = null
     private var appCtx: Context? = null
 
     private var store: Store? = null
     private var collapsed = false
     private var shown = false
+    private var tickCount = 0
+
+    /** 悬浮窗里暂停/停止计时后，通知界面刷新 */
+    var onTimerChanged: (() -> Unit)? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
-            runCatching { render() }
-            handler.postDelayed(this, 15_000)
+            tickCount++
+            runCatching { renderTimer() }
+            if (tickCount % 15 == 0) runCatching { render() }
+            handler.postDelayed(this, 1000)
         }
     }
 
@@ -128,6 +136,46 @@ object FloatNow {
         topRow.addView(close)
         card!!.addView(topRow)
 
+        // 计时行：跟「现在该做什么」放在同一个悬浮窗里，有计时才出现
+        timerRow = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(0, (4 * d).toInt(), 0, (1 * d).toInt())
+        }
+        timerText = TextView(c).apply {
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(c, R.color.primary))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val btnPause = TextView(c).apply {
+            text = "⏸"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(c, R.color.primary))
+            background = roundBg(ContextCompat.getColor(c, R.color.panel), 10f * d)
+            setPadding((8 * d).toInt(), (2 * d).toInt(), (8 * d).toInt(), (2 * d).toInt())
+            setOnClickListener { toggleTimerPause() }
+        }
+        val btnStop = TextView(c).apply {
+            text = "■"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            background = roundBg(ContextCompat.getColor(c, R.color.panel), 10f * d)
+            setPadding((8 * d).toInt(), (2 * d).toInt(), (8 * d).toInt(), (2 * d).toInt())
+            setOnClickListener { stopTimer(false) }
+            setOnLongClickListener { stopTimer(true); true }
+        }
+        timerRow!!.addView(timerText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        timerRow!!.addView(btnPause, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = (6 * d).toInt() })
+        timerRow!!.addView(btnStop, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = (4 * d).toInt() })
+        card!!.addView(timerRow)
+
         titleView = TextView(c).apply {
             setTextColor(ContextCompat.getColor(c, R.color.text))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -191,6 +239,7 @@ object FloatNow {
         }
         shown = true
         collapsed = false
+        tickCount = 0
         attachTouch()
         applyStyle()
         applyMode()
@@ -210,6 +259,8 @@ object FloatNow {
         tagView = null
         titleView = null
         subView = null
+        timerRow = null
+        timerText = null
         params = null
         shown = false
     }
@@ -328,6 +379,46 @@ object FloatNow {
         }
     }
 
+    // ---------- 计时 ----------
+
+    private fun renderTimer() {
+        val c = appCtx ?: return
+        val row = timerRow ?: return
+        if (!TimerMan.isActive(c)) {
+            row.visibility = View.GONE
+            return
+        }
+        row.visibility = View.VISIBLE
+        val paused = TimerMan.isPaused(c)
+        val t = TimerMan.title(c)
+        timerText?.text = (if (paused) "⏸ " else "⏱ ") + T.fmtDur(TimerMan.elapsed(c)) +
+            (if (t.isBlank()) "" else " · " + t)
+    }
+
+    private fun toggleTimerPause() {
+        val c = appCtx ?: return
+        if (!TimerMan.isActive(c)) return
+        if (TimerMan.isPaused(c)) TimerMan.resume(c) else TimerMan.pause(c)
+        renderTimer()
+        onTimerChanged?.invoke()
+    }
+
+    private fun stopTimer(complete: Boolean) {
+        val c = appCtx ?: return
+        if (!TimerMan.isActive(c)) return
+        val taskId = TimerMan.taskId(c)
+        val title = TimerMan.title(c)
+        val ms = TimerMan.stop(c)
+        if (complete && taskId > 0) Store.of(c).setDone(taskId, true, title)
+        renderTimer()
+        render()
+        onTimerChanged?.invoke()
+        runCatching {
+            android.widget.Toast.makeText(c, "计时结束 · 用时 " + T.fmtMinutes((ms / 60000).toInt()),
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // ---------- 文案 ----------
 
     private fun render() {
@@ -372,6 +463,8 @@ object FloatNow {
                 sub = if (plan.isEmpty()) "点开App排一下今天" else "已完成 $doneCount 项，休息一下"
             }
         }
+
+        renderTimer()
 
         tagView?.text = tag
         titleView?.text = title
