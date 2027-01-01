@@ -115,7 +115,7 @@ class DiaryActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun setTop(title: String, addAction: (() -> Unit)? = null) {
+    private fun setTop(title: String, addAction: (() -> Unit)? = null, onChangePw: (() -> Unit)? = null) {
         topBar.removeAllViews()
         val back = TextView(this).apply {
             text = "‹ 我的"
@@ -132,6 +132,16 @@ class DiaryActivity : AppCompatActivity() {
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(col(R.color.text))
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (onChangePw != null) {
+            topBar.addView(TextView(this).apply {
+                text = "修改密码"
+                textSize = 13.5f
+                setTextColor(Prefs.accentColor(this@DiaryActivity))
+                setPadding(dp(6), dp(5), dp(6), dp(5))
+                isClickable = true
+                setOnClickListener { onChangePw() }
+            })
+        }
         if (addAction != null) {
             topBar.addView(TextView(this).apply {
                 text = "＋ 写日记"
@@ -156,6 +166,7 @@ class DiaryActivity : AppCompatActivity() {
         // 指纹解锁：从本机安全存储恢复日记密钥；没有则退回密码解锁
         if (!DiaryCrypto.restoreKey(this)) {
             unlocked = false
+            Toast.makeText(this, "请用新密码解锁", Toast.LENGTH_SHORT).show()
             showLock()
             return
         }
@@ -247,7 +258,7 @@ class DiaryActivity : AppCompatActivity() {
                 Toast.makeText(this, "密码错误", Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
-        if (hasFingerprint()) {
+        if (hasFingerprint() && DiaryCrypto.canRestoreKey(this)) {
             box.addView(plainBtn("指纹解锁") { startFingerprint() })
             content.postDelayed({ if (!unlocked && state == STATE_LOCK) startFingerprint() }, 300)
         }
@@ -257,7 +268,7 @@ class DiaryActivity : AppCompatActivity() {
     private fun showList() {
         state = STATE_LIST
         unlocked = true
-        setTop("日记") { openEditor(null) }
+        setTop("日记", { openEditor(null) }, { showChangePassword() })
         content.removeAllViews()
         val list = store.list()
         if (list.isEmpty()) {
@@ -379,6 +390,54 @@ class DiaryActivity : AppCompatActivity() {
                     }
                     .setNegativeButton("取消", null)
                     .show()
+            }
+        }
+    }
+
+    private fun showChangePassword() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        fun pwEdit(hint: String) = EditText(this).apply {
+            this.hint = hint
+            textSize = 15f
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(col(R.color.text))
+            setHintTextColor(col(R.color.textDim))
+        }
+        val oldEt = pwEdit("原密码")
+        val newEt = pwEdit("新密码（至少 4 位）")
+        val reEt = pwEdit("确认新密码")
+        box.addView(oldEt)
+        box.addView(newEt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        box.addView(reEt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("修改密码")
+            .setView(box)
+            .setPositiveButton("确定", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val oldPw = oldEt.text.toString()
+            val newPw = newEt.text.toString()
+            val rePw = reEt.text.toString()
+            when {
+                newPw.length < 4 -> Toast.makeText(this, "密码至少 4 位", Toast.LENGTH_SHORT).show()
+                newPw != rePw -> Toast.makeText(this, "两次密码不一致", Toast.LENGTH_SHORT).show()
+                newPw == oldPw -> Toast.makeText(this, "新密码不能与原密码相同", Toast.LENGTH_SHORT).show()
+                !DiaryLock.verify(this, oldPw) -> Toast.makeText(this, "原密码错误", Toast.LENGTH_SHORT).show()
+                store.changePassword(oldPw, newPw) -> {
+                    DiaryCrypto.unlock(newPw)
+                    DiaryCrypto.remember(this)
+                    SyncRouter.request(this, Store.of(this))
+                    Toast.makeText(this, "密码已修改", Toast.LENGTH_SHORT).show()
+                    dlg.dismiss()
+                    showList()
+                }
+                else -> Toast.makeText(this, "修改失败", Toast.LENGTH_SHORT).show()
             }
         }
     }

@@ -2023,6 +2023,8 @@ class Store private constructor(appCtx: Context) {
             }
         }
         root.put("diaries", diaries)
+        // 日记密码凭据（加盐校验值）：另一台收到后不用再单独设置密码；改密码后随同步更新
+        runCatching { DiaryLock.credentialJson(ctx)?.let { root.put("diary_auth", it) } }
 
         // 删除墓碑：告诉另一台「这条是被删了」，而不是「它没有」
         val tombs = JSONArray()
@@ -2094,6 +2096,8 @@ class Store private constructor(appCtx: Context) {
         // 凡是走「同步合并」的数据，先核对同步协议 / 能力；不兼容直接拦住，不写库
         val compat = SyncCompat.checkJson(root)
         if (!compat.ok) throw SyncCompat.VersionBlockedException(compat.message)
+        // 先接住对方的日记密码凭据：新设备不用再设置密码，改密码后旧密码在这里失效
+        runCatching { root.optJSONObject("diary_auth")?.let { DiaryLock.applyCredential(ctx, it) } }
         val uuidToId = HashMap<String, Long>()
         read.rawQuery("SELECT _id, uuid FROM tasks", null).use { c ->
             while (c.moveToNext()) uuidToId[c.getString(1) ?: ""] = c.getLong(0)

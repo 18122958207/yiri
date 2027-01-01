@@ -48,6 +48,10 @@ object DiaryCrypto {
 
     fun hasKey(): Boolean = key != null
 
+    fun canRestoreKey(c: Context): Boolean =
+        c.applicationContext.getSharedPreferences(DiaryLock.SP, Context.MODE_PRIVATE)
+            .getString("wrapped_key", null) != null
+
     /** 用 Android Keystore 里的本地密钥把派生密钥包一份存起来，供指纹解锁时恢复（不存明文密码） */
     fun remember(c: Context) {
         val k = key ?: return
@@ -207,6 +211,61 @@ class DiaryStore(c: Context) {
         return del > 0
     }
 
+    /** 修改日记密码：用旧密码解开全部日记，再用新密码重新加密，并更新本机密码凭据（同步后另一台自动跟随） */
+    fun changePassword(oldPw: String, newPw: String): Boolean {
+        if (!DiaryLock.verify(ctx, oldPw)) return false
+        if (newPw.length < 4) return false
+        val w = db.writableDatabase
+        val rows = ArrayList<LongArray>()
+        val plains = ArrayList<String>()
+        DiaryCrypto.unlock(oldPw)
+        w.rawQuery("SELECT _id, rev FROM diary ORDER BY _id ASC", null).use { c ->
+            while (c.moveToNext()) rows.add(longArrayOf(c.getLong(0), c.getLong(1)))
+        }
+        val encs = ArrayList<String>()
+        w.rawQuery("SELECT enc FROM diary ORDER BY _id ASC", null).use { c ->
+            while (c.moveToNext()) encs.add(c.getString(0) ?: "")
+        }
+        if (rows.size != encs.size) return false
+        for (enc in encs) {
+            val plain = DiaryCrypto.decrypt(enc) ?: run {
+                DiaryCrypto.unlock(oldPw)
+                return false
+            }
+            plains.add(plain)
+        }
+        DiaryCrypto.unlock(newPw)
+        val newEncs = ArrayList<String>()
+        for (plain in plains) {
+            val e = DiaryCrypto.encrypt(plain) ?: run {
+                DiaryCrypto.unlock(oldPw)
+                return false
+            }
+            newEncs.add(e)
+        }
+        val now = System.currentTimeMillis()
+        w.beginTransaction()
+        try {
+            for (i in rows.indices) {
+                val cv = ContentValues().apply {
+                    put("enc", newEncs[i])
+                    put("updated_ms", now + i)
+                    put("rev", rows[i][1] + 1)
+                    put("rev_dev", dev())
+                }
+                w.update("diary", cv, "_id=?", arrayOf(rows[i][0].toString()))
+            }
+            w.setTransactionSuccessful()
+        } catch (_: Throwable) {
+            w.endTransaction()
+            DiaryCrypto.unlock(oldPw)
+            return false
+        }
+        w.endTransaction()
+        DiaryLock.setPassword(ctx, newPw)
+        return true
+    }
+
     /** 把 v3.36 独立 yiri_diary.db 里的旧日记加密后迁进主库，成功后删掉旧库 */
     fun migrateLegacy(): Int {
         val oldFile = ctx.getDatabasePath("yiri_diary.db")
@@ -256,30 +315,82 @@ class DiaryStore(c: Context) {
     }
 }
 
-/** 日记密码（加盐哈希） */
+/** 日记密码：PBKDF2 校验值，可随同步下发到另一台设备（不需要重新设置密码） */
 object DiaryLock {
     const val SP = "yiri_diary_lock"
     private const val K_SALT = "salt"
     private const val K_HASH = "hash"
+    private const val K_ALGO = "algo"
+    private const val K_VER = "ver"
+    private const val ITERATIONS = 100_000
 
     private fun sp(c: Context) = c.applicationContext.getSharedPreferences(SP, Context.MODE_PRIVATE)
 
     fun isSetUp(c: Context): Boolean = sp(c).getString(K_HASH, null) != null
 
-    fun setPassword(c: Context, password: String) {
+    fun version(c: Context): Long = sp(c).getLong(K_VER, 0L)
+
+    fun setPassword(c: Context, password: String): Long {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-        sp(c).edit().putString(K_SALT, salt).putString(K_HASH, hash(salt, password)).commit()
+        val hash = pbkdf2(salt, password)
+        val ver = maxOf(System.currentTimeMillis(), version(c) + 1)
+        sp(c).edit()
+            .putString(K_SALT, salt)
+            .putString(K_HASH, hash)
+            .putString(K_ALGO, "pbkdf2")
+            .putLong(K_VER, ver)
+            .remove("wrapped_key")
+            .commit()
+        return ver
     }
 
     fun verify(c: Context, password: String): Boolean {
         val p = sp(c)
         val salt = p.getString(K_SALT, null) ?: return false
         val saved = p.getString(K_HASH, null) ?: return false
-        val test = hash(salt, password)
+        val algo = p.getString(K_ALGO, "sha256")
+        val test = if (algo == "pbkdf2") pbkdf2(salt, password) else legacyHash(salt, password)
         return MessageDigest.isEqual(saved.toByteArray(), test.toByteArray())
     }
 
-    private fun hash(salt: String, password: String): String {
+    /** 导出给同步的密码凭据：只有加盐校验值，不含明文密码 */
+    fun credentialJson(c: Context): JSONObject? {
+        if (!isSetUp(c)) return null
+        val p = sp(c)
+        return JSONObject().apply {
+            put("salt", p.getString(K_SALT, "") ?: "")
+            put("hash", p.getString(K_HASH, "") ?: "")
+            put("algo", p.getString(K_ALGO, "sha256") ?: "sha256")
+            put("ver", p.getLong(K_VER, 0L))
+        }
+    }
+
+    /** 收到对方的密码凭据：比本机新就覆盖本机密码设置；新设备直接接管，不用再设置 */
+    fun applyCredential(c: Context, o: JSONObject): Boolean {
+        val hash = o.optString("hash", "")
+        val salt = o.optString("salt", "")
+        if (hash.isBlank() || salt.isBlank()) return false
+        val inVer = o.optLong("ver", 0L)
+        val p = sp(c)
+        val localSet = p.getString(K_HASH, null) != null
+        if (localSet && inVer <= p.getLong(K_VER, 0L)) return false
+        p.edit()
+            .putString(K_SALT, salt)
+            .putString(K_HASH, hash)
+            .putString(K_ALGO, o.optString("algo", "sha256"))
+            .putLong(K_VER, inVer)
+            .remove("wrapped_key")
+            .commit()
+        return true
+    }
+
+    private fun pbkdf2(salt: String, password: String): String {
+        val spec = PBEKeySpec(password.toCharArray(), salt.toByteArray(Charsets.UTF_8), ITERATIONS, 256)
+        val raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        return raw.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun legacyHash(salt: String, password: String): String {
         val md = MessageDigest.getInstance("SHA-256")
         return md.digest((salt + ":" + password).toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }

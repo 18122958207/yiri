@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.37.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.38.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -865,7 +865,7 @@ class ShotTest {
             println("FLOATLOGIC ok=$ok")
 
             // 实际弹出悬浮窗卡片截图（避开启始/结束边界时间）
-            if (now0 - d0 > 25 * 60_000L && d0 + T.DAY - now0 > 2 * 3600_000L) {
+            if (now0 - d0 > 45 * 60_000L && d0 + T.DAY - now0 > 45 * 60_000L) {
                 val fs = Store.of(ctx)
                 fs.addTask("英语 · 真题精读（同时段）", null, 1, now0 - 12 * 60_000L, 60, tag = "英语")
                 fs.addTask("数学 · 高数强化（同时段）", null, 1, now0 - 6 * 60_000L, 60, tag = "数学")
