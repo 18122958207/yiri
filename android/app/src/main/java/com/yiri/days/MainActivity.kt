@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var boxRList: View
     private lateinit var gapMid: View
     private var btStatusView: TextView? = null
+    private var lanStatusView: TextView? = null
     private var btPending: (() -> Unit)? = null
     private lateinit var adapter: TodoAdapter
     private lateinit var rv: RecyclerView
@@ -590,7 +591,29 @@ class MainActivity : AppCompatActivity() {
     private fun onDataChanged() {
         refresh()
         Remind.scheduleAll(this, store)
-        BtSync.nudge()
+        syncChanged()
+    }
+
+    /** 任何改动之后都往两个通道推一次：蓝牙（近距离）+ 同一 WiFi（局域网） */
+    private fun syncChanged() {
+        runCatching { BtSync.nudge() }
+        if (Prefs.lanSync(this)) runCatching { WifiSync.nudge() }
+    }
+
+    private fun startLanSync() {
+        if (!Prefs.lanSync(this)) return
+        WifiSync.onStatus = { msg -> runOnUiThread { setLanStatus(msg) } }
+        WifiSync.onMerged = { msg ->
+            runOnUiThread {
+                setLanStatus(msg)
+                refresh()
+            }
+        }
+        WifiSync.start(this, store)
+    }
+
+    private fun setLanStatus(msg: String) {
+        runCatching { lanStatusView?.text = msg }
     }
 
     private fun refresh() {
@@ -925,7 +948,7 @@ class MainActivity : AppCompatActivity() {
         refreshTree()
         refreshTodo()
         Remind.scheduleAll(this, store)
-        BtSync.nudge()
+        syncChanged()
     }
 
     private fun bodyActions(t: Task) {
@@ -963,7 +986,7 @@ class MainActivity : AppCompatActivity() {
                                 store.insertSnapshot(snap)
                                 kids.forEach { store.insertSnapshot(it) }
                             }
-                            refreshTree(); refreshTodo(); BtSync.nudge()
+                            refreshTree(); refreshTodo(); syncChanged()
                         }
                         .setNegativeButton("取消", null).show()
                 }
@@ -985,7 +1008,7 @@ class MainActivity : AppCompatActivity() {
             inTodo = 1, isBody = 0, originId = b.id, forDay = today
         )
         pushUndo("已放进待办") { store.deleteTask(id, b.title) }
-        refreshTree(); refreshTodo(); Remind.scheduleAll(this, store); BtSync.nudge()
+        refreshTree(); refreshTodo(); Remind.scheduleAll(this, store); syncChanged()
         Toast.makeText(
             this,
             if (start != null) "已排到 ${T.fmtTime(start)}" else "已放进待办区",
@@ -1016,9 +1039,12 @@ class MainActivity : AppCompatActivity() {
                     if (!store.cycleDue(b, d)) continue
                     if (store.instanceOfDay(b.id, d) != null) continue
                     val start = if (b.bodyTime >= 0) T.at(d, b.bodyTime) else null
+                    // 实例 uuid = 本体 uuid + 日期，另一台生成的同一天实例会合并而不是重复
+                    val ou = store.uuidOfTask(b.id)
                     store.addTask(
                         b.title, b.note, b.prio, start, b.durMin,
-                        inTodo = 1, isBody = 0, originId = b.id, forDay = d
+                        inTodo = 1, isBody = 0, originId = b.id, forDay = d,
+                        uuid = if (ou.isNullOrBlank()) null else "$ou@$d"
                     )
                 }
             }
@@ -1104,7 +1130,7 @@ class MainActivity : AppCompatActivity() {
                         store.insertSnapshot(snap)
                         kids.forEach { store.insertSnapshot(it) }
                     }
-                    refreshTree(); refreshTodo(); BtSync.nudge()
+                    refreshTree(); refreshTodo(); syncChanged()
                 }
                 .setNegativeButton("取消", null).show()
             DropKind.CANCEL -> Toast.makeText(this, "已取消", Toast.LENGTH_SHORT).show()
@@ -1606,7 +1632,7 @@ class MainActivity : AppCompatActivity() {
             )
             pushUndo("已复制一条") { store.deleteBody(store.getTask(newId) ?: t) }
             refreshTree()
-            BtSync.nudge()
+            syncChanged()
             Toast.makeText(this, "已复制「${t.title}」", Toast.LENGTH_SHORT).show()
             return
         }
@@ -2195,6 +2221,43 @@ class MainActivity : AppCompatActivity() {
         btStatusView = st
         settingsBox.addView(st)
 
+        addSection("同步（同一 WiFi，自动）")
+        addCard().also { c ->
+            lanStatusView = addRow(c, "局域网状态", WifiSync.statusText(this), "lan_state") {
+                if (Prefs.lanSync(this)) {
+                    startLanSync()
+                    WifiSync.nudge()
+                    Toast.makeText(this, "正在找同一 WiFi 下的另一台…", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "先打开下面的开关", Toast.LENGTH_SHORT).show()
+                }
+            }
+            addRow(c, "自动同步（WiFi）", if (Prefs.lanSync(this)) "开" else "关", "lan") {
+                val on = !Prefs.lanSync(this)
+                Prefs.setLanSync(this, on)
+                if (on) {
+                    startLanSync()
+                    WifiSync.nudge()
+                } else {
+                    WifiSync.stop()
+                }
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "已开：两台连同一个 WiFi（或手机热点）就会自动同步" else "已关",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            c.addView(TextView(this).apply {
+                text = "手机和平板连同一个 WiFi 就行，不用配对、不用点按钮；" +
+                    "改动 2 秒内推到对方，没有改动也会每 25 秒对齐一次。" +
+                    "外出没 WiFi 时，可以一台开热点、另一台连上，效果一样。配对码不同不会互传。"
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.textDim))
+                setPadding(dp(14), 0, dp(14), dp(10))
+            })
+        }.let { settingsBox.addView(it) }
+
         addSection("布局")
         addCard().also { c ->
             addRow(c, "两区比例", Prefs.ratioLabel(this), "ratio") { pickRatio() }
@@ -2310,7 +2373,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "2.3", "ver") { about() }
+            addRow(c, "版本", "2.4", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -2351,7 +2414,7 @@ class MainActivity : AppCompatActivity() {
         value: String,
         key: Any,
         onClick: () -> Unit
-    ) {
+    ): TextView {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2365,15 +2428,17 @@ class MainActivity : AppCompatActivity() {
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        row.addView(TextView(this).apply {
+        val valView = TextView(this).apply {
             text = if (value.isEmpty()) "›" else value
             textSize = 13f
             setTextColor(
                 if (value.isEmpty()) ContextCompat.getColor(this@MainActivity, R.color.textDim)
                 else Prefs.accentColor(this@MainActivity)
             )
-        })
+        }
+        row.addView(valView)
         parent.addView(row)
+        return valView
     }
 
     override fun onDestroy() {
@@ -2630,6 +2695,7 @@ class MainActivity : AppCompatActivity() {
         if (!firstLoad) refresh()
         runCatching { NowNotify.update(this, store) }
         runCatching { startAutoSync() }
+        runCatching { startLanSync() }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
     }

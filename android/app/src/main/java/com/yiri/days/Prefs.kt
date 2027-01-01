@@ -140,6 +140,22 @@ object Prefs {
         sp(c).edit().putString("peer_addr", addr).apply()
     }
 
+    /** 局域网同步开关（手机与平板连同一个 WiFi 就自动互传） */
+    fun lanSync(c: Context): Boolean = sp(c).getBoolean("lan_sync", true)
+
+    fun setLanSync(c: Context, on: Boolean) {
+        sp(c).edit().putBoolean("lan_sync", on).apply()
+    }
+
+    /** 本机标识，局域网里用来区分「这是另一台」而不是自己 */
+    fun deviceTag(c: Context): String {
+        val old = sp(c).getString("dev_tag", null)
+        if (!old.isNullOrBlank()) return old
+        val v = (100000 + (Math.random() * 899999).toInt()).toString()
+        sp(c).edit().putString("dev_tag", v).apply()
+        return v
+    }
+
     fun lastSyncAt(c: Context): Long = sp(c).getLong("last_sync", 0L)
 
     fun setLastSyncAt(c: Context, ms: Long) {

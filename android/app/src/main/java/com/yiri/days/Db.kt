@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 7
+        const val VERSION = 8
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -64,12 +64,24 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "detail TEXT," +
                 "uuid TEXT)"
         )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS tombstones(" +
+                "uuid TEXT PRIMARY KEY," +
+                "kind TEXT," +
+                "deleted_ms INTEGER)"
+        )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_start ON tasks(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_start ON sessions(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_ts ON records(ts_ms)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS tombstones(" +
+                "uuid TEXT PRIMARY KEY," +
+                "kind TEXT," +
+                "deleted_ms INTEGER)"
+        )
         ensure(db, "tasks", mapOf(
             "title" to "TEXT", "note" to "TEXT", "prio" to "INTEGER DEFAULT 1",
             "start_ms" to "INTEGER", "dur_min" to "INTEGER DEFAULT 60",

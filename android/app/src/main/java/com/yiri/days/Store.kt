@@ -33,6 +33,28 @@ class Store private constructor(appCtx: Context) {
         }
     }
 
+    /** 记一条删除墓碑：同步时另一台才知道这是"删了"，不会当成"它没有"又补回来 */
+    private fun tomb(uuid: String?) {
+        if (uuid.isNullOrBlank()) return
+        val cv = ContentValues().apply {
+            put("uuid", uuid)
+            put("kind", "task")
+            put("deleted_ms", System.currentTimeMillis())
+        }
+        runCatching {
+            write.insertWithOnConflict("tombstones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+
+    /** 按条件批量记墓碑（删本体时连带实例、子任务） */
+    private fun tombWhere(where: String, args: Array<String>) {
+        runCatching {
+            read.rawQuery("SELECT uuid FROM tasks WHERE $where", args).use { c ->
+                while (c.moveToNext()) tomb(c.getString(0))
+            }
+        }
+    }
+
     fun uuidOfTask(id: Long): String? {
         read.rawQuery("SELECT uuid FROM tasks WHERE _id = ?", arrayOf(id.toString())).use { c ->
             return if (c.moveToFirst()) c.getString(0) else null
@@ -152,7 +174,8 @@ class Store private constructor(appCtx: Context) {
         cycleN: Int = 1,
         bodyTime: Int = -1,
         forDay: Long = 0,
-        originId: Long = 0
+        originId: Long = 0,
+        uuid: String? = null
     ): Long {
         val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
@@ -181,6 +204,7 @@ class Store private constructor(appCtx: Context) {
             put("last_done_ms", 0L)
             put("created_ms", now)
             put("updated_ms", now)
+            put("uuid", uuid ?: T.uuid())
         }
         val id = write.insert("tasks", null, cv)
         if (flag == 0) {
@@ -211,7 +235,11 @@ class Store private constructor(appCtx: Context) {
                 arrayOf(t.id.toString())
             ).use { c -> if (c.moveToNext()) copies = c.getInt(0) }
             if (copies > 0) return@forEach              // 已经生成过（不论它现在在待办还是已排/已完成）
-            addTask(t.title, t.note, t.prio, null, t.durMin, flag = 1, srcId = t.id)
+            // 派生项的 uuid 用「源任务 uuid + @od」，两台各自生成时才会合并成同一条
+            addTask(
+                t.title, t.note, t.prio, null, t.durMin, flag = 1, srcId = t.id,
+                uuid = uuidOfTask(t.id)?.let { "$it@od" }
+            )
             addRecord(
                 "overdue", t.id, t.title, now,
                 "超过 ${T.fmtTime(t.startMs!!)} 的计划时间仍未完成，已自动加入待办"
@@ -380,6 +408,7 @@ class Store private constructor(appCtx: Context) {
     /** 删除任务及其所有子孙 */
     fun deleteTaskTree(t: Task) {
         childrenOf(t.id).forEach { deleteTaskTree(it) }
+        tombWhere("_id = ?", arrayOf(t.id.toString()))
         write.delete("tasks", "_id = ?", arrayOf(t.id.toString()))
         addRecord("delete", t.id, t.title, System.currentTimeMillis(), "删除任务")
     }
@@ -407,6 +436,9 @@ class Store private constructor(appCtx: Context) {
 
     /** 删除本体，连同它所有实例 */
     fun deleteBody(b: Task) {
+        tombWhere("origin_id = ?", arrayOf(b.id.toString()))
+        tombWhere("parent_id = ?", arrayOf(b.id.toString()))
+        tombWhere("_id = ?", arrayOf(b.id.toString()))
         write.delete("tasks", "origin_id = ?", arrayOf(b.id.toString()))
         write.delete("tasks", "parent_id = ?", arrayOf(b.id.toString()))
         write.delete("tasks", "_id = ?", arrayOf(b.id.toString()))
@@ -443,6 +475,7 @@ class Store private constructor(appCtx: Context) {
     }
 
     fun deleteTask(id: Long, title: String) {
+        tombWhere("_id = ?", arrayOf(id.toString()))
         write.delete("tasks", "_id = ?", arrayOf(id.toString()))
         addRecord("delete", id, title, System.currentTimeMillis(), "删除任务")
     }
@@ -595,7 +628,45 @@ class Store private constructor(appCtx: Context) {
 
     // ---------------- 备份 ----------------
 
+    /** 把游标当前行的一列原样写进 JSON（null 就写 null） */
+    private fun JSONObject.putCol(c: Cursor, col: String) {
+        val i = c.getColumnIndexOrThrow(col)
+        if (c.isNull(i)) put(col, JSONObject.NULL)
+        else when (c.getType(i)) {
+            Cursor.FIELD_TYPE_INTEGER -> put(col, c.getLong(i))
+            Cursor.FIELD_TYPE_FLOAT -> put(col, c.getDouble(i))
+            else -> put(col, c.getString(i))
+        }
+    }
+
+    /** JSON → 任务行的公共字段（导出/同步两边都用这套，避免漏列） */
+    private fun taskCv(o: JSONObject): ContentValues = ContentValues().apply {
+        put("title", o.optString("title", ""))
+        put("note", if (o.isNull("note")) null else o.optString("note"))
+        put("prio", o.optInt("prio", 1))
+        if (o.isNull("start_ms")) putNull("start_ms") else put("start_ms", o.getLong("start_ms"))
+        put("dur_min", o.optInt("dur_min", 60))
+        put("done", if (o.optBoolean("done", false)) 1 else 0)
+        if (o.isNull("done_at")) putNull("done_at") else put("done_at", o.getLong("done_at"))
+        put("flag", o.optInt("flag", 0))
+        put("resched", o.optInt("resched", 0))
+        put("backdated", o.optInt("backdated", 0))
+        put("in_todo", o.optInt("in_todo", 1))
+        put("tree_root", o.optInt("tree_root", 0))
+        put("is_body", o.optInt("is_body", 0))
+        put("quad", o.optInt("quad", 3))
+        put("cycle", o.optInt("cycle", 0))
+        put("cycle_days", if (o.isNull("cycle_days")) null else o.optString("cycle_days"))
+        put("cycle_n", o.optInt("cycle_n", 1))
+        put("body_time", o.optInt("body_time", -1))
+        put("for_day", o.optLong("for_day", 0))
+        put("last_done_ms", o.optLong("last_done_ms", 0))
+        put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
+        put("updated_ms", o.optLong("updated_ms", o.optLong("created_ms", System.currentTimeMillis())))
+    }
+
     fun exportJson(out: OutputStream) {
+        runCatching { backfillUuids() }
         val root = JSONObject()
         root.put("app", "一日")
         root.put("schema", Db.VERSION)
@@ -605,24 +676,42 @@ class Store private constructor(appCtx: Context) {
         read.rawQuery("SELECT _id, uuid FROM tasks", null).use { c ->
             while (c.moveToNext()) uuidMap[c.getLong(0)] = c.getString(1) ?: ""
         }
+
         val tasks = JSONArray()
-        allTasks().forEach { t ->
-            tasks.put(JSONObject().apply {
-                put("id", t.id)
-                put("uuid", uuidMap[t.id] ?: "")
-                put("title", t.title)
-                put("note", t.note ?: JSONObject.NULL)
-                put("prio", t.prio)
-                put("start_ms", t.startMs ?: JSONObject.NULL)
-                put("dur_min", t.durMin)
-                put("done", t.done)
-                put("done_at", t.doneAt ?: JSONObject.NULL)
-                put("created_ms", t.createdMs)
-                put("flag", t.flag)
-                put("src_id", t.srcId)
-                put("resched", t.resched)
-                put("backdated", t.backdated)
-            })
+        read.rawQuery("SELECT * FROM tasks ORDER BY _id ASC", null).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(c.getColumnIndexOrThrow("_id"))
+                val pid = c.getLong(c.getColumnIndexOrThrow("parent_id"))
+                val oid = c.getLong(c.getColumnIndexOrThrow("origin_id"))
+                tasks.put(JSONObject().apply {
+                    putCol(c, "uuid")
+                    putCol(c, "title")
+                    putCol(c, "note")
+                    putCol(c, "prio")
+                    putCol(c, "start_ms")
+                    putCol(c, "dur_min")
+                    putCol(c, "done")
+                    putCol(c, "done_at")
+                    putCol(c, "flag")
+                    putCol(c, "src_id")
+                    putCol(c, "resched")
+                    putCol(c, "backdated")
+                    putCol(c, "in_todo")
+                    putCol(c, "tree_root")
+                    putCol(c, "is_body")
+                    putCol(c, "quad")
+                    putCol(c, "cycle")
+                    putCol(c, "cycle_days")
+                    putCol(c, "cycle_n")
+                    putCol(c, "body_time")
+                    putCol(c, "for_day")
+                    putCol(c, "last_done_ms")
+                    putCol(c, "created_ms")
+                    putCol(c, "updated_ms")
+                    put("parent_uuid", uuidMap[pid] ?: "")
+                    put("origin_uuid", uuidMap[oid] ?: "")
+                })
+            }
         }
         root.put("tasks", tasks)
 
@@ -660,6 +749,19 @@ class Store private constructor(appCtx: Context) {
         }
         root.put("records", records)
 
+        // 删除墓碑：告诉另一台「这条是被删了」，而不是「它没有」
+        val tombs = JSONArray()
+        read.rawQuery("SELECT uuid, kind, deleted_ms FROM tombstones", null).use { c ->
+            while (c.moveToNext()) {
+                tombs.put(JSONObject().apply {
+                    putCol(c, "uuid")
+                    putCol(c, "kind")
+                    putCol(c, "deleted_ms")
+                })
+            }
+        }
+        root.put("tombstones", tombs)
+
         out.write(root.toString().toByteArray(Charsets.UTF_8))
         out.flush()
     }
@@ -672,69 +774,108 @@ class Store private constructor(appCtx: Context) {
     }
 
     /**
-     * 与另一台设备的数据合并（蓝牙收到对方 JSON 后调用）。
-     * 规则：同 uuid 的以 updated_ms 新的为准；没有的就插入；计时以已结束的为准。
+     * 与另一台设备的数据合并（蓝牙 / 局域网收到对方 JSON 后调用）。
+     * 规则：同 uuid 的以 updated_ms 新的为准；没有的就插入；
+     * 对方删掉的按墓碑删除（除非本地在删除之后又改过）；父子/本体关系按 uuid 重新指。
      */
     fun mergeJson(text: String): String {
         val root = JSONObject(text)
         val uuidToId = HashMap<String, Long>()
         read.rawQuery("SELECT _id, uuid FROM tasks", null).use { c ->
-            while (c.moveToNext()) c.getString(1)?.let { uuidToId[it] = c.getLong(0) }
+            while (c.moveToNext()) uuidToId[c.getString(1) ?: ""] = c.getLong(0)
         }
+        val localUpd = HashMap<Long, Long>()
+        read.rawQuery("SELECT _id, updated_ms FROM tasks", null).use { c ->
+            while (c.moveToNext()) localUpd[c.getLong(0)] = c.getLong(1)
+        }
+        val tombMap = HashMap<String, Long>()
+        read.rawQuery("SELECT uuid, deleted_ms FROM tombstones", null).use { c ->
+            while (c.moveToNext()) tombMap[c.getString(0) ?: ""] = c.getLong(1)
+        }
+
         var added = 0
         var updated = 0
+        var removed = 0
 
         write.beginTransaction()
         try {
+            // 1) 对方删掉的东西，本地跟着删（除非本地那次改动比删除更晚）
+            val tombsIn = root.optJSONArray("tombstones")
+            if (tombsIn != null) {
+                for (i in 0 until tombsIn.length()) {
+                    val o = tombsIn.getJSONObject(i)
+                    val uuid = o.optString("uuid", "")
+                    if (uuid.isBlank()) continue
+                    val del = o.optLong("deleted_ms", 0)
+                    if (del <= 0) continue
+                    val localId = uuidToId[uuid]
+                    if (localId != null) {
+                        val lu = localUpd[localId] ?: 0L
+                        if (del >= lu) {
+                            write.delete("tasks", "_id = ?", arrayOf(localId.toString()))
+                            uuidToId.remove(uuid)
+                            localUpd.remove(localId)
+                            removed++
+                        } else {
+                            continue
+                        }
+                    }
+                    if (del > (tombMap[uuid] ?: 0L)) {
+                        val cv = ContentValues().apply {
+                            put("uuid", uuid)
+                            put("kind", o.optString("kind", "task"))
+                            put("deleted_ms", del)
+                        }
+                        write.insertWithOnConflict("tombstones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                        tombMap[uuid] = del
+                    }
+                }
+            }
+
+            // 2) 任务：同 uuid 取更新的，没有就插
             val tasks = root.optJSONArray("tasks") ?: JSONArray()
             for (i in 0 until tasks.length()) {
                 val o = tasks.getJSONObject(i)
                 val uuid = o.optString("uuid", "")
                 if (uuid.isBlank()) continue
                 val incUpd = o.optLong("updated_ms", o.optLong("created_ms", 0))
+                val tomb = tombMap[uuid] ?: 0L
+                if (tomb > 0 && incUpd <= tomb) continue
                 val localId = uuidToId[uuid]
                 if (localId == null) {
-                    val cv = ContentValues().apply {
-                        put("title", o.optString("title", ""))
-                        put("note", if (o.isNull("note")) null else o.optString("note"))
-                        put("prio", o.optInt("prio", 1))
-                        if (o.isNull("start_ms")) putNull("start_ms") else put("start_ms", o.getLong("start_ms"))
-                        put("dur_min", o.optInt("dur_min", 60))
-                        put("done", if (o.optBoolean("done", false)) 1 else 0)
-                        if (o.isNull("done_at")) putNull("done_at") else put("done_at", o.getLong("done_at"))
-                        put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
-                        put("flag", o.optInt("flag", 0))
-                        put("src_id", 0)
-                        put("resched", o.optInt("resched", 0))
-                        put("backdated", o.optInt("backdated", 0))
-                        put("uuid", uuid)
-                        put("updated_ms", incUpd)
-                    }
+                    val cv = taskCv(o)
+                    cv.put("uuid", uuid)
+                    cv.put("src_id", 0)
+                    cv.put("parent_id", 0)
+                    cv.put("origin_id", 0)
                     val newId = write.insert("tasks", null, cv)
-                    if (newId > 0) { uuidToId[uuid] = newId; added++ }
-                } else {
-                    var localUpd = 0L
-                    read.rawQuery("SELECT updated_ms FROM tasks WHERE _id = ?", arrayOf(localId.toString())).use { c ->
-                        if (c.moveToFirst()) localUpd = c.getLong(0)
+                    if (newId > 0) {
+                        uuidToId[uuid] = newId
+                        localUpd[newId] = incUpd
+                        added++
                     }
-                    if (incUpd > localUpd) {
-                        val cv = ContentValues().apply {
-                            put("title", o.optString("title", ""))
-                            put("note", if (o.isNull("note")) null else o.optString("note"))
-                            put("prio", o.optInt("prio", 1))
-                            if (o.isNull("start_ms")) putNull("start_ms") else put("start_ms", o.getLong("start_ms"))
-                            put("dur_min", o.optInt("dur_min", 60))
-                            put("done", if (o.optBoolean("done", false)) 1 else 0)
-                            if (o.isNull("done_at")) putNull("done_at") else put("done_at", o.getLong("done_at"))
-                            put("flag", o.optInt("flag", 0))
-                            put("resched", o.optInt("resched", 0))
-                            put("backdated", o.optInt("backdated", 0))
-                            put("updated_ms", incUpd)
-                        }
-                        write.update("tasks", cv, "_id = ?", arrayOf(localId.toString()))
+                } else {
+                    if (incUpd > (localUpd[localId] ?: 0L)) {
+                        write.update("tasks", taskCv(o), "_id = ?", arrayOf(localId.toString()))
+                        localUpd[localId] = incUpd
                         updated++
                     }
                 }
+            }
+
+            // 3) 父子 / 本体关系：两台的 _id 不同，统一按 uuid 重新指一遍
+            for (i in 0 until tasks.length()) {
+                val o = tasks.getJSONObject(i)
+                val uuid = o.optString("uuid", "")
+                val localId = uuidToId[uuid] ?: continue
+                val pu = o.optString("parent_uuid", "")
+                val ou = o.optString("origin_uuid", "")
+                val pid = if (pu.isBlank()) 0L else (uuidToId[pu] ?: 0L)
+                val oid = if (ou.isBlank()) 0L else (uuidToId[ou] ?: 0L)
+                write.execSQL(
+                    "UPDATE tasks SET parent_id = ?, origin_id = ? WHERE _id = ?",
+                    arrayOf<Any>(pid, oid, localId)
+                )
             }
 
             val sessions = root.optJSONArray("sessions") ?: JSONArray()
@@ -800,7 +941,7 @@ class Store private constructor(appCtx: Context) {
         } finally {
             write.endTransaction()
         }
-        return "合并完成：新增 $added 条，更新 $updated 条"
+        return "同步完成：新增 $added 条，更新 $updated 条" + if (removed > 0) "，删除 $removed 条" else ""
     }
 
     fun importJson(input: InputStream): String {
@@ -816,22 +957,12 @@ class Store private constructor(appCtx: Context) {
             val tasks = root.optJSONArray("tasks") ?: JSONArray()
             for (i in 0 until tasks.length()) {
                 val o = tasks.getJSONObject(i)
-                val cv = ContentValues().apply {
-                    put("_id", o.getLong("id"))
-                    put("title", o.optString("title", ""))
-                    put("note", if (o.isNull("note")) null else o.optString("note"))
-                    put("prio", o.optInt("prio", 1))
-                    if (o.isNull("start_ms")) putNull("start_ms") else put("start_ms", o.getLong("start_ms"))
-                    put("dur_min", o.optInt("dur_min", 60))
-                    put("done", if (o.optBoolean("done", false)) 1 else 0)
-                    if (o.isNull("done_at")) putNull("done_at") else put("done_at", o.getLong("done_at"))
-                    put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
-                    put("flag", o.optInt("flag", 0))
-                    put("src_id", o.optLong("src_id", 0))
-                    put("resched", o.optInt("resched", 0))
-                    put("backdated", o.optInt("backdated", 0))
-                    put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
-                }
+                val cv = taskCv(o)
+                if (o.has("id")) cv.put("_id", o.getLong("id"))
+                cv.put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
+                cv.put("src_id", o.optLong("src_id", 0))
+                cv.put("parent_id", o.optLong("parent_id", 0))
+                cv.put("origin_id", o.optLong("origin_id", 0))
                 db.insert("tasks", null, cv)
             }
 
