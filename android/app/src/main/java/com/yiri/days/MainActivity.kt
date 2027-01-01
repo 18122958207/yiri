@@ -882,6 +882,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         WifiSync.start(this, store)
+        // 前台保活服务：息屏后继续同步（CPU + WiFi 锁）
+        SyncService.start(this)
     }
 
     internal fun setLanStatus(msg: String) {
