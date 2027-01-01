@@ -354,6 +354,8 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         setPadding(p(6), 0, p(2), 0)
     }
 
+    // 从搜索列表点进来时，保留搜索词高亮，方便在编辑界面里一眼找到命中的内容
+    val hlQ = noteQuery.trim()
     val etTitle = EditText(this).apply {
         hint = "标题"
         textSize = 16f
@@ -362,7 +364,8 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         setHintTextColor(col(R.color.textDim))
         setBackgroundResource(R.drawable.bg_edit)
         setPadding(p(12), p(10), p(12), p(10))
-        setText(src?.title ?: "")
+        val st = src?.title ?: ""
+        setText(if (hlQ.isEmpty()) st else highlightMatches(st, hlQ))
         isSingleLine = true
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
     }
@@ -373,7 +376,8 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         setHintTextColor(col(R.color.textDim))
         setBackgroundResource(R.drawable.bg_edit)
         setPadding(p(12), p(10), p(12), p(10))
-        setText(src?.body ?: "")
+        val sb = src?.body ?: ""
+        setText(if (hlQ.isEmpty()) sb else highlightMatches(sb, hlQ))
         gravity = Gravity.TOP
         minHeight = p(200)
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -603,6 +607,23 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
     noteDialog = dlg
     dlg.show()
     reloadAttach()
+    // 正文里有命中：滚到第一处命中的位置（等布局完成再滚）
+    if (hlQ.isNotEmpty()) {
+        sv.post {
+            sv.post {
+                val bodyText = etBody.text.toString()
+                val hit = bodyText.indexOf(hlQ, ignoreCase = true)
+                if (hit >= 0) {
+                    val lay = etBody.layout
+                    if (lay != null) {
+                        val line = lay.getLineForOffset(hit.coerceIn(0, bodyText.length))
+                        val y = (lay.getLineTop(line) - p(36)).coerceAtLeast(0)
+                        sv.smoothScrollTo(0, y)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** 编辑界面的附件行：缩略图（图片）或后缀块，点开查看，右侧 × 删除 */
