@@ -665,6 +665,35 @@ class Store private constructor(appCtx: Context) {
         put("updated_ms", o.optLong("updated_ms", o.optLong("created_ms", System.currentTimeMillis())))
     }
 
+    /**
+     * 数据指纹：任务改动 / 删除墓碑 / 计时 / 记录，任何一样变了它就会变。
+     * 界面侧拿它比对，就能「不管从哪个入口改的数据都补推一次」，不必给每个按钮都挂同步。
+     */
+    fun dataStamp(): Long {
+        var s = 7L
+        runCatching {
+            read.rawQuery("SELECT IFNULL(MAX(updated_ms),0), COUNT(*) FROM tasks", null).use { c ->
+                if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
+            }
+        }
+        runCatching {
+            read.rawQuery("SELECT IFNULL(MAX(deleted_ms),0), COUNT(*) FROM tombstones", null).use { c ->
+                if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
+            }
+        }
+        runCatching {
+            read.rawQuery("SELECT COUNT(*), IFNULL(SUM(end_ms + paused_ms),0) FROM sessions", null).use { c ->
+                if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
+            }
+        }
+        runCatching {
+            read.rawQuery("SELECT COUNT(*), IFNULL(MAX(ts_ms),0) FROM records", null).use { c ->
+                if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
+            }
+        }
+        return s
+    }
+
     fun exportJson(out: OutputStream) {
         runCatching { backfillUuids() }
         val root = JSONObject()
@@ -785,8 +814,17 @@ class Store private constructor(appCtx: Context) {
             while (c.moveToNext()) uuidToId[c.getString(1) ?: ""] = c.getLong(0)
         }
         val localUpd = HashMap<Long, Long>()
-        read.rawQuery("SELECT _id, updated_ms FROM tasks", null).use { c ->
-            while (c.moveToNext()) localUpd[c.getLong(0)] = c.getLong(1)
+        val localDoneAt = HashMap<Long, Long>()
+        val localLastDone = HashMap<Long, Long>()
+        read.rawQuery(
+            "SELECT _id, updated_ms, IFNULL(done_at,0), IFNULL(last_done_ms,0) FROM tasks", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                localUpd[id] = c.getLong(1)
+                localDoneAt[id] = c.getLong(2)
+                localLastDone[id] = c.getLong(3)
+            }
         }
         val tombMap = HashMap<String, Long>()
         read.rawQuery("SELECT uuid, deleted_ms FROM tombstones", null).use { c ->
@@ -854,10 +892,34 @@ class Store private constructor(appCtx: Context) {
                         localUpd[newId] = incUpd
                         added++
                     }
+                } else if (incUpd > (localUpd[localId] ?: 0L)) {
+                    write.update("tasks", taskCv(o), "_id = ?", arrayOf(localId.toString()))
+                    localUpd[localId] = incUpd
+                    localDoneAt[localId] = o.optLong("done_at", 0L)
+                    localLastDone[localId] = o.optLong("last_done_ms", 0L)
+                    updated++
                 } else {
-                    if (incUpd > (localUpd[localId] ?: 0L)) {
-                        write.update("tasks", taskCv(o), "_id = ?", arrayOf(localId.toString()))
-                        localUpd[localId] = incUpd
+                    // 完成状态单独兜底：两台时钟差几秒时，updated_ms 判不出谁新，
+                    // 但「谁更晚完成」是明确的，按完成时刻再把完成同步过来，避免一边完成一边没完成
+                    val inDone = o.optBoolean("done", false)
+                    val inDoneAt = o.optLong("done_at", 0L)
+                    val inLast = o.optLong("last_done_ms", 0L)
+                    val cv = ContentValues()
+                    var touched = false
+                    if (inDone && inDoneAt > (localDoneAt[localId] ?: 0L)) {
+                        cv.put("done", 1)
+                        cv.put("done_at", inDoneAt)
+                        touched = true
+                    }
+                    if (inLast > (localLastDone[localId] ?: 0L)) {
+                        cv.put("last_done_ms", inLast)
+                        touched = true
+                    }
+                    if (touched) {
+                        cv.put("updated_ms", maxOf(incUpd, localUpd[localId] ?: 0L))
+                        write.update("tasks", cv, "_id = ?", arrayOf(localId.toString()))
+                        localDoneAt[localId] = maxOf(localDoneAt[localId] ?: 0L, inDoneAt)
+                        localLastDone[localId] = maxOf(localLastDone[localId] ?: 0L, inLast)
                         updated++
                     }
                 }

@@ -120,6 +120,23 @@ class MainActivity : AppCompatActivity() {
         val t = pendingBody
         if (t != null && !bodyDragActive) startBodyDrag(t)
     }
+    private var stampSeen = -1L
+    /** 每 2 秒看一眼库有没有变：变过就补推一次（完成/删除/撤销/计时这类入口都不必各自挂同步） */
+    private val dirtyWatcher = object : Runnable {
+        override fun run() {
+            runCatching {
+                val st = store.dataStamp()
+                if (stampSeen < 0L) {
+                    stampSeen = st
+                } else if (st != stampSeen) {
+                    stampSeen = st
+                    syncChanged()
+                }
+            }
+            handler.postDelayed(this, 2000)
+        }
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
             runCatching { checkOverdue() }
@@ -274,6 +291,7 @@ class MainActivity : AppCompatActivity() {
         applyAccent()
         refresh()
         handler.postDelayed(ticker, 1000)
+        handler.postDelayed(dirtyWatcher, 2500)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -546,6 +564,7 @@ class MainActivity : AppCompatActivity() {
         syncBodyDone(t, true)
         refresh()
         Remind.scheduleAll(this, store)
+        syncChanged()
         Toast.makeText(this, "已完成：${t.title}", Toast.LENGTH_SHORT).show()
     }
 
@@ -608,6 +627,8 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 setLanStatus(msg)
                 refresh()
+                // 对方新排的任务也要在本机排上到点提醒，不然「同步过来了但不响」
+                runCatching { Remind.scheduleAll(this, store) }
             }
         }
         WifiSync.start(this, store)
@@ -2373,7 +2394,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "2.5", "ver") { about() }
+            addRow(c, "版本", "2.6", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -2442,6 +2463,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // 停掉自己的循环，避免重建后多个定时器叠加、重复推送
+        runCatching { handler.removeCallbacks(dirtyWatcher) }
+        runCatching { handler.removeCallbacks(ticker) }
         BtSync.stopAuto()
         btReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         btReceiver = null
