@@ -513,6 +513,7 @@ internal fun MainActivity.openNoteAttachment(f: NoteFile) {
     }
     when {
         f.isImage -> showImageNote(file, f.name)
+        isPdfFile(f.name, f.mime) -> showPdfNote(file, f.name)
         isTextLike(f.name, f.mime) -> showTextNote(file, f.name)
         else -> showOtherNote(file, f)
     }
@@ -534,11 +535,10 @@ internal fun MainActivity.showImageNote(f: File, name: String) {
     }
     val box = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
     val dlg = Dialog(this)
-    box.addView(ImageView(this).apply {
-        setImageBitmap(bmp)
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        setOnClickListener { dlg.dismiss() }
-    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    val zoomView = ZoomImageView(this, bmp) { dlg.dismiss() }
+    debugLastZoomView = zoomView
+    box.addView(zoomView,
+        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     box.addView(TextView(this).apply {
         text = name
         textSize = 12f

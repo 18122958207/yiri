@@ -416,10 +416,31 @@ class MainActivity : AppCompatActivity() {
             handler.postDelayed({ jumpToNow() }, 450)
         }
         // 仅调试包：adb 启动时用 --es dbg_page settings 直接落到设置页，方便自动化截图
-        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
-            intent?.getStringExtra("dbg_page") == "settings"
-        ) {
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable && intent?.getStringExtra("dbg_page") == "settings") {
             handler.postDelayed({ switchPage(Page.SETTINGS) }, 600)
+        }
+        // 仅调试包：--es dbg_note image|pdf 直接打开笔记里第一张图片 / 第一个 PDF，方便自动化验证查看器
+        if (debuggable) {
+            val kind = intent?.getStringExtra("dbg_note")
+            if (kind == "image" || kind == "pdf") {
+                handler.postDelayed({
+                    val files = runCatching { store.notes().flatMap { n -> store.noteFiles(n.uuid.orEmpty()) } }.getOrDefault(emptyList())
+                    val target = if (kind == "pdf") files.firstOrNull { it.name?.lowercase()?.endsWith(".pdf") == true || it.mime?.equals("application/pdf", ignoreCase = true) == true }
+                    else files.firstOrNull { it.isImage }
+                    if (target != null) openNoteAttachment(target)
+                    else Toast.makeText(this, "没有找到可测试的附件：$kind", Toast.LENGTH_SHORT).show()
+                }, 800)
+                // --ei dbg_zoom 1：打开图片后模拟一次双击放大，再 --ei dbg_zoom 2 再双击缩回
+                val z = intent?.getIntExtra("dbg_zoom", 0) ?: 0
+                if (z == 1) handler.postDelayed(object : Runnable {
+                    override fun run() {
+                        val v = debugLastZoomView
+                        if (v != null && v.width > 0) v.toggleZoom(v.width * 0.68f, v.height * 0.55f)
+                        else handler.postDelayed(this, 300)
+                    }
+                }, 1500)
+            }
         }
     }
 
