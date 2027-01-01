@@ -44,7 +44,10 @@ object FloatNow {
     private var wm: WindowManager? = null
     private var root: FrameLayout? = null
     private var card: LinearLayout? = null
-    private var pill: TextView? = null
+    /** 胶囊：两行小条 —— 第一行是现在做什么（或计时），第二行是屏幕控制（没有屏幕控制内容时只显示第一行） */
+    private var pill: LinearLayout? = null
+    private var pillMain: TextView? = null
+    private var pillSc: TextView? = null
     private var big: LinearLayout? = null
 
     private var tagView: TextView? = null
@@ -263,6 +266,8 @@ object FloatNow {
         root = null
         card = null
         pill = null
+        pillMain = null
+        pillSc = null
         big = null
         tagView = null
         titleView = null
@@ -373,16 +378,38 @@ object FloatNow {
     }
 
     private fun buildPill(c: Context, d: Float) {
-        pill = TextView(c).apply {
+        val maxW = (c.resources.displayMetrics.widthPixels - (32 * d).toInt()).coerceAtLeast((120 * d).toInt())
+        pillMain = TextView(c).apply {
             textSize = 11f
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = (c.resources.displayMetrics.widthPixels - (32 * d).toInt()).coerceAtLeast((120 * d).toInt())
+            maxWidth = maxW
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(c, R.color.primary))
+        }
+        pillSc = TextView(c).apply {
+            textSize = 10f
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = maxW
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(c, R.color.primary))
+            setPadding(0, (2 * d).toInt(), 0, 0)
+            visibility = View.GONE
+        }
+        pill = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
             background = roundBg(ContextCompat.getColor(c, R.color.panel), 14f * d)
             setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
             visibility = View.GONE
+            addView(pillMain, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            addView(pillSc, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
         }
         root!!.addView(pill, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -1001,7 +1028,7 @@ object FloatNow {
         subView?.text = sub
         val timerPrefix = if (TimerMan.isAnyRunning(c)) "⏱ " else ""
         pillBase = timerPrefix + "$tag · ${if (title.length > 10) title.take(10) + "…" else title}"
-        pill?.text = pillBase
+        pillMain?.text = pillBase
 
         bigTag?.text = tag
         bigTitle?.text = title
@@ -1046,8 +1073,16 @@ object FloatNow {
                 it.setTextColor(color)
             }
         }
-        val short = line?.let { "🛡 " + it.text }
-        pill?.text = if (short != null && pillBase.isNotEmpty()) short + " · " + pillBase else pillBase
+        pillMain?.text = pillBase
+        pillSc?.let {
+            if (line == null) {
+                it.visibility = View.GONE
+            } else {
+                it.visibility = View.VISIBLE
+                it.text = "🛡 屏幕控制 · " + line.text
+                it.setTextColor(color)
+            }
+        }
     }
 
     /** 长按屏幕控制那一行：快速隐藏 / 恢复 */
@@ -1198,7 +1233,9 @@ object FloatNow {
         subView?.textSize = 11f * scale
         scView?.textSize = 11f * scale
         bigSc?.textSize = 12f * scale
-        pill?.textSize = 11f * scale
+        pillMain?.textSize = 11f * scale
+        pillSc?.textSize = 10f * scale
+        pillSc?.setPadding(0, (2 * d * scale).toInt(), 0, 0)
         pill?.setPadding(
             (12 * d * scale).toInt(), (6 * d * scale).toInt(),
             (12 * d * scale).toInt(), (6 * d * scale).toInt()
