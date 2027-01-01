@@ -58,8 +58,9 @@ class MonthView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val head = dp(18f)
-        val rowH = ((MeasureSpec.getSize(heightMeasureSpec) - head) / rows()).coerceAtLeast(dp(46f))
-        setMeasuredDimension(w, (head + rowH * rows()).toInt())
+        val top = paddingTop.toFloat()
+        val rowH = ((MeasureSpec.getSize(heightMeasureSpec) - top - head) / rows()).coerceAtLeast(dp(46f))
+        setMeasuredDimension(w, (top + head + rowH * rows()).toInt())
     }
 
     @SuppressLint("DrawAllocation")
@@ -67,7 +68,8 @@ class MonthView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val head = dp(18f)
-        val rowH = (height - head) / rows()
+        val top = paddingTop.toFloat()
+        val rowH = (height - top - head) / rows()
         val colW = w / 7f
         val accent = Prefs.accentColor(context)
         val dim = ContextCompat.getColor(context, R.color.textDim)
@@ -77,7 +79,7 @@ class MonthView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
         // 星期表头
         pWeek.color = dim
         for (i in 0 until 7) {
-            canvas.drawText("一二三四五六日"[i].toString(), colW * i + colW / 2f, dp(12f), pWeek)
+            canvas.drawText("一二三四五六日"[i].toString(), colW * i + colW / 2f, top + dp(12f), pWeek)
         }
 
         val firstDow = monthFirst.dayOfWeek.value
@@ -88,7 +90,7 @@ class MonthView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
             val col = idx % 7
             val row = idx / 7
             val x = colW * col
-            val y = head + rowH * row
+            val y = top + head + rowH * row
             canvas.drawRect(x, y, x + colW, y + rowH, pLine.apply { style = Paint.Style.STROKE })
             if (dayNum < 1 || dayNum > len) continue
             val d = T.dayStartOf(monthFirst.withDayOfMonth(dayNum))

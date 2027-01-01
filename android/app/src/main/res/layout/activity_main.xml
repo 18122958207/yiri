@@ -259,6 +259,61 @@
                     android:layout_weight="1"
                     android:layout_marginBottom="6dp">
 
+
+                    <ScrollView
+                        android:id="@+id/scroll"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:paddingTop="34dp"
+                        android:background="@drawable/bg_card"
+                        android:scrollbars="none"
+                        android:paddingBottom="6dp"
+                        android:clipToPadding="false">
+
+                        <com.yiri.days.TimelineView
+                            android:id="@+id/timeline"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+                    </ScrollView>
+
+
+                    <ScrollView
+                        android:id="@+id/scrollWeek"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:paddingTop="34dp"
+                        android:background="@drawable/bg_card"
+                        android:scrollbars="none"
+                        android:visibility="gone">
+
+                        <com.yiri.days.WeekView
+                            android:id="@+id/weekView"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+                    </ScrollView>
+
+                    <com.yiri.days.MonthView
+                        android:id="@+id/monthView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:paddingTop="34dp"
+                        android:background="@drawable/bg_card"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/btnCopy"
+                        android:layout_width="wrap_content"
+                        android:layout_height="24dp"
+                        android:layout_gravity="top|end"
+                        android:layout_margin="7dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:gravity="center"
+                        android:background="@drawable/bg_chip"
+                        android:text="已安排 · 统计"
+                        android:textSize="10sp"
+                        android:textColor="@color/primary" />
+
                     <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -309,57 +364,6 @@
                             android:textSize="10sp"
                             android:textColor="@color/textDim" />
                     </LinearLayout>
-
-                    <ScrollView
-                        android:id="@+id/scroll"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/bg_card"
-                        android:scrollbars="none"
-                        android:paddingBottom="6dp"
-                        android:clipToPadding="false">
-
-                        <com.yiri.days.TimelineView
-                            android:id="@+id/timeline"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content" />
-                    </ScrollView>
-
-
-                    <ScrollView
-                        android:id="@+id/scrollWeek"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/bg_card"
-                        android:scrollbars="none"
-                        android:visibility="gone">
-
-                        <com.yiri.days.WeekView
-                            android:id="@+id/weekView"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content" />
-                    </ScrollView>
-
-                    <com.yiri.days.MonthView
-                        android:id="@+id/monthView"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/bg_card"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/btnCopy"
-                        android:layout_width="wrap_content"
-                        android:layout_height="24dp"
-                        android:layout_gravity="top|end"
-                        android:layout_margin="7dp"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:gravity="center"
-                        android:background="@drawable/bg_chip"
-                        android:text="已安排 · 统计"
-                        android:textSize="10sp"
-                        android:textColor="@color/primary" />
 
                     <LinearLayout
                         android:layout_width="wrap_content"

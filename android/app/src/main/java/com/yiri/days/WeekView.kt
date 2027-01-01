@@ -83,7 +83,7 @@ class WeekView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
             pHead.color = if (isToday) accent else dim
             val dd = T.dateOf(d)
             canvas.drawText(
-                "周" + "一二三四五六日"[i], x + colW / 2f, dp(11f),
+                "周" + "一二三四五六日"[T.dateOf(d).dayOfWeek.value - 1], x + colW / 2f, dp(11f),
                 pHead.apply { textAlign = Paint.Align.CENTER }
             )
             canvas.drawText(
