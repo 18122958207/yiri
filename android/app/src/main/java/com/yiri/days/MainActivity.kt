@@ -437,6 +437,11 @@ class MainActivity : AppCompatActivity() {
                     if (q.isNotEmpty()) noteQuery = q
                     refreshNotes()
                 }, 700)
+            } else if (dp == "day") {
+                handler.postDelayed({
+                    switchPage(Page.REVIEW)
+                    if (intent.getBooleanExtra("dbg_now", false)) jumpToNow()
+                }, 700)
             } else if (dp == "trash") {
                 handler.postDelayed({
                     switchPage(Page.SETTINGS)
@@ -939,8 +944,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 不同设备固定用不同颜色（按设备号散列到调色板） */
-    internal fun usageColor(device: String): Int =
-        com.yiri.days.control.ScUsageSync.colorOf(device)
+    /** 「设备 + 应用」的固定配色：按排好序的序号取黄金角，颜色彼此拉得开 */
+    internal fun usageColorOf(index: Int): Int {
+        val hue = (index * 137.508f) % 360f
+        val value = if (index < 12) 0.84f else 0.68f
+        return Color.HSVToColor(floatArrayOf(hue, 0.52f, value))
+    }
 
     /**
      * 屏幕控制应用使用区间 → 时间轴底色色带。
@@ -971,7 +980,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             run {
-                val dn = com.yiri.days.control.ScUsageSync.deviceName()
+                val dn = com.yiri.days.control.ScUsageSync.deviceName(this)
                 com.yiri.days.control.ScUsage.segments(dayKey).forEach { seg ->
                     val slot = dev + "|" + seg.pkg + "|" + seg.start
                     val old = map[slot]
@@ -985,16 +994,21 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val dayStart = T.dayStart(day)
-            map.values.mapNotNull { it0 ->
+            val mine = Prefs.deviceName(this)
+            val items = map.values.map { it0 ->
+                if (it0.device == dev) it0.copy(deviceName = mine) else it0
+            }.sortedBy { it.start }
+            // 同一台设备上的不同应用各占一个颜色，序号稳定（按 设备|应用 排序），重画不会跳色
+            val keys = items.map { it.device + "|" + it.pkg }.distinct().sorted()
+            val multiDev = items.map { it.device }.distinct().size > 1
+            items.mapNotNull { it0 ->
                 val sm = ((it0.start - dayStart) / 60_000L).toInt().coerceIn(0, 1439)
                 var em = ((it0.end - dayStart) / 60_000L).toInt().coerceIn(0, 1440)
                 if (em <= sm) em = (sm + 1).coerceAtMost(1440)
                 if (em <= sm) null else {
-                    TimelineView.UsageBar(
-                        sm, em, usageColor(it0.device),
-                        it0.label.take(10) + " · " + it0.deviceName.take(8),
-                        it0.device
-                    )
+                    val ci = keys.indexOf(it0.device + "|" + it0.pkg).coerceAtLeast(0)
+                    val text = if (multiDev) it0.label + " · " + it0.deviceName else it0.label
+                    TimelineView.UsageBar(sm, em, usageColorOf(ci), text.take(16), it0.device)
                 }
             }.sortedBy { it.startMin }
         }.getOrDefault(emptyList()).let { return it }

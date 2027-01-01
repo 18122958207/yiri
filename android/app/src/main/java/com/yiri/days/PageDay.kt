@@ -87,6 +87,7 @@ internal fun MainActivity.refreshReview() {
             )
         }
         timelineR.track = tracks
+        timelineR.usageColumn = true
         timelineR.usage = buildTimelineUsage()
         timelineR.showNow = T.isToday(day)
 

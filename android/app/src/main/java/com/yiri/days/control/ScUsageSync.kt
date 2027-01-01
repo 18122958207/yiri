@@ -1,7 +1,6 @@
 package com.yiri.days.control
 
 import android.content.Context
-import android.os.Build
 import com.yiri.days.Prefs
 import com.yiri.days.Store
 
@@ -18,9 +17,8 @@ object ScUsageSync {
     private val sent = HashMap<String, Long>()
     private val labels = HashMap<String, String>()
 
-    fun deviceName(): String = runCatching {
-        Build.MODEL?.trim()?.takeIf { it.isNotEmpty() } ?: "设备"
-    }.getOrDefault("设备")
+    /** 设备名称：设置里可改，默认机型 */
+    fun deviceName(ctx: Context): String = runCatching { Prefs.deviceName(ctx) }.getOrDefault("设备")
 
     private fun labelOf(ctx: Context, pkg: String): String = labels.getOrPut(pkg) {
         runCatching { ScApps.label(ctx, pkg) }.getOrDefault(pkg)
@@ -56,7 +54,7 @@ object ScUsageSync {
 
     private fun flushInternal(ctx: Context, now: Long, snap: List<Pair<String, List<ScUsage.Seg>>>) {
         val dev = Prefs.deviceTag(ctx)
-        val dn = deviceName()
+        val dn = deviceName(ctx)
         val store = Store.of(ctx)
         // 只同步今天和昨天（历史记录早就写过了；进程重启后最多补两天）
         snap.forEach { (key, segs) ->
@@ -112,7 +110,7 @@ object ScUsageSync {
             if (old == null) spans[r.uuid] = Span(r.device, r.deviceName.ifBlank { "设备" }, r.startMs, r.endMs)
             else if (r.endMs > old.end) old.end = r.endMs
         }
-        val dn = deviceName()
+        val dn = deviceName(ctx)
         if (day == ScTime.today()) {
             ScUsage.segments(day).forEach { seg ->
                 val uuid = java.util.UUID.nameUUIDFromBytes(

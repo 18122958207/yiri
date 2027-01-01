@@ -89,6 +89,20 @@ class TimelineView @JvmOverloads constructor(
             }
         }
 
+    /**
+     * 一日页三列模式：计划 | 专注·完成 | 软件使用。
+     * 打开后时间轴按三列排布，第三列铺屏幕控制同步来的应用使用色带，
+     * 色带旁用同色文字标出「应用 · 设备」，底部还有一条图例。
+     */
+    var usageColumn: Boolean = false
+        set(v) {
+            if (field == v) return
+            field = v
+            headerPad = if (v) dp(16f) else 0f
+            requestLayout()
+            invalidate()
+        }
+
     private class Lay(val block: Block, val rect: RectF)
 
     /** 右栏每条记录在屏上的矩形，供点击命中 */
@@ -183,7 +197,10 @@ class TimelineView @JvmOverloads constructor(
 
     val hourHeightPx: Float = ctx.resources.getDimension(R.dimen.timeline_hour)
     private val labelW: Float = ctx.resources.getDimension(R.dimen.timeline_label)
-    private val padTop: Float = dp(8f)
+    private val basePadTop: Float = dp(8f)
+    /** 三列模式下顶部的列标题占的高度 */
+    private var headerPad: Float = 0f
+    private val padTop: Float get() = basePadTop + headerPad
     private val padBottom: Float = dp(12f)
     private val handleBand: Float = dp(11f)
     private val gapBetweenLanes: Float = dp(3f)
@@ -347,7 +364,8 @@ class TimelineView @JvmOverloads constructor(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = (24 * hourHeightPx + padTop + padBottom).toInt()
+        val legend = if (usageColumn) legendHeight(w.toFloat()) else 0f
+        val h = (24 * hourHeightPx + padTop + padBottom + legend).toInt()
         setMeasuredDimension(w, h)
     }
 
@@ -433,19 +451,46 @@ class TimelineView @JvmOverloads constructor(
             }
         }
 
-        val contentR = if (splitTracks) left + (right - left) * 0.44f else right
-        contentRx = contentR
-        if (splitTracks) {
+        val inner = right - left
+        // 三列：计划 / 专注·完成 / 使用；两列：计划 / 专注·完成；单列：计划
+        val contentR: Float
+        var trackL = 0f
+        var trackR = 0f
+        var usageL = 0f
+        var usageR = 0f
+        when {
+            usageColumn -> {
+                contentR = left + inner * 0.30f
+                trackL = left + inner * 0.32f
+                trackR = left + inner * 0.56f
+                usageL = left + inner * 0.58f
+                usageR = right
+            }
+            splitTracks -> {
+                contentR = left + inner * 0.44f
+                trackL = contentR + dp(5f)
+                trackR = right
+            }
+            else -> contentR = right
+        }
+        contentRx = if (usageColumn) trackR else contentR
+        if (splitTracks || usageColumn) {
             // 中缝：浅色分隔线
             halfPaint.color = ContextCompat.getColor(context, R.color.line)
             halfPaint.alpha = 150
-            canvas.drawLine(contentR + dp(2f), padTop, contentR + dp(2f), yOf(1440), halfPaint)
+            if (usageColumn) {
+                canvas.drawLine(contentR + dp(2f), padTop, contentR + dp(2f), yOf(1440), halfPaint)
+                canvas.drawLine(trackR + dp(2f), padTop, trackR + dp(2f), yOf(1440), halfPaint)
+            } else {
+                canvas.drawLine(contentR + dp(2f), padTop, contentR + dp(2f), yOf(1440), halfPaint)
+            }
             halfPaint.alpha = 90
         }
+        if (usageColumn) drawColumnHeaders(canvas, left, contentR, trackL, trackR, usageL, usageR)
         buildLayout(left, contentR)
-        drawUsage(canvas, left, right)
+        if (usageColumn) drawUsageColumn(canvas, usageL, usageR)
         lays.forEach { lay -> drawBlock(canvas, lay) }
-        if (splitTracks) drawTrack(canvas, contentR + dp(5f), right)
+        if (splitTracks || usageColumn) drawTrack(canvas, trackL, trackR)
         if (flashId != 0L) {
             flashStroke.color = accentColor
             flashStroke.alpha = 255
@@ -482,49 +527,162 @@ class TimelineView @JvmOverloads constructor(
             canvas.drawLine(left, y, right, y, nowPaint)
             canvas.drawCircle(left, y, dp(3f), nowPaint)
         }
+
+        if (usageColumn) drawUsageLegend(canvas, left, right)
     }
 
-    /** 软件使用色带：按设备分泳道，各用各的颜色，铺在任务块下面，不挡任务文字 */
-    private fun drawUsage(canvas: Canvas, left: Float, right: Float) {
+    /** 三列模式的列标题：计划 / 专注·完成 / 使用 */
+    private fun drawColumnHeaders(
+        canvas: Canvas,
+        planL: Float, planR: Float,
+        trackL: Float, trackR: Float,
+        usageL: Float, usageR: Float
+    ) {
+        val old = subPaint.textSize
+        subPaint.textSize = dp(9.5f)
+        subPaint.color = ContextCompat.getColor(context, R.color.textDim)
+        val baseY = basePadTop + dp(10.5f)
+        drawColumnTitle(canvas, "计划", planL, planR, baseY)
+        drawColumnTitle(canvas, "专注 · 完成", trackL, trackR, baseY)
+        drawColumnTitle(canvas, "使用", usageL, usageR, baseY)
+        subPaint.textSize = old
+        subPaint.color = ContextCompat.getColor(context, R.color.textDim)
+    }
+
+    private fun drawColumnTitle(canvas: Canvas, text: String, l: Float, r: Float, y: Float) {
+        val x = l + dp(5f)
+        val avail = r - x - dp(2f)
+        val t = TextUtils.ellipsize(text, subPaint, avail, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(t, x, y, subPaint)
+    }
+
+    /** 文字用的同色（加深一点，白底上看得清） */
+    private fun inkOf(c: Int): Int = Color.rgb(
+        (Color.red(c) * 0.66f).toInt().coerceIn(0, 255),
+        (Color.green(c) * 0.66f).toInt().coerceIn(0, 255),
+        (Color.blue(c) * 0.66f).toInt().coerceIn(0, 255)
+    )
+
+    /**
+     * 第三列：软件使用。
+     * 左边窄条是按设备分的泳道、每个「设备 + 应用」一种颜色；
+     * 右边用同色文字标出这一块是哪个应用（哪台设备），同一应用在一段范围内只标一次，
+     * 几条挨得近时依次往下让，避免文字叠在一起。
+     */
+    private fun drawUsageColumn(canvas: Canvas, l: Float, r: Float) {
         if (usage.isEmpty()) return
         val devs = usage.map { it.device }.distinct()
         if (devs.isEmpty()) return
-        val contentLeft = left + dp(6f)
-        val contentW = right - contentLeft - dp(1f)
-        if (contentW <= dp(4f)) return
-        val laneW = contentW / devs.size
-        devs.forEachIndexed { idx, dev ->
-            val l = contentLeft + laneW * idx
-            val r = l + laneW - (if (devs.size > 1) dp(1.2f) else 0f)
-            usage.filter { it.device == dev }.forEach { u ->
-                val top = yOf(u.startMin.coerceIn(0, 1440))
-                val bottom = max(yOf(u.endMin.coerceIn(0, 1440)), top + dp(2f))
-                val rect = RectF(l, top, max(r, l + dp(2f)), bottom)
-                blockPaint.color = u.color
-                blockPaint.alpha = 54
-                canvas.drawRoundRect(rect, dp(3f), dp(3f), blockPaint)
-                blockPaint.alpha = 255
-                blockPaint.color = u.color
-                canvas.drawRoundRect(
-                    RectF(rect.left, rect.top, rect.left + dp(2f), rect.bottom),
-                    dp(1f), dp(1f), blockPaint
-                )
-                if (rect.height() >= dp(11f) && rect.width() > dp(26f)) {
-                    val old = subPaint.textSize
-                    subPaint.textSize = dp(8.5f)
-                    subPaint.color = Color.rgb(
-                        (Color.red(u.color) * 0.72f).toInt().coerceIn(0, 255),
-                        (Color.green(u.color) * 0.72f).toInt().coerceIn(0, 255),
-                        (Color.blue(u.color) * 0.72f).toInt().coerceIn(0, 255)
-                    )
-                    canvas.save()
-                    canvas.clipRect(rect.left + dp(3f), rect.top, rect.right - dp(1f), rect.bottom)
-                    canvas.drawText(u.text, rect.left + dp(5f), rect.top + dp(9.5f), subPaint)
-                    canvas.restore()
-                    subPaint.textSize = old
-                }
-            }
+        val colW = r - l
+        if (colW <= dp(14f)) return
+        // 色带只占窄窄一条：设备少时更窄，把宽度留给文字
+        val bandR = l + min(colW * 0.28f, (dp(13f) * devs.size + dp(3f)).coerceAtLeast(dp(13f)))
+        val laneW = (bandR - l) / devs.size
+        val labelX = bandR + dp(3f)
+        val availW = r - labelX - dp(1f)
+        val oldSize = subPaint.textSize
+        val oldColor = subPaint.color
+        subPaint.textSize = dp(8.5f)
+        var lastBottom = -100000f
+        val lastLabelMin = HashMap<Int, Int>()
+        usage.sortedBy { it.startMin }.forEach { u ->
+            val idx = devs.indexOf(u.device).coerceAtLeast(0)
+            val bl = l + laneW * idx
+            val br = bl + laneW - (if (devs.size > 1) dp(0.8f) else 0f)
+            val top = yOf(u.startMin.coerceIn(0, 1440))
+            val bottom = max(yOf(u.endMin.coerceIn(0, 1440)), top + dp(2.4f))
+            val rect = RectF(bl, top, max(br, bl + dp(2f)), bottom)
+            blockPaint.color = u.color
+            blockPaint.alpha = 62
+            canvas.drawRoundRect(rect, dp(2.5f), dp(2.5f), blockPaint)
+            blockPaint.alpha = 255
+
+            // 同一应用（颜色）在 45 分钟内只标一次
+            val prev = lastLabelMin[u.color]
+            if (prev != null && u.startMin - prev < 45) return@forEach
+            val base = top + dp(7.5f)
+            val labelY = max(base, lastBottom + dp(9.6f))
+            // 被上面的标签挤太远就不标了，靠底部图例认颜色
+            if (labelY - base > dp(24f)) return@forEach
+            val text = TextUtils.ellipsize(u.text, subPaint, availW, TextUtils.TruncateAt.END).toString()
+            if (text.isEmpty()) return@forEach
+            lastLabelMin[u.color] = u.startMin
+            lastBottom = labelY
+            blockPaint.color = u.color
+            blockPaint.strokeWidth = dp(0.8f)
+            canvas.drawLine(bandR, labelY - dp(2.8f), labelX - dp(1f), labelY - dp(2.8f), blockPaint)
+            subPaint.color = inkOf(u.color)
+            canvas.save()
+            canvas.clipRect(labelX, yOf(0), r, yOf(1440))
+            canvas.drawText(text, labelX, labelY, subPaint)
+            canvas.restore()
         }
+        subPaint.textSize = oldSize
+        subPaint.color = oldColor
+    }
+
+    /** 图例条目：每种颜色一条（同一「设备 + 应用」只出现一次） */
+    private fun legendItems(): List<Pair<Int, String>> =
+        usage.sortedBy { it.startMin }.distinctBy { it.color }.map { it.color to it.text }
+
+    /** 图例按宽度折行后的行数 */
+    private fun legendRows(w: Float): List<List<Pair<Int, String>>> {
+        val items = legendItems()
+        if (items.isEmpty()) return emptyList()
+        val rows = ArrayList<MutableList<Pair<Int, String>>>()
+        var cur = ArrayList<Pair<Int, String>>()
+        var x = 0f
+        val old = subPaint.textSize
+        subPaint.textSize = dp(9f)
+        val gap = dp(11f)
+        items.forEach { it0 ->
+            val cw = dp(6f) + dp(3f) + subPaint.measureText(it0.second) + gap
+            if (x > 0f && x + cw > w) {
+                rows.add(cur)
+                cur = ArrayList()
+                x = 0f
+            }
+            cur.add(it0)
+            x += cw
+        }
+        if (cur.isNotEmpty()) rows.add(cur)
+        subPaint.textSize = old
+        return rows
+    }
+
+    private fun legendHeight(w: Float): Float {
+        val rows = legendRows(w)
+        if (rows.isEmpty()) return 0f
+        return dp(12f) + rows.size * dp(13f)
+    }
+
+    /** 时间轴下方的图例：同色圆点 + 「应用 · 设备」 */
+    private fun drawUsageLegend(canvas: Canvas, left: Float, right: Float) {
+        val rows = legendRows(right - left - dp(6f))
+        if (rows.isEmpty()) return
+        val top = padTop + 24 * hourHeightPx + dp(3f)
+        halfPaint.color = ContextCompat.getColor(context, R.color.line)
+        halfPaint.alpha = 130
+        canvas.drawLine(left, top, right, top, halfPaint)
+        halfPaint.alpha = 90
+        val old = subPaint.textSize
+        val oldColor = subPaint.color
+        subPaint.textSize = dp(9f)
+        var y = top + dp(11f)
+        rows.forEach { row ->
+            var x = left + dp(4f)
+            row.forEach { (color, text) ->
+                dotPaint.color = color
+                dotPaint.alpha = 255
+                canvas.drawCircle(x + dp(3f), y - dp(3f), dp(3f), dotPaint)
+                subPaint.color = inkOf(color)
+                canvas.drawText(text, x + dp(8f), y, subPaint)
+                x += dp(6f) + dp(3f) + subPaint.measureText(text) + dp(11f)
+            }
+            y += dp(13f)
+        }
+        subPaint.textSize = old
+        subPaint.color = oldColor
     }
 
     /**

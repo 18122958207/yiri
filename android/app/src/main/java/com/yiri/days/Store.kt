@@ -1495,6 +1495,17 @@ class Store private constructor(appCtx: Context) {
         return out
     }
 
+    /** 设备改名：把这台设备已写入的使用记录里的设备名一起改掉，另一台同步后也显示新名字 */
+    fun renameDevice(device: String, name: String) {
+        if (device.isBlank() || name.isBlank()) return
+        runCatching {
+            write.execSQL(
+                "UPDATE app_usage SET device_name = ?, updated_ms = ? WHERE device = ?",
+                arrayOf<Any>(name, System.currentTimeMillis(), device)
+            )
+        }
+    }
+
     /** 写入/延长一段本机使用区间；uuid 由 设备+日+应用+起点 决定，重复写入只更新 end_ms */
     fun upsertAppUsage(
         device: String, deviceName: String, day: String, pkg: String,

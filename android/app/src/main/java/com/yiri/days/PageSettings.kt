@@ -276,6 +276,18 @@ internal fun MainActivity.buildSettings() {
                     Toast.makeText(this, "正在同步…", Toast.LENGTH_SHORT).show()
                 }
             }
+            addRow(c, "设备名称", Prefs.deviceName(this), "dev_name") {
+                com.yiri.days.control.ScAsk.text(
+                    this, "设备名称", "用在同步过来的使用记录上，两台起不同名字才好区分",
+                    Prefs.deviceName(this)
+                ) { name ->
+                    Prefs.setDeviceName(this, name)
+                    runCatching { store.renameDevice(Prefs.deviceTag(this), Prefs.deviceName(this)) }
+                    WifiSync.nudge()
+                    safeBuildSettings()
+                    Toast.makeText(this, "已改名为「" + Prefs.deviceName(this) + "」", Toast.LENGTH_SHORT).show()
+                }
+            }
             addRow(c, "自动同步（WiFi）", if (Prefs.lanSync(this)) "开" else "关", "lan") {
                 val on = !Prefs.lanSync(this)
                 Prefs.setLanSync(this, on)
@@ -459,7 +471,7 @@ internal fun MainActivity.buildSettings() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.16.14", "ver") { about() }
+            addRow(c, "版本", "3.16.15", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 

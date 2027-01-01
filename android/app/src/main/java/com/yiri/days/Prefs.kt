@@ -229,6 +229,20 @@ object Prefs {
     }
 
     /** 本机标识，局域网里用来区分「这是另一台」而不是自己 */
+    /** 设备名称：默认用机型，可以在设置里改，跨设备同步的使用记录靠它区分 */
+    fun deviceName(c: Context): String {
+        val v = sp(c).getString("dev_name", null)
+        if (!v.isNullOrBlank()) return v
+        val m = runCatching { android.os.Build.MODEL?.trim() }.getOrNull().orEmpty()
+        return if (m.isEmpty()) "本机" else m
+    }
+
+    fun setDeviceName(c: Context, name: String) {
+        val t = name.trim().take(20)
+        if (t.isEmpty()) return
+        sp(c).edit().putString("dev_name", t).apply()
+    }
+
     fun deviceTag(c: Context): String {
         val old = sp(c).getString("dev_tag", null)
         if (!old.isNullOrBlank()) return old
