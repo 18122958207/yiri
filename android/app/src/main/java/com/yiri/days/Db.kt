@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 18
+        const val VERSION = 19
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -123,6 +123,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_memo_upd ON memos(updated_ms)")
         createNotes(db)
         createUsage(db)
+        createDiary(db)
     }
 
     /** v3.15.5：笔记 + 附件（附件二进制放在 filesDir/notes/<uuid>，表里只存元信息） */
@@ -253,6 +254,23 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_task ON records(task_id)")
         createNotes(db)
         createUsage(db)
+        createDiary(db)
+    }
+
+    /** v3.37：日记（内容用日记密码派生的密钥做 AES-GCM 加密后存库，同步也只传密文） */
+    private fun createDiary(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS diary(" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "uuid TEXT," +
+                "enc TEXT," +
+                "created_ms INTEGER," +
+                "updated_ms INTEGER," +
+                "rev INTEGER DEFAULT 0," +
+                "rev_dev TEXT)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_diary_upd ON diary(updated_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_diary_uuid ON diary(uuid)")
     }
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {

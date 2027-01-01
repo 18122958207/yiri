@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.36.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.37.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -792,8 +792,11 @@ class ShotTest {
         var diaryOk = false
         runCatching {
             ctx.getSharedPreferences("yiri_diary_lock", 0).edit().clear().commit()
+            Store.of(ctx).writeRaw("DELETE FROM diary", emptyArray())
+            Store.of(ctx).writeRaw("DELETE FROM tombstones", emptyArray())
             val setup0 = !DiaryLock.isSetUp(ctx)
             DiaryLock.setPassword(ctx, "1234")
+            DiaryCrypto.unlock("1234")
             val setOk = DiaryLock.isSetUp(ctx)
             val wrong = !DiaryLock.verify(ctx, "0000")
             val right = DiaryLock.verify(ctx, "1234")

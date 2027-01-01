@@ -106,6 +106,7 @@ class DiaryActivity : AppCompatActivity() {
         if (unlocked && !authInProgress) {
             unlocked = false
             pendingRelock = true
+            DiaryCrypto.lock()
         }
     }
 
@@ -142,6 +143,23 @@ class DiaryActivity : AppCompatActivity() {
                 setOnClickListener { addAction() }
             })
         }
+    }
+
+    private fun afterUnlock() {
+        DiaryCrypto.remember(this)
+        val moved = runCatching { store.migrateLegacy() }.getOrDefault(0)
+        if (moved > 0) SyncRouter.request(this, Store.of(this))
+        showList()
+    }
+
+    private fun afterBiometric() {
+        // 指纹解锁：从本机安全存储恢复日记密钥；没有则退回密码解锁
+        if (!DiaryCrypto.restoreKey(this)) {
+            unlocked = false
+            showLock()
+            return
+        }
+        afterUnlock()
     }
 
     private fun showLockOrSetup() {
@@ -188,8 +206,9 @@ class DiaryActivity : AppCompatActivity() {
                 p1 != p2 -> Toast.makeText(this, "两次密码不一致", Toast.LENGTH_SHORT).show()
                 else -> {
                     DiaryLock.setPassword(this, p1)
+                    DiaryCrypto.unlock(p1)
                     unlocked = true
-                    showList()
+                    afterUnlock()
                 }
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
@@ -219,9 +238,11 @@ class DiaryActivity : AppCompatActivity() {
         }
         box.addView(et, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(22) })
         box.addView(accentBtn("解锁") {
-            if (DiaryLock.verify(this, et.text.toString())) {
+            val pw = et.text.toString()
+            if (DiaryLock.verify(this, pw)) {
+                DiaryCrypto.unlock(pw)
                 unlocked = true
-                showList()
+                afterUnlock()
             } else {
                 Toast.makeText(this, "密码错误", Toast.LENGTH_SHORT).show()
             }
@@ -259,6 +280,13 @@ class DiaryActivity : AppCompatActivity() {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 isClickable = true
                 setOnClickListener { openEditor(e) }
+            }
+            if (!e.readable) {
+                card.addView(TextView(this).apply {
+                    text = "无法解密"
+                    textSize = 14f
+                    setTextColor(col(R.color.textDim))
+                })
             }
             if (e.title.isNotBlank()) {
                 card.addView(TextView(this).apply {
@@ -334,6 +362,7 @@ class DiaryActivity : AppCompatActivity() {
                 Toast.makeText(this, "内容为空", Toast.LENGTH_SHORT).show()
             } else {
                 if (entry == null) store.add(t, c) else store.update(entry.id, t, c)
+                SyncRouter.request(this, Store.of(this))
                 dlg.dismiss()
                 showList()
             }
@@ -344,6 +373,7 @@ class DiaryActivity : AppCompatActivity() {
                     .setTitle("删除这篇日记？")
                     .setPositiveButton("删除") { _, _ ->
                         store.delete(entry.id)
+                        SyncRouter.request(this, Store.of(this))
                         dlg.dismiss()
                         showList()
                     }
@@ -387,7 +417,7 @@ class DiaryActivity : AppCompatActivity() {
                         override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
                             authInProgress = false
                             unlocked = true
-                            showList()
+                            afterBiometric()
                         }
 
                         override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
@@ -415,7 +445,7 @@ class DiaryActivity : AppCompatActivity() {
                 override fun onAuthenticationSucceeded(result: FingerprintManager.AuthenticationResult?) {
                     authInProgress = false
                     unlocked = true
-                    showList()
+                    afterBiometric()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {

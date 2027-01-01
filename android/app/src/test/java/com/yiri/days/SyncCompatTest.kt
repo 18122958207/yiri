@@ -35,7 +35,9 @@ class SyncCompatTest {
         val features = root.optJSONArray("sync_features")
         check(features != null && features.length() > 0)
         val requires = root.optJSONArray("sync_requires")
-        check(requires != null && requires.length() == 0)
+        check(requires != null && requires.length() > 0)
+        val reqList = (0 until requires.length()).map { requires.optString(it) }
+        check(reqList.contains("diary_encrypted")) { "日记加密同步应要求对方也支持：$reqList" }
         check(SyncCompat.checkJson(root).ok) { "本机导出的数据应能通过自己的校验" }
         println("SYNC_COMPAT local version=${BuildConfig.VERSION_NAME} sync=${SyncCompat.PROTOCOL_VERSION} features=$features")
     }
@@ -48,10 +50,14 @@ class SyncCompatTest {
         store.writeRaw("DELETE FROM records", emptyArray())
         store.addTask("本机已有任务", null, 1, null, 0)
 
-        // 1) 老版本（没有版本字段）按协议 1 放行
+        // 1) 老版本（没有版本字段、不支持日记加密同步）应被拦住并要求更新对方
         val legacy = "{\"app\":\"一日\",\"schema\":18,\"tasks\":[]}"
         val legacyRes = SyncCompat.checkText(legacy)
-        check(legacyRes.ok) { "当前最低版本为 1，旧版应放行：${legacyRes.message}" }
+        check(!legacyRes.ok && legacyRes.needUpdate == "other") { "旧版缺少日记加密能力应提示更新对方：${legacyRes.message}" }
+        val oldWithAll = SyncCompat.PeerMeta(
+            legacy = true, features = SyncCompat.FEATURES.toSet().minus("diary_encrypted")
+        )
+        check(!SyncCompat.check(oldWithAll).ok) { "不支持日记加密的旧版不能同步" }
 
         // 2) 对方更新，带本机不认识的新能力 → 拦住且不写库
         val future = export(store)

@@ -39,7 +39,7 @@ class Store private constructor(appCtx: Context) {
 
     /** 老数据补 uuid，保证跨设备能对上同一条 */
     private fun backfillUuids() {
-        listOf("tasks", "sessions", "records", "notes", "note_files").forEach { t ->
+        listOf("tasks", "sessions", "records", "notes", "note_files", "diary").forEach { t ->
             val ids = ArrayList<Long>()
             read.rawQuery("SELECT _id FROM $t WHERE uuid IS NULL OR uuid = ''", null).use { c ->
                 while (c.moveToNext()) ids.add(c.getLong(0))
@@ -1809,6 +1809,12 @@ class Store private constructor(appCtx: Context) {
                 if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
             }
         }
+        // 日记（密文）
+        runCatching {
+            read.rawQuery("SELECT IFNULL(MAX(updated_ms),0), COUNT(*) FROM diary", null).use { c ->
+                if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
+            }
+        }
         return s
     }
 
@@ -1835,6 +1841,7 @@ class Store private constructor(appCtx: Context) {
         val wMemo = wTask
         val wNote = wTask
         val wUsage = wTask
+        val wDiary = wTask
         val wTomb = if (since > 0L) " WHERE IFNULL(deleted_ms,0) > $since" else ""
 
         val uuidMap = HashMap<Long, String>()
@@ -2001,6 +2008,22 @@ class Store private constructor(appCtx: Context) {
         }
         root.put("app_usage", appUsage)
 
+        // 日记：只带密文 enc（AES-GCM，密钥由日记密码派生），同步链路不接触明文
+        val diaries = JSONArray()
+        read.rawQuery("SELECT uuid, enc, created_ms, updated_ms, rev, rev_dev FROM diary$wDiary ORDER BY _id ASC", null).use { c ->
+            while (c.moveToNext()) {
+                diaries.put(JSONObject().apply {
+                    put("uuid", c.getString(0) ?: "")
+                    put("enc", c.getString(1) ?: "")
+                    put("created_ms", c.getLong(2))
+                    put("updated_ms", c.getLong(3))
+                    put("rev", c.getLong(4))
+                    put("rev_dev", c.getString(5) ?: "")
+                })
+            }
+        }
+        root.put("diaries", diaries)
+
         // 删除墓碑：告诉另一台「这条是被删了」，而不是「它没有」
         val tombs = JSONArray()
         read.rawQuery("SELECT uuid, kind, deleted_ms FROM tombstones$wTomb", null).use { c ->
@@ -2051,7 +2074,8 @@ class Store private constructor(appCtx: Context) {
             "SELECT IFNULL(MAX(updated_ms),0) FROM memos",
             "SELECT IFNULL(MAX(updated_ms),0) FROM notes",
             "SELECT IFNULL(MAX(updated_ms),0) FROM note_files",
-            "SELECT IFNULL(MAX(updated_ms),0) FROM app_usage"
+            "SELECT IFNULL(MAX(updated_ms),0) FROM app_usage",
+            "SELECT IFNULL(MAX(updated_ms),0) FROM diary"
         )) {
             runCatching {
                 read.rawQuery(q, null).use { c -> if (c.moveToFirst()) m = maxOf(m, c.getLong(0)) }
@@ -2133,6 +2157,13 @@ class Store private constructor(appCtx: Context) {
                 if (u.isNotBlank()) noteFileByUuid[u] = longArrayOf(c.getLong(0), c.getLong(2))
             }
         }
+        val diaryByUuid = HashMap<String, LongArray>()
+        read.rawQuery("SELECT _id, uuid, IFNULL(updated_ms,0) FROM diary", null).use { c ->
+            while (c.moveToNext()) {
+                val u = c.getString(1) ?: ""
+                if (u.isNotBlank()) diaryByUuid[u] = longArrayOf(c.getLong(0), c.getLong(2))
+            }
+        }
 
         var added = 0
         var updated = 0
@@ -2202,6 +2233,13 @@ class Store private constructor(appCtx: Context) {
                         write.delete("note_files", "_id = ?", arrayOf(nfRow[0].toString()))
                         runCatching { noteFileOf(uuid).delete() }
                         noteFileByUuid.remove(uuid)
+                        removed++
+                    }
+                    // 日记：对方删了，本机跟着删；本机改得更晚就保留
+                    val dRow = diaryByUuid[uuid]
+                    if (dRow != null && del >= dRow[1]) {
+                        write.delete("diary", "_id = ?", arrayOf(dRow[0].toString()))
+                        diaryByUuid.remove(uuid)
                         removed++
                     }
                     val localNewer = localId != null && del < (localUpd[localId] ?: 0L)
@@ -2393,6 +2431,50 @@ class Store private constructor(appCtx: Context) {
                     added++
                 } else if (isNewer(inRev, inDev, local.rev, local.dev, incUpd, local.upd)) {
                     write.update("notes", cv, "_id = ?", arrayOf(local.id.toString()))
+                    updated++
+                }
+            }
+
+            // 日记：只按密文合并，冲突规则同笔记（rev + 设备号 / updated_ms）
+            val diaryLocal = HashMap<String, LocalRow>()
+            read.rawQuery(
+                "SELECT _id, uuid, IFNULL(updated_ms,0), IFNULL(rev,0), IFNULL(rev_dev,'') FROM diary", null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val u = c.getString(1) ?: ""
+                    if (u.isNotBlank()) diaryLocal[u] =
+                        LocalRow(c.getLong(0), c.getLong(2), c.getLong(3), c.getString(4) ?: "")
+                }
+            }
+            val diariesIn = root.optJSONArray("diaries") ?: JSONArray()
+            for (i in 0 until diariesIn.length()) {
+                val o = diariesIn.getJSONObject(i)
+                val uuid = o.optString("uuid", "")
+                val enc = o.optString("enc", "")
+                if (uuid.isBlank() || enc.isBlank()) continue
+                val incUpd = o.optLong("updated_ms", o.optLong("created_ms", 0))
+                val tomb = tombMap[uuid] ?: 0L
+                if (tomb > 0 && incUpd <= tomb) continue
+                if (tomb > 0) {
+                    write.delete("tombstones", "uuid = ?", arrayOf(uuid))
+                    tombMap.remove(uuid)
+                }
+                val local = diaryLocal[uuid]
+                val inRev = o.optLong("rev", 0L)
+                val inDev = o.optString("rev_dev", "")
+                val cv = ContentValues().apply {
+                    put("uuid", uuid)
+                    put("enc", enc)
+                    put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
+                    put("updated_ms", incUpd)
+                    put("rev", inRev)
+                    put("rev_dev", inDev)
+                }
+                if (local == null) {
+                    write.insert("diary", null, cv)
+                    added++
+                } else if (isNewer(inRev, inDev, local.rev, local.dev, incUpd, local.upd)) {
+                    write.update("diary", cv, "_id = ?", arrayOf(local.id.toString()))
                     updated++
                 }
             }
@@ -2640,6 +2722,7 @@ class Store private constructor(appCtx: Context) {
             db.delete("notes", null, null)
             db.delete("note_files", null, null)
             db.delete("app_usage", null, null)
+            db.delete("diary", null, null)
 
             val tasks = root.optJSONArray("tasks") ?: JSONArray()
             for (i in 0 until tasks.length()) {
@@ -2678,6 +2761,22 @@ class Store private constructor(appCtx: Context) {
                 }
                 db.insert("notes", null, cv)
             }
+            val diariesIn = root.optJSONArray("diaries") ?: JSONArray()
+            for (i in 0 until diariesIn.length()) {
+                val o = diariesIn.getJSONObject(i)
+                val enc = o.optString("enc", "")
+                if (enc.isBlank()) continue
+                val cv = ContentValues().apply {
+                    put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
+                    put("enc", enc)
+                    put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
+                    put("updated_ms", o.optLong("updated_ms", System.currentTimeMillis()))
+                    put("rev", o.optLong("rev", 0L))
+                    put("rev_dev", o.optString("rev_dev", ""))
+                }
+                db.insert("diary", null, cv)
+            }
+
             val nfIn = root.optJSONArray("note_files") ?: JSONArray()
             for (i in 0 until nfIn.length()) {
                 val o = nfIn.getJSONObject(i)
