@@ -1,8 +1,11 @@
 package com.yiri.days.control
 
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -47,6 +50,40 @@ class ScGuard : Service() {
     private var snoozePkg = ""
     private var snoozeAt = 0L
 
+    /**
+     * 回充余量：按毫秒×百分比累积，攒够 1 秒才写回额度。
+     * 原实现每秒单独算一次 1000ms×50%/100000 = 0，整数除法把零头丢光，导致息屏/离开后额度永远不涨。
+     */
+    private val refillCarry = HashMap<String, Long>()
+
+    /** 息屏起点：屏幕亮起时把还没被 tick 结算的息屏尾段补上（Doze 下定时器会被冻结） */
+    private var offSince = 0L
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            val now = System.currentTimeMillis()
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    offSince = now
+                    lastTick = now
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    val off = if (offSince > 0) now - offSince else 0L
+                    offSince = 0
+                    lastTick = now
+                    if (off > 0) {
+                        try {
+                            refillRest(off, now)
+                            expireLocks(now)
+                            updateNotification(now)
+                        } catch (e: Exception) {
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
             try {
@@ -63,12 +100,25 @@ class ScGuard : Service() {
         ScUsage.init(this)
         ScNotify.channels(this)
         instance = this
+        try {
+            ContextCompat.registerReceiver(
+                this, screenReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                },
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } catch (e: Exception) {
+        }
         startForeground(ScNotify.ID_RUN, ScNotify.running(this, "监督运行中", "正在记录使用情况"))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ScStore.init(this)
-        lastTick = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        lastTick = now
+        if (!isInteractive()) offSince = now
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         return START_STICKY
@@ -76,6 +126,10 @@ class ScGuard : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
+        try {
+            unregisterReceiver(screenReceiver)
+        } catch (e: Exception) {
+        }
         ask?.hide()
         ask = null
         hideBlock()
@@ -91,18 +145,16 @@ class ScGuard : Service() {
     private fun tick() {
         val now = System.currentTimeMillis()
         ScStore.rollover(now)
-        val dt = (now - lastTick).coerceIn(0, 3000)
+        val prev = lastTick
         lastTick = now
+        // 真实经过的毫秒数（息屏/Doze 时定时器会被延迟，不能按 1 秒一刀切，否则休息时长会被吃掉）
+        val raw = (now - prev).coerceAtLeast(0)
+        val dt = raw.coerceAtMost(3000)
 
         if (!isInteractive()) {
-            // 息屏时不算连续使用，也不弹窗
-            ScStore.cfg.superviseTasks.forEach { task ->
-                val rt = ScStore.runtimeOf(task)
-                if (rt.balanceSec < task.consecutiveMin * 60L) {
-                    val refilled = Engine.refill(rt.balanceSec, task.consecutiveMin * 60L, 1000, task.recoverPct, false)
-                    if (refilled != rt.balanceSec) ScStore.save(rt.copy(balanceSec = refilled))
-                }
-            }
+            // 息屏：不算连续使用，也不弹窗；静置时间按「离开回充」比例补回额度（任务额度 + 按应用额度都补）
+            refillRest(raw, now)
+            offSince = now
             ScStore.resetAskFlags("")
             expireLocks(now)
             updateNotification(now)
@@ -120,15 +172,10 @@ class ScGuard : Service() {
             ScUsage.add(pkg, dt / 1000)
             ScUsage.track(pkg, now)
             countOpen(pkg, now)
-            accumulate(pkg, dt / 1000, now)
+            accumulate(pkg, dt / 1000, raw, now)
         } else {
-            ScStore.cfg.superviseTasks.forEach { task ->
-                val rt = ScStore.runtimeOf(task)
-                if (rt.balanceSec < task.consecutiveMin * 60L) {
-                    val refilled = Engine.refill(rt.balanceSec, task.consecutiveMin * 60L, 1000, task.recoverPct, false)
-                    if (refilled != rt.balanceSec) ScStore.save(rt.copy(balanceSec = refilled))
-                }
-            }
+            // 切到白名单/桌面等不受管控的界面：同样按离开时间回充
+            refillRest(raw, now)
             ScStore.resetAskFlags("")
         }
 
@@ -190,16 +237,16 @@ class ScGuard : Service() {
      * - 在范围内的应用：累计当天时长，同时扣本次额度；额度扣完就锁一会儿。
      * - 不在范围（切走、回桌面、息屏）：按任务设定的比例把额度回充。
      */
-    private fun accumulate(pkg: String, sec: Long, now: Long) {
-        if (sec <= 0) return
+    private fun accumulate(pkg: String, sec: Long, awayMs: Long, now: Long) {
+        if (sec <= 0 && awayMs <= 0) return
         val minute = ScTime.minute(now)
         val dow = ScTime.dow(now)
         ScStore.cfg.superviseTasks.forEach { task ->
-            val rt = ScStore.runtimeOf(task)
+            var rt = ScStore.runtimeOf(task)
             val scoped = task.running(minute, dow) && task.hit(pkg) &&
                     !task.whitelist.contains(pkg) && !ScStore.cfg.whitelist.contains(pkg)
             val locked = rt.lockUntil > now
-            val playing = scoped && !locked
+            val playing = scoped && !locked && sec > 0
             val quota = task.consecutiveMin * 60L
 
             var play = rt.playSec
@@ -219,8 +266,10 @@ class ScGuard : Service() {
                         kind = LockKind.REST
                         justLocked = true
                     }
-                } else {
-                    balance = Engine.refill(balance, quota, sec * 1000, task.recoverPct, false)
+                } else if (!locked) {
+                    // 切走/没用受管控应用时按离开时长回充；锁定休息期间不回充，到点统一给满
+                    rt = refillTask(task, rt, awayMs, now)
+                    balance = rt.balanceSec
                 }
             }
 
@@ -235,13 +284,64 @@ class ScGuard : Service() {
             }
         }
 
-        accumulatePerApp(pkg, sec, now)
+        accumulatePerApp(pkg, sec, awayMs, now)
+    }
+
+    /** 息屏或停在白名单/桌面：所有任务额度和按应用额度都按静置时长回充。 */
+    private fun refillRest(awayMs: Long, now: Long) {
+        if (awayMs <= 0) return
+        ScStore.cfg.superviseTasks.forEach { task ->
+            if (task.consecutiveOn) {
+                val rt = ScStore.runtimeOf(task)
+                val next = refillTask(task, rt, awayMs, now)
+                if (next.balanceSec != rt.balanceSec) ScStore.save(next)
+            }
+            if (task.perAppOn) {
+                task.perApp.forEach app@{ (app, limit) ->
+                    if (task.whitelist.contains(app) || ScStore.cfg.whitelist.contains(app)) return@app
+                    val rt = ScStore.appRuntime(task.id, app)
+                    val next = refillApp(task.id, app, limit.recoverPct, rt, awayMs, now)
+                    if (next.balanceSec != rt.balanceSec) ScStore.saveApp(task.id, app, next)
+                }
+            }
+        }
+    }
+
+    /** 任务级额度回充：毫秒级累积，攒够 1 秒再加，不会因整数除法把每秒零头吞掉。 */
+    private fun refillTask(task: SuperviseTask, rt: TaskRuntime, awayMs: Long, now: Long): TaskRuntime {
+        if (!task.consecutiveOn || rt.lockUntil > now) return rt
+        val quota = task.consecutiveMin * 60L
+        val key = "t" + task.id
+        if (quota <= 0 || rt.balanceSec >= quota || task.recoverPct <= 0) {
+            refillCarry.remove(key)
+            return rt
+        }
+        val pct = task.recoverPct.coerceIn(0, 100)
+        val acc = (refillCarry[key] ?: 0L) + awayMs * pct
+        val gain = acc / 100_000L
+        refillCarry[key] = acc % 100_000L
+        if (gain <= 0) return rt
+        return rt.copy(balanceSec = (rt.balanceSec + gain).coerceAtMost(quota))
+    }
+
+    /** 按应用额度回充：同上，锁定休息期间不回充，解锁后重新询问本次时长。 */
+    private fun refillApp(taskId: Int, app: String, pct: Int, rt: ScStore.AppRuntime, awayMs: Long, now: Long): ScStore.AppRuntime {
+        val key = "a" + taskId + "|" + app
+        if (rt.lockUntil > now || rt.quotaSec <= 0 || rt.balanceSec >= rt.quotaSec || pct <= 0) {
+            refillCarry.remove(key)
+            return rt
+        }
+        val acc = (refillCarry[key] ?: 0L) + awayMs * pct.coerceIn(0, 100)
+        val gain = acc / 100_000L
+        refillCarry[key] = acc % 100_000L
+        if (gain <= 0) return rt
+        return rt.copy(balanceSec = (rt.balanceSec + gain).coerceAtMost(rt.quotaSec))
     }
 
     /**
      * 按应用额度：每次打开先问本次玩多久，玩的时候扣额度，离开按比例回充，扣完只锁这个应用。
      */
-    private fun accumulatePerApp(pkg: String, sec: Long, now: Long) {
+    private fun accumulatePerApp(pkg: String, sec: Long, awayMs: Long, now: Long) {
         val minute = ScTime.minute(now)
         val dow = ScTime.dow(now)
         ScStore.cfg.superviseTasks.forEach { task ->
@@ -266,10 +366,10 @@ class ScGuard : Service() {
                     } else {
                         ScStore.saveApp(task.id, app, rt.copy(balanceSec = balance))
                     }
-                } else if (rt.balanceSec < rt.quotaSec && !whitelisted) {
-                    // 没在用：按比例回充（息屏也算休息）
-                    val refilled = Engine.refill(rt.balanceSec, rt.quotaSec, sec * 1000, limit.recoverPct, false)
-                    if (refilled != rt.balanceSec) ScStore.saveApp(task.id, app, rt.copy(balanceSec = refilled))
+                } else if (!whitelisted) {
+                    // 没在用（切到别的应用）：按离开时长回充；锁定期间不回充，解锁后重新问时长
+                    val next = refillApp(task.id, app, limit.recoverPct, rt, awayMs, now)
+                    if (next.balanceSec != rt.balanceSec) ScStore.saveApp(task.id, app, next)
                 }
 
                 // 刚进入这个应用、这一轮还没问过额度 → 弹窗问本次玩多久
@@ -314,7 +414,11 @@ class ScGuard : Service() {
         ScStore.clearAppLocks(now)
         ScStore.cfg.superviseTasks.forEach { task ->
             val rt = ScStore.runtimeOf(task)
-            if (rt.lockUntil in 1 until now) ScStore.clearLock(task)
+            if (rt.lockUntil in 1 until now) {
+                // 休息结束：额度重新给满（与设置页「休息结束后额度重新给满」一致）
+                val full = if (task.consecutiveOn) task.consecutiveMin * 60L else rt.balanceSec
+                ScStore.save(rt.copy(lockUntil = 0, lockKind = LockKind.NONE, balanceSec = full))
+            }
         }
     }
 
