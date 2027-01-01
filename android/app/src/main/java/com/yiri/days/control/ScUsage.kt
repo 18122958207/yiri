@@ -207,6 +207,17 @@ object ScUsage {
         }
     }
 
+    /** 已落盘的所有日期 key（同步到 app_usage 表时用） */
+    fun dayKeys(): Set<String> {
+        val out = LinkedHashSet<String>()
+        out.addAll(days.keys)
+        out.addAll(segs.keys)
+        if (::prefs.isInitialized) {
+            prefs.all.keys.forEach { k -> if (k.startsWith("s_")) out.add(k.removePrefix("s_")) }
+        }
+        return out
+    }
+
     fun clear() {
         days.clear()
         hours.clear()

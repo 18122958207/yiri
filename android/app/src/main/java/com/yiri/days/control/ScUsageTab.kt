@@ -23,7 +23,9 @@ object UsageTab {
         val dayStart = ScTime.dayStart(now)
         val segs = ScUsage.segments(key)
 
-        val total = ScUsage.totalSec(key)
+        val shared = ScStore.cfg.usageShared
+        val localTotal = ScUsage.totalSec(key)
+        val total = maxOf(localTotal, ScUsageSync.totalSec(a, key, shared))
         val opens = ScUsage.openTotal(key)
         val active = segs.map { it.pkg }.distinct().size
 
@@ -36,6 +38,36 @@ object UsageTab {
         stats.addView(V.stat(a, opens.toString(), "打开次数"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         stats.addView(V.stat(a, active.toString(), "使用应用"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         sum.addView(stats)
+        val devs = ScUsageSync.deviceCount(a, key, shared)
+        val modeTxt = if (shared) {
+            if (devs > 1) "全设备共用 · " + devs + " 台设备合计（本机 " + ScTime.duration(localTotal) + "）"
+            else "全设备共用 · 目前只同步到本机，另一台连上后会合并显示"
+        } else "仅该设备 · 只统计本机使用时长"
+        val mode = V.text(a, modeTxt, 11f, C.muted)
+        mode.setPadding(0, a.dp(6f), 0, 0)
+        sum.addView(mode)
+        if (shared) {
+            val totals = ScUsageSync.deviceTotals(a, key, true)
+            if (totals.size > 1) {
+                totals.forEach { (dev, name, sec) ->
+                    val row = LinearLayout(a)
+                    row.orientation = LinearLayout.HORIZONTAL
+                    row.gravity = Gravity.CENTER_VERTICAL
+                    row.setPadding(0, a.dp(4f), 0, 0)
+                    val dot = View(a)
+                    val d = a.dp(8f)
+                    val bg = android.graphics.drawable.GradientDrawable()
+                    bg.shape = android.graphics.drawable.GradientDrawable.OVAL
+                    bg.setColor(ScUsageSync.colorOf(dev))
+                    dot.background = bg
+                    row.addView(dot, LinearLayout.LayoutParams(d, d).apply { rightMargin = a.dp(6f) })
+                    val nm = V.text(a, name + (if (dev == com.yiri.days.Prefs.deviceTag(a)) "（本机）" else ""), 12f, C.ink)
+                    row.addView(nm, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(V.text(a, ScTime.duration(sec), 12f, C.muted))
+                    sum.addView(row)
+                }
+            }
+        }
         col.addView(sum)
 
         // 时间轴

@@ -7,7 +7,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.text.Editable
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -57,6 +59,32 @@ private fun isTextLike(name: String, mime: String): Boolean {
 
 // ---------------- 列表页 ----------------
 
+/** 笔记搜索关键词：切页回来还保留，清空后恢复全部 */
+internal var noteQuery: String = ""
+
+private fun MainActivity.noteMatches(n: Note, q: String): Boolean {
+    if (q.isBlank()) return true
+    if (n.title.contains(q, ignoreCase = true)) return true
+    if (n.body.contains(q, ignoreCase = true)) return true
+    val files = runCatching { store.noteFiles(n.uuid ?: "") }.getOrDefault(emptyList())
+    return files.any { it.name.contains(q, ignoreCase = true) }
+}
+
+private fun MainActivity.renderNoteList(box: LinearLayout, all: List<Note>) {
+    box.removeAllViews()
+    val q = noteQuery.trim()
+    val list = if (q.isEmpty()) all else all.filter { noteMatches(it, q) }
+    if (q.isNotEmpty()) {
+        box.addView(TextView(this).apply {
+            text = if (list.isEmpty()) "没有找到匹配「$q」的笔记" else "找到 ${list.size} 条匹配「$q」的笔记"
+            textSize = 11.5f
+            setTextColor(col(R.color.textDim))
+            setPadding(p(4), p(8), p(4), p(2))
+        })
+    }
+    list.forEach { box.addView(noteCard(it)) }
+}
+
 internal fun MainActivity.refreshNotes() {
     notesBox.removeAllViews()
     val list = runCatching { store.notes() }.getOrDefault(emptyList())
@@ -92,6 +120,7 @@ internal fun MainActivity.refreshNotes() {
     notesBox.addView(head)
 
     if (list.isEmpty()) {
+        noteQuery = ""
         notesBox.addView(TextView(this).apply {
             text = "还没有笔记\n点右上角「＋ 新建」写第一条"
             textSize = 12.5f
@@ -102,7 +131,50 @@ internal fun MainActivity.refreshNotes() {
         return
     }
 
-    list.forEach { notesBox.addView(noteCard(it)) }
+    // 搜索栏：按标题 / 正文 / 附件名实时过滤，不重建整个笔记页
+    val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val searchRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(p(2), p(6), p(2), p(4))
+    }
+    val input = EditText(this).apply {
+        hint = "搜索标题、正文、附件"
+        textSize = 13f
+        setSingleLine(true)
+        setTextColor(col(R.color.text))
+        setHintTextColor(col(R.color.textDim))
+        setBackgroundResource(R.drawable.bg_card)
+        setPadding(p(12), p(8), p(12), p(8))
+        setText(noteQuery)
+        setSelection(text.length)
+    }
+    val clear = TextView(this).apply {
+        text = "✕"
+        textSize = 14f
+        gravity = Gravity.CENTER
+        setTextColor(col(R.color.textDim))
+        setPadding(p(10), p(8), p(6), p(8))
+        visibility = if (noteQuery.isEmpty()) View.GONE else View.VISIBLE
+        setOnClickListener {
+            input.setText("")
+            input.requestFocus()
+        }
+    }
+    searchRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    searchRow.addView(clear)
+    notesBox.addView(searchRow)
+    notesBox.addView(listBox)
+    input.addTextChangedListener(object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable?) {
+            noteQuery = s?.toString() ?: ""
+            clear.visibility = if (noteQuery.isEmpty()) View.GONE else View.VISIBLE
+            renderNoteList(listBox, list)
+        }
+    })
+    renderNoteList(listBox, list)
 }
 
 internal fun MainActivity.noteCard(n: Note): View {

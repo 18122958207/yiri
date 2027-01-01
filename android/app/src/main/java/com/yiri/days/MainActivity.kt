@@ -178,10 +178,16 @@ class MainActivity : AppCompatActivity() {
                 if (page == Page.TODO && TimerMan.isAnyRunning(this@MainActivity)) {
                     timeline.blocks = buildTimelineBlocks()
                 }
+                val now = System.currentTimeMillis()
+                if (page == Page.TODO && now - lastUsageRefresh > 10_000L) {
+                    lastUsageRefresh = now
+                    timeline.usage = buildTimelineUsage()
+                }
             }
             handler.postDelayed(this, 1000)
         }
     }
+    private var lastUsageRefresh = 0L
 
     internal val ticker = object : Runnable {
         override fun run() {
@@ -419,6 +425,35 @@ class MainActivity : AppCompatActivity() {
         val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         if (debuggable && intent?.getStringExtra("dbg_page") == "settings") {
             handler.postDelayed({ switchPage(Page.SETTINGS) }, 600)
+        }
+        // 仅调试包：dbg_page=notes 打开笔记页（可带 dbg_query 直接设置搜索词）；
+        // dbg_page=trash 打开垃圾桶（带 dbg_restore=1 时自动恢复第一条，验证旧框不会叠在后面）
+        if (debuggable) {
+            val dp = intent?.getStringExtra("dbg_page")
+            if (dp == "notes") {
+                handler.postDelayed({
+                    switchPage(Page.NOTE)
+                    val q = intent.getStringExtra("dbg_query") ?: ""
+                    if (q.isNotEmpty()) noteQuery = q
+                    refreshNotes()
+                }, 700)
+            } else if (dp == "trash") {
+                handler.postDelayed({
+                    switchPage(Page.SETTINGS)
+                    handler.postDelayed({
+                        showTrash()
+                        if (intent.getBooleanExtra("dbg_restore", false)) {
+                            handler.postDelayed({
+                                val list = store.trashList()
+                                if (list.isNotEmpty()) {
+                                    store.trashRestore(list[0].id)
+                                    refresh(); onDataChanged(); reopenTrash()
+                                }
+                            }, 900)
+                        }
+                    }, 900)
+                }, 700)
+            }
         }
         // 仅调试包：--es dbg_note image|pdf 直接打开笔记里第一张图片 / 第一个 PDF，方便自动化验证查看器
         if (debuggable) {
@@ -901,6 +936,68 @@ class MainActivity : AppCompatActivity() {
         if (page == Page.NOTE) refreshNotes()
         runCatching { FloatNow.sync(this, store) }
         runCatching { NowNotify.update(this, store) }
+    }
+
+    /** 不同设备固定用不同颜色（按设备号散列到调色板） */
+    internal fun usageColor(device: String): Int =
+        com.yiri.days.control.ScUsageSync.colorOf(device)
+
+    /**
+     * 屏幕控制应用使用区间 → 时间轴底色色带。
+     * 「全设备共用」时合并 app_usage 表里所有同步来的设备；「仅该设备」只显示本机。
+     * 今天还会叠加本机内存里尚未落库的实时区间。
+     */
+    internal fun buildTimelineUsage(): List<TimelineView.UsageBar> {
+        runCatching {
+            data class Item(
+                val device: String, val deviceName: String, val pkg: String,
+                val label: String, val start: Long, val end: Long
+            )
+            val dayKey = com.yiri.days.control.ScTime.dayKey(day)
+            val shared = com.yiri.days.control.ScStore.cfg.usageShared
+            val dev = Prefs.deviceTag(this)
+            val map = LinkedHashMap<String, Item>()
+            store.appUsageForDay(dayKey).forEach { r ->
+                if (!shared && r.device != dev) return@forEach
+                val slot = r.device + "|" + r.pkg + "|" + r.startMs
+                val old = map[slot]
+                if (old == null) {
+                    map[slot] = Item(
+                        r.device, r.deviceName.ifBlank { "设备" }, r.pkg,
+                        r.label.ifBlank { r.pkg }, r.startMs, r.endMs
+                    )
+                } else if (r.endMs > old.end) {
+                    map[slot] = old.copy(end = r.endMs)
+                }
+            }
+            run {
+                val dn = com.yiri.days.control.ScUsageSync.deviceName()
+                com.yiri.days.control.ScUsage.segments(dayKey).forEach { seg ->
+                    val slot = dev + "|" + seg.pkg + "|" + seg.start
+                    val old = map[slot]
+                    if (old == null) {
+                        val lbl = runCatching { com.yiri.days.control.ScApps.label(this, seg.pkg) }
+                            .getOrDefault(seg.pkg)
+                        map[slot] = Item(dev, dn, seg.pkg, lbl, seg.start, seg.end)
+                    } else if (seg.end > old.end) {
+                        map[slot] = old.copy(end = seg.end)
+                    }
+                }
+            }
+            val dayStart = T.dayStart(day)
+            map.values.mapNotNull { it0 ->
+                val sm = ((it0.start - dayStart) / 60_000L).toInt().coerceIn(0, 1439)
+                var em = ((it0.end - dayStart) / 60_000L).toInt().coerceIn(0, 1440)
+                if (em <= sm) em = (sm + 1).coerceAtMost(1440)
+                if (em <= sm) null else {
+                    TimelineView.UsageBar(
+                        sm, em, usageColor(it0.device),
+                        it0.label.take(10) + " · " + it0.deviceName.take(8),
+                        it0.device
+                    )
+                }
+            }.sortedBy { it.startMin }
+        }.getOrDefault(emptyList()).let { return it }
     }
 
     /** 时间轴块：计时中的任务 sub 里带实时 ⏱，由 fastTick 每秒重建 */

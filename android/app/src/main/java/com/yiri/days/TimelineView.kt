@@ -44,6 +44,21 @@ class TimelineView @JvmOverloads constructor(
         val tag: Any? = null
     )
 
+    /** 屏幕控制同步来的软件使用区间：不参与拖动，只作为底色色带显示（不同设备不同颜色） */
+    data class UsageBar(
+        val startMin: Int,
+        val endMin: Int,
+        val color: Int,
+        val text: String,
+        val device: String
+    )
+
+    var usage: List<UsageBar> = emptyList()
+        set(v) {
+            field = v
+            invalidate()
+        }
+
     /** 右轨条目：一日页用来画「专注时段」与「完成时间」 */
     data class Track(
         val startMin: Int,
@@ -428,6 +443,7 @@ class TimelineView @JvmOverloads constructor(
             halfPaint.alpha = 90
         }
         buildLayout(left, contentR)
+        drawUsage(canvas, left, contentR)
         lays.forEach { lay -> drawBlock(canvas, lay) }
         if (splitTracks) drawTrack(canvas, contentR + dp(5f), right)
         if (flashId != 0L) {
@@ -465,6 +481,49 @@ class TimelineView @JvmOverloads constructor(
             nowPaint.color = ContextCompat.getColor(context, R.color.now)
             canvas.drawLine(left, y, right, y, nowPaint)
             canvas.drawCircle(left, y, dp(3f), nowPaint)
+        }
+    }
+
+    /** 软件使用色带：按设备分泳道，各用各的颜色，铺在任务块下面，不挡任务文字 */
+    private fun drawUsage(canvas: Canvas, left: Float, right: Float) {
+        if (usage.isEmpty()) return
+        val devs = usage.map { it.device }.distinct()
+        if (devs.isEmpty()) return
+        val contentLeft = left + dp(6f)
+        val contentW = right - contentLeft - dp(1f)
+        if (contentW <= dp(4f)) return
+        val laneW = contentW / devs.size
+        devs.forEachIndexed { idx, dev ->
+            val l = contentLeft + laneW * idx
+            val r = l + laneW - (if (devs.size > 1) dp(1.2f) else 0f)
+            usage.filter { it.device == dev }.forEach { u ->
+                val top = yOf(u.startMin.coerceIn(0, 1440))
+                val bottom = max(yOf(u.endMin.coerceIn(0, 1440)), top + dp(2f))
+                val rect = RectF(l, top, max(r, l + dp(2f)), bottom)
+                blockPaint.color = u.color
+                blockPaint.alpha = 54
+                canvas.drawRoundRect(rect, dp(3f), dp(3f), blockPaint)
+                blockPaint.alpha = 255
+                blockPaint.color = u.color
+                canvas.drawRoundRect(
+                    RectF(rect.left, rect.top, rect.left + dp(2f), rect.bottom),
+                    dp(1f), dp(1f), blockPaint
+                )
+                if (rect.height() >= dp(11f) && rect.width() > dp(26f)) {
+                    val old = subPaint.textSize
+                    subPaint.textSize = dp(8.5f)
+                    subPaint.color = Color.rgb(
+                        (Color.red(u.color) * 0.72f).toInt().coerceIn(0, 255),
+                        (Color.green(u.color) * 0.72f).toInt().coerceIn(0, 255),
+                        (Color.blue(u.color) * 0.72f).toInt().coerceIn(0, 255)
+                    )
+                    canvas.save()
+                    canvas.clipRect(rect.left + dp(3f), rect.top, rect.right - dp(1f), rect.bottom)
+                    canvas.drawText(u.text, rect.left + dp(5f), rect.top + dp(9.5f), subPaint)
+                    canvas.restore()
+                    subPaint.textSize = old
+                }
+            }
         }
     }
 

@@ -32,6 +32,9 @@ import androidx.recyclerview.widget.RecyclerView
 import java.io.File
 import kotlin.math.max
 
+/** 当前打开的「垃圾桶」弹窗：恢复/删除后先关掉旧的，再弹新的，避免旧框留在后面叠成两层 */
+private var trashDialog: AlertDialog? = null
+
 internal fun MainActivity.about() {
         AlertDialog.Builder(this)
             .setTitle("一日 · 使用说明")
@@ -456,7 +459,7 @@ internal fun MainActivity.buildSettings() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.16.12", "ver") { about() }
+            addRow(c, "版本", "3.16.13", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -530,19 +533,29 @@ internal fun MainActivity.addRow(
     }
 
     /** 等当前弹窗关掉再重建垃圾桶列表，否则新弹窗会被旧的挡住，列表看着没变 */
-    private fun MainActivity.reopenTrash() {
-        window?.decorView?.postDelayed({ runCatching { showTrash() } }, 260L)
+    internal fun MainActivity.reopenTrash() {
+        // 关键：先把旧的垃圾桶弹窗关掉（否则旧的「N 条」框会留在后面，新框叠在前面）
+        runCatching { trashDialog?.dismiss() }
+        trashDialog = null
+        window?.decorView?.postDelayed({
+            if (!isFinishing && !isDestroyed) runCatching { showTrash() }
+        }, 120L)
     }
 
 internal fun MainActivity.showTrash() {
+        runCatching { trashDialog?.dismiss() }
+        trashDialog = null
         store.trashPrune(30)
         val list = store.trashList()
         if (list.isEmpty()) {
-            AlertDialog.Builder(this)
+            val dlg = AlertDialog.Builder(this)
                 .setTitle("垃圾桶")
                 .setMessage("垃圾桶是空的。\n删掉的任务、分组任务、笔记、计时和一日记录会先放到这里，可以在 30 天内找回。")
                 .setPositiveButton("知道了", null)
-                .show()
+                .create()
+            trashDialog = dlg
+            dlg.setOnDismissListener { if (trashDialog === dlg) trashDialog = null }
+            dlg.show()
             return
         }
         val dp = resources.displayMetrics.density
@@ -616,7 +629,7 @@ internal fun MainActivity.showTrash() {
             box.addView(line)
         }
         sv.addView(box)
-        AlertDialog.Builder(this)
+        val dlg = AlertDialog.Builder(this)
             .setTitle("垃圾桶 · " + list.size + " 条")
             .setView(sv)
             .setPositiveButton("关闭", null)
@@ -627,11 +640,15 @@ internal fun MainActivity.showTrash() {
                     .setPositiveButton("清空") { _, _ ->
                         store.trashClear()
                         Toast.makeText(this, "已清空", Toast.LENGTH_SHORT).show()
+                        reopenTrash()
                     }
                     .setNegativeButton("取消", null)
                     .show()
             }
-            .show()
+            .create()
+        trashDialog = dlg
+        dlg.setOnDismissListener { if (trashDialog === dlg) trashDialog = null }
+        dlg.show()
     }
 
 internal fun MainActivity.showBackups() {

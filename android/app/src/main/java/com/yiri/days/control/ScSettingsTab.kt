@@ -12,7 +12,7 @@ object ScSettingsTab {
 
     fun build(a: AppCompatActivity): View {
         val (scroll, col) = scrollPage(a)
-        col.addView(V.header(a, "设置", "屏幕控制 · 一日 3.16.12 · 本地运行，不联网", { a.finish() }))
+        col.addView(V.header(a, "设置", "屏幕控制 · 一日 3.16.13 · 本地运行，不联网", { a.finish() }))
 
         // 白名单
         val wl = V.card(a)
@@ -126,6 +126,19 @@ object ScSettingsTab {
         val dsub = V.text(a, "今天已记录 " + ScTime.duration(ScUsage.totalSec()), 11f, C.muted)
         dsub.setPadding(0, a.dp(4f), 0, a.dp(6f))
         data.addView(dsub)
+        data.addView(V.row(
+            a, "使用时间",
+            if (ScStore.cfg.usageShared) "全设备共用" else "仅该设备",
+            if (ScStore.cfg.usageShared) "合并已同步设备的使用时长，并在时间轴按设备颜色一起显示"
+            else "只统计和显示这台设备的使用时长"
+        ) {
+            ScAsk.choose(a, "使用时间", arrayOf("全设备共用", "仅该设备")) { idx ->
+                ScStore.cfg.usageShared = (idx == 0)
+                ScStore.saveConfig()
+                V.toast(a, if (idx == 0) "使用时间：全设备共用" else "使用时间：仅该设备")
+                (a as ScShell).render(3)
+            }
+        })
         data.addView(V.row(a, "清空全部使用记录", null) {
             ScAsk.confirm(a, "清空使用记录", "会删除本机保存的所有使用时长、次数与时间轴，不可恢复。", {
                 ScUsage.clear()

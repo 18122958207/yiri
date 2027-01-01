@@ -171,6 +171,7 @@ class ScGuard : Service() {
         if (counting) {
             ScUsage.add(pkg, dt / 1000)
             ScUsage.track(pkg, now)
+            ScUsageSync.tick(this, now)
             countOpen(pkg, now)
             accumulate(pkg, dt / 1000, raw, now)
         } else {

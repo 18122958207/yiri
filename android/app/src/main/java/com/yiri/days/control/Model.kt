@@ -193,7 +193,9 @@ data class Config(
     var ballHideUntil: Long = 0,
     var ballY: Int = 260,
     var notify: Boolean = true,
-    var vibrate: Boolean = true
+    var vibrate: Boolean = true,
+    /** 使用时间：true = 全设备共用（汇总/时间轴合并同步来的其它设备），false = 仅该设备 */
+    var usageShared: Boolean = true
 ) {
     fun nextTaskId() = ((superviseTasks.maxOfOrNull { it.id } ?: 0)
         .coerceAtLeast(sleepTasks.maxOfOrNull { it.id } ?: 0)) + 1

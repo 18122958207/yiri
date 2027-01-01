@@ -121,6 +121,7 @@ object ScStore {
         o.put("ballY", cfg.ballY)
         o.put("notify", cfg.notify)
         o.put("vibrate", cfg.vibrate)
+        o.put("usageShared", cfg.usageShared)
 
         val sup = JSONArray()
         cfg.superviseTasks.forEach { t ->
@@ -179,7 +180,8 @@ object ScStore {
                 ballHideUntil = o.optLong("ballHideUntil", 0),
                 ballY = o.optInt("ballY", 260),
                 notify = o.optBoolean("notify", true),
-                vibrate = o.optBoolean("vibrate", true)
+                vibrate = o.optBoolean("vibrate", true),
+                usageShared = o.optBoolean("usageShared", true)
             )
         } catch (e: Exception) {
             defaults()

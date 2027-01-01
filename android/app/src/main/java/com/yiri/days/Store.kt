@@ -14,6 +14,19 @@ class Store private constructor(appCtx: Context) {
     /** 合并时用的「本地这一行」快照：id / 更新时间 / 修订号 / 写它的设备 */
     private class LocalRow(val id: Long, val upd: Long, val rev: Long, val dev: String)
 
+    /** 屏幕控制应用使用区间（一条 = 某设备某应用某段起止时间） */
+    data class AppUsageRow(
+        val uuid: String,
+        val device: String,
+        val deviceName: String,
+        val day: String,
+        val pkg: String,
+        val label: String,
+        val startMs: Long,
+        val endMs: Long,
+        val updatedMs: Long
+    )
+
 
     /** 给蓝牙同步等地方取应用上下文用 */
     val ctx: Context = appCtx.applicationContext
@@ -1459,6 +1472,59 @@ class Store private constructor(appCtx: Context) {
      * 数据指纹：任务改动 / 删除墓碑 / 计时 / 记录，任何一样变了它就会变。
      * 界面侧拿它比对，就能「不管从哪个入口改的数据都补推一次」，不必给每个按钮都挂同步。
      */
+    // ---------------- 屏幕控制使用区间（跨设备同步） ----------------
+
+    fun appUsageForDay(day: String): List<AppUsageRow> {
+        val out = ArrayList<AppUsageRow>()
+        runCatching {
+            read.rawQuery(
+                "SELECT uuid, device, device_name, day, pkg, label, start_ms, end_ms, IFNULL(updated_ms,0) FROM app_usage WHERE day = ? ORDER BY start_ms ASC",
+                arrayOf(day)
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.add(
+                        AppUsageRow(
+                            c.getString(0) ?: "", c.getString(1) ?: "", c.getString(2) ?: "",
+                            c.getString(3) ?: day, c.getString(4) ?: "", c.getString(5) ?: "",
+                            c.getLong(6), c.getLong(7), c.getLong(8)
+                        )
+                    )
+                }
+            }
+        }
+        return out
+    }
+
+    /** 写入/延长一段本机使用区间；uuid 由 设备+日+应用+起点 决定，重复写入只更新 end_ms */
+    fun upsertAppUsage(
+        device: String, deviceName: String, day: String, pkg: String,
+        label: String, startMs: Long, endMs: Long, now: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (device.isBlank() || pkg.isBlank() || startMs <= 0L || endMs < startMs) return false
+        val uuid = java.util.UUID.nameUUIDFromBytes("$device|$day|$pkg|$startMs".toByteArray()).toString()
+        var localEnd = -1L
+        read.rawQuery("SELECT end_ms FROM app_usage WHERE uuid = ?", arrayOf(uuid)).use { c ->
+            if (c.moveToFirst()) localEnd = c.getLong(0)
+        }
+        return try {
+            if (localEnd < 0L) {
+                val cv = ContentValues().apply {
+                    put("uuid", uuid); put("device", device); put("device_name", deviceName)
+                    put("day", day); put("pkg", pkg); put("label", label)
+                    put("start_ms", startMs); put("end_ms", endMs)
+                    put("updated_ms", now); put("rev", 1); put("rev_dev", device)
+                }
+                write.insert("app_usage", null, cv) > 0L
+            } else if (endMs > localEnd) {
+                write.execSQL(
+                    "UPDATE app_usage SET end_ms = ?, updated_ms = ?, rev = IFNULL(rev,0) + 1 WHERE uuid = ?",
+                    arrayOf<Any>(endMs, now, uuid)
+                )
+                true
+            } else false
+        } catch (e: Exception) { false }
+    }
+
     fun dataStamp(): Long {
         var s = 7L
         runCatching {
@@ -1492,6 +1558,12 @@ class Store private constructor(appCtx: Context) {
                 if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
             }
         }
+        // 屏幕控制使用区间（同步/时间轴刷新用）
+        runCatching {
+            read.rawQuery("SELECT IFNULL(MAX(updated_ms),0), COUNT(*) FROM app_usage", null).use { c ->
+                if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
+            }
+        }
         return s
     }
 
@@ -1515,6 +1587,7 @@ class Store private constructor(appCtx: Context) {
         val wRec = wTask
         val wMemo = wTask
         val wNote = wTask
+        val wUsage = wTask
         val wTomb = if (since > 0L) " WHERE IFNULL(deleted_ms,0) > $since" else ""
 
         val uuidMap = HashMap<Long, String>()
@@ -1659,6 +1732,27 @@ class Store private constructor(appCtx: Context) {
         }
         root.put("note_files", noteFiles)
 
+        // 屏幕控制应用使用区间：按设备带上去，另一台合并后可在时间轴按设备颜色显示
+        val appUsage = JSONArray()
+        read.rawQuery("SELECT * FROM app_usage$wUsage ORDER BY _id ASC", null).use { c ->
+            while (c.moveToNext()) {
+                appUsage.put(JSONObject().apply {
+                    putCol(c, "uuid")
+                    putCol(c, "device")
+                    putCol(c, "device_name")
+                    putCol(c, "day")
+                    putCol(c, "pkg")
+                    putCol(c, "label")
+                    putCol(c, "start_ms")
+                    putCol(c, "end_ms")
+                    putCol(c, "updated_ms")
+                    putCol(c, "rev")
+                    putCol(c, "rev_dev")
+                })
+            }
+        }
+        root.put("app_usage", appUsage)
+
         // 删除墓碑：告诉另一台「这条是被删了」，而不是「它没有」
         val tombs = JSONArray()
         read.rawQuery("SELECT uuid, kind, deleted_ms FROM tombstones$wTomb", null).use { c ->
@@ -1708,7 +1802,8 @@ class Store private constructor(appCtx: Context) {
             "SELECT IFNULL(MAX(updated_ms),0) FROM records",
             "SELECT IFNULL(MAX(updated_ms),0) FROM memos",
             "SELECT IFNULL(MAX(updated_ms),0) FROM notes",
-            "SELECT IFNULL(MAX(updated_ms),0) FROM note_files"
+            "SELECT IFNULL(MAX(updated_ms),0) FROM note_files",
+            "SELECT IFNULL(MAX(updated_ms),0) FROM app_usage"
         )) {
             runCatching {
                 read.rawQuery(q, null).use { c -> if (c.moveToFirst()) m = maxOf(m, c.getLong(0)) }
@@ -2198,6 +2293,44 @@ class Store private constructor(appCtx: Context) {
                     added++
                 }
             }
+            // 屏幕控制应用使用区间：同 uuid 没有就插入，已有则 end_ms 更大的覆盖
+            val usageIn = root.optJSONArray("app_usage") ?: JSONArray()
+            for (i in 0 until usageIn.length()) {
+                val o = usageIn.getJSONObject(i)
+                val uuid = o.optString("uuid", "")
+                if (uuid.isBlank()) continue
+                val inEnd = o.optLong("end_ms", 0L)
+                var exists = false
+                var localEnd = 0L
+                read.rawQuery("SELECT end_ms FROM app_usage WHERE uuid = ?", arrayOf(uuid)).use { c ->
+                    if (c.moveToFirst()) { exists = true; localEnd = c.getLong(0) }
+                }
+                if (!exists) {
+                    val cv = ContentValues().apply {
+                        put("uuid", uuid)
+                        put("device", o.optString("device", ""))
+                        put("device_name", o.optString("device_name", ""))
+                        put("day", o.optString("day", ""))
+                        put("pkg", o.optString("pkg", ""))
+                        put("label", o.optString("label", ""))
+                        put("start_ms", o.optLong("start_ms", 0L))
+                        put("end_ms", inEnd)
+                        put("updated_ms", o.optLong("updated_ms", System.currentTimeMillis()))
+                        put("rev", o.optLong("rev", 0L))
+                        put("rev_dev", o.optString("rev_dev", ""))
+                    }
+                    write.insert("app_usage", null, cv)
+                    added++
+                } else if (inEnd > localEnd) {
+                    write.execSQL(
+                        "UPDATE app_usage SET end_ms = ?, updated_ms = ?, rev = ?, rev_dev = ? WHERE uuid = ?",
+                        arrayOf<Any>(inEnd, o.optLong("updated_ms", System.currentTimeMillis()),
+                            o.optLong("rev", 0L), o.optString("rev_dev", ""), uuid)
+                    )
+                    updated++
+                }
+            }
+
             write.setTransactionSuccessful()
         } finally {
             write.endTransaction()
@@ -2255,6 +2388,7 @@ class Store private constructor(appCtx: Context) {
             db.delete("memos", null, null)
             db.delete("notes", null, null)
             db.delete("note_files", null, null)
+            db.delete("app_usage", null, null)
 
             val tasks = root.optJSONArray("tasks") ?: JSONArray()
             for (i in 0 until tasks.length()) {
@@ -2306,6 +2440,24 @@ class Store private constructor(appCtx: Context) {
                     put("updated_ms", o.optLong("updated_ms", System.currentTimeMillis()))
                 }
                 db.insert("note_files", null, cv)
+            }
+            val usageIn = root.optJSONArray("app_usage") ?: JSONArray()
+            for (i in 0 until usageIn.length()) {
+                val o = usageIn.getJSONObject(i)
+                val cv = ContentValues().apply {
+                    put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
+                    put("device", o.optString("device", ""))
+                    put("device_name", o.optString("device_name", ""))
+                    put("day", o.optString("day", ""))
+                    put("pkg", o.optString("pkg", ""))
+                    put("label", o.optString("label", ""))
+                    put("start_ms", o.optLong("start_ms", 0L))
+                    put("end_ms", o.optLong("end_ms", 0L))
+                    put("updated_ms", o.optLong("updated_ms", System.currentTimeMillis()))
+                    put("rev", o.optLong("rev", 0L))
+                    put("rev_dev", o.optString("rev_dev", ""))
+                }
+                db.insert("app_usage", null, cv)
             }
 
             val sessions = root.optJSONArray("sessions") ?: JSONArray()
