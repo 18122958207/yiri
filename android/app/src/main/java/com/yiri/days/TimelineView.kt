@@ -418,7 +418,7 @@ class TimelineView @JvmOverloads constructor(
             }
         }
 
-        val contentR = if (splitTracks) left + (right - left) * 0.54f else right
+        val contentR = if (splitTracks) left + (right - left) * 0.44f else right
         contentRx = contentR
         if (splitTracks) {
             // 中缝：浅色分隔线
@@ -541,20 +541,66 @@ class TimelineView @JvmOverloads constructor(
             subPaint.textSize = old
         }
 
-        dots.forEach { t ->
-            val top = yOf(t.startMin.coerceIn(0, 1440)) + dp(1.5f)
-            val bottom = max(yOf(t.endMin.coerceIn(0, 1440)), top + dp(14f)) - dp(1.5f)
-            val rect = RectF(l, top, l + full, bottom)
+        // 完成时间也一样：同一段时间里完成好多项时并排分列，别叠成一坨
+        dots.sortBy { it.startMin }
+        val dotRect = HashMap<Int, RectF>()
+        val minSpanMin = (dp(16f) / hourHeightPx * 60f).toInt().coerceAtLeast(1)
+        run {
+            var i = 0
+            while (i < dots.size) {
+                var clusterEnd = dots[i].startMin + minSpanMin
+                var j = i + 1
+                while (j < dots.size && dots[j].startMin < clusterEnd) {
+                    clusterEnd = max(clusterEnd, max(dots[j].endMin, dots[j].startMin + minSpanMin))
+                    j++
+                }
+                val n = j - i
+                val laneEnds = ArrayList<Int>()
+                val laneOf = IntArray(n)
+                for (k in 0 until n) {
+                    val t0 = dots[i + k]
+                    val effEnd = max(t0.endMin, t0.startMin + minSpanMin)
+                    var lane = laneEnds.indexOfFirst { it <= t0.startMin }
+                    if (lane < 0) {
+                        laneEnds.add(effEnd)
+                        lane = laneEnds.size - 1
+                    } else {
+                        laneEnds[lane] = effEnd
+                    }
+                    laneOf[k] = lane
+                }
+                val lanes = max(1, laneEnds.size)
+                val laneW = full / lanes
+                for (k in 0 until n) {
+                    val t0 = dots[i + k]
+                    val left = l + laneW * laneOf[k]
+                    val top = yOf(t0.startMin.coerceIn(0, 1440)) + dp(1.5f)
+                    val bottom = max(yOf(t0.endMin.coerceIn(0, 1440)), top + dp(14f)) - dp(1.5f)
+                    dotRect[i + k] = RectF(left, top, left + laneW, bottom)
+                }
+                i = j
+            }
+        }
+
+        dots.forEachIndexed { idx, t ->
+            val rect = dotRect[idx] ?: return@forEachIndexed
             trackHits.add(rect to t)
             dotPaint.color = t.color
-            canvas.drawCircle(l + dp(4f), (top + bottom) / 2f, dp(3.2f), dotPaint)
-            val ty = (top + bottom) / 2f + dp(3.4f)
+            canvas.drawCircle(rect.left + dp(4f), (rect.top + rect.bottom) / 2f, dp(3.2f), dotPaint)
+            val ty = (rect.top + rect.bottom) / 2f + dp(3.4f)
+            val old = subPaint.textSize
+            if (rect.width() < dp(76f)) subPaint.textSize = dp(9.5f)
             canvas.save()
-            canvas.clipRect(l + dp(1f), top, l + full - dp(2f), bottom + dp(2f))
+            canvas.clipRect(rect.left + dp(1f), rect.top, rect.right - dp(2f), rect.bottom + dp(2f))
             subPaint.color = ContextCompat.getColor(context, R.color.doneGreen)
-            canvas.drawText(t.label, l + dp(9f), ty, subPaint)
+            // 分成多列时列会很窄：只留「时:分」，任务名放不下就别硬塞
+            val txt = if (rect.width() < dp(96f)) {
+                t.label.removePrefix("✓ ").trim().take(5)
+            } else t.label
+            canvas.drawText(txt, rect.left + dp(7f), ty, subPaint)
             subPaint.color = ContextCompat.getColor(context, R.color.textDim)
             canvas.restore()
+            subPaint.textSize = old
         }
     }
 

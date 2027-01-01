@@ -1078,6 +1078,25 @@ class Store private constructor(appCtx: Context) {
         return list
     }
 
+    /** 同名任务的全部专注记录（统计页用） */
+    fun sessionsByTitle(title: String): List<Session> {
+        val list = ArrayList<Session>()
+        read.rawQuery(
+            "SELECT * FROM sessions WHERE title = ? ORDER BY start_ms ASC",
+            arrayOf(title)
+        ).use { c ->
+            while (c.moveToNext()) list.add(sessionOf(c))
+        }
+        return list
+    }
+
+    /** 同名任务的全部完成记录（按完成时间） */
+    fun doneTasksByTitle(title: String): List<Task> =
+        query(
+            "SELECT * FROM tasks WHERE title = ? AND done = 1 AND done_at IS NOT NULL ORDER BY done_at ASC",
+            arrayOf(title)
+        )
+
     // ---------------- 记录 ----------------
 
     fun addRecord(kind: String, taskId: Long, title: String, ts: Long, detail: String?) {

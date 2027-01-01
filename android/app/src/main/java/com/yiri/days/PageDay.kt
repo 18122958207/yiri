@@ -365,7 +365,7 @@ internal fun MainActivity.backfillTimerDialog(defaultStartMin: Int? = null) {
     /** 一日页时间轴点计划块：直接编辑 / 改完成 / 删除 */
 
 internal fun MainActivity.reviewBlockMenu(t: Task) {
-        val items = arrayOf("编辑任务", if (t.done) "标记未完成" else "标记完成", "删除")
+        val items = arrayOf("编辑任务", if (t.done) "标记未完成" else "标记完成", "统计", "删除")
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(pathTitle(t))
             .setItems(items) { _, w ->
@@ -381,7 +381,8 @@ internal fun MainActivity.reviewBlockMenu(t: Task) {
                             completeTask(t)
                         }
                     }
-                    2 -> {
+                    2 -> openTaskStats(t.title)
+                    3 -> {
                         val snap = t
                         store.deleteTask(t.id, t.title)
                         pushUndo("已删除") { store.insertSnapshot(snap) }
@@ -572,26 +573,70 @@ internal fun MainActivity.blockInfo(b: TimelineView.Block) {
             msg.append("\n📝 来自备忘：").append(fromMemo.title.ifBlank { "（无标题）" })
             msg.append("\n（点这段文字可以跳回备忘）")
         }
+        val dp = { v: Float -> Ui.dp(this, v).toInt() }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(4f), dp(20f), 0)
+        }
+        val tvMsg = TextView(this).apply {
+            text = msg.toString()
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@blockInfo, R.color.textDim))
+            setLineSpacing(dp(4f).toFloat(), 1f)
+        }
+        box.addView(tvMsg)
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10f), 0, dp(2f))
+        }
+        var dlgRef: AlertDialog? = null
+        fun action(label: String, primary: Boolean, onClick: () -> Unit) {
+            btnRow.addView(TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = android.view.Gravity.CENTER
+                setPadding(0, dp(9f), 0, dp(9f))
+                setTextColor(if (primary) 0xFFFFFFFF.toInt() else ContextCompat.getColor(this@blockInfo, R.color.primary))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(if (primary) ContextCompat.getColor(this@blockInfo, R.color.primary)
+                    else ContextCompat.getColor(this@blockInfo, R.color.primarySoft))
+                }
+                setOnClickListener {
+                    dlgRef?.dismiss()
+                    onClick()
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6f)
+            })
+        }
+        action("计时", false) { startTimerFor(task) }
+        action(if (task.done) "取消完成" else "完成", false) {
+            if (task.done) {
+                store.setDone(task.id, false, task.title)
+                refresh()
+            } else {
+                completeTask(task)
+            }
+        }
+        action("修改", false) {
+            TaskDialog.show(this, store, task, day, ::onDataChanged, onLocateMemo = ::locateMemo)
+        }
+        action("统计", true) {
+            // 同名任务（周期任务、复制出来的那些）都算在一起
+            openTaskStats(task.title)
+        }
+        box.addView(btnRow)
         val dlg = AlertDialog.Builder(this)
             .setTitle(task.title)
-            .setMessage(msg.toString())
-            .setPositiveButton("计时") { _, _ -> startTimerFor(task) }
-            .setNeutralButton(if (task.done) "取消完成" else "完成") { _, _ ->
-                if (task.done) {
-                    store.setDone(task.id, false, task.title)
-                    refresh()
-                } else {
-                    completeTask(task)
-                }
-            }
-            .setNegativeButton("修改") { _, _ ->
-                TaskDialog.show(this, store, task, day, ::onDataChanged, onLocateMemo = ::locateMemo)
-            }
+            .setView(box)
+            .setNegativeButton("关闭", null)
             .create()
+        dlgRef = dlg
         dlg.show()
         if (fromMemo != null) {
             runCatching {
-                dlg.findViewById<TextView>(android.R.id.message)?.setOnClickListener {
+                tvMsg.setOnClickListener {
                     dlg.dismiss()
                     locateMemo(fromMemo.id)
                 }
