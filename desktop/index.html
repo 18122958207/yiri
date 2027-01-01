@@ -1,0 +1,2009 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一日 · 电脑版</title>
+<style>
+  :root {
+    --accent: #1f6fff;
+    --accent-rgb: 31, 111, 255;
+    --bg: #f3f6fb;
+    --card: #ffffff;
+    --text: #1b2230;
+    --dim: #7d8798;
+    --line: #e9edf4;
+    --green: #22a06b;
+    --green-dark: #15945f;
+    --red: #e5484d;
+    --amber: #d98b19;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select, textarea { font-family: inherit; }
+  button { cursor: pointer; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: #cfd6e2; border-radius: 9px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  #app { display: flex; height: 100vh; overflow: hidden; }
+
+  /* ---------------- 侧栏 ---------------- */
+  .sidebar {
+    width: 196px; flex: none; background: var(--card); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; padding: 20px 12px 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 22px; }
+  .brand .logo {
+    width: 38px; height: 38px; border-radius: 11px; background: var(--accent); color: #fff;
+    display: grid; place-items: center; font-weight: 800; font-size: 20px;
+    box-shadow: 0 5px 14px rgba(var(--accent-rgb), .28);
+  }
+  .brand b { display: block; font-size: 17px; letter-spacing: 1px; }
+  .brand small { display: block; font-size: 11px; color: var(--dim); margin-top: 1px; letter-spacing: .5px; }
+  .nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px; width: 100%; border: none; background: transparent;
+    padding: 10px 12px; border-radius: 10px; font-size: 14px; color: #4b5566; text-align: left; transition: .15s;
+  }
+  .nav-item svg { width: 18px; height: 18px; flex: none; }
+  .nav-item:hover { background: #f3f6fb; color: var(--text); }
+  .nav-item.active { background: rgba(var(--accent-rgb), .1); color: var(--accent); font-weight: 700; }
+  .side-foot { padding: 10px 10px 0; font-size: 11.5px; color: #a0a9b8; border-top: 1px solid var(--line); }
+  .side-foot b { color: #8a94a5; font-weight: 600; }
+  .side-foot .row { display: flex; justify-content: space-between; margin-top: 3px; }
+
+  /* ---------------- 主区 ---------------- */
+  main { flex: 1; overflow: auto; padding: 24px 30px 36px; }
+  .page { max-width: 1120px; margin: 0 auto; }
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+  .page-head h1 { font-size: 24px; letter-spacing: .5px; }
+  .page-sub { font-size: 12.5px; color: var(--dim); margin-top: 4px; }
+  .head-actions { display: flex; gap: 8px; align-items: center; }
+  .btn {
+    border: none; border-radius: 10px; padding: 9px 15px; font-size: 13.5px; font-weight: 600;
+    background: #eef1f6; color: #445066; transition: .15s; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { background: #e4e9f1; }
+  .btn.primary { background: var(--accent); color: #fff; box-shadow: 0 5px 14px rgba(var(--accent-rgb), .24); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.ghost { background: transparent; border: 1px solid var(--line); color: #556176; }
+  .btn.ghost:hover { background: #f4f6fa; }
+  .btn.danger { background: #fdecec; color: var(--red); }
+  .btn.small { padding: 6px 11px; font-size: 12.5px; border-radius: 8px; }
+  .card { background: var(--card); border: 1px solid #edf0f6; border-radius: 16px; box-shadow: 0 2px 12px rgba(24, 39, 75, .045); }
+  .muted { color: var(--dim); }
+  .empty-state { text-align: center; color: #9aa4b4; padding: 34px 12px; font-size: 13px; }
+  .empty-state .big { font-size: 15px; color: #758094; font-weight: 600; margin-bottom: 4px; }
+
+  /* ---------------- 待办 ---------------- */
+  .todo-cols { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; align-items: start; }
+  .panel { padding: 16px 16px 14px; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .panel-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .pill-count { background: #eef2f8; color: #697589; font-size: 11.5px; font-weight: 700; border-radius: 99px; padding: 1px 8px; }
+  .panel-desc { font-size: 12px; color: var(--dim); margin: -4px 0 10px; }
+  .dropzone { border-radius: 12px; min-height: 220px; padding: 4px; border: 2px dashed transparent; transition: .15s; }
+  .dropzone.drag-over { border-color: var(--accent); background: rgba(var(--accent-rgb), .055); }
+  .dropzone.free.drag-over { border-color: #e0a63a; background: #fff9ee; }
+  .todo-item {
+    display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 8px; border-radius: 11px;
+    background: #fff; border: 1px solid #eef1f6; margin-bottom: 7px; cursor: grab; transition: box-shadow .15s, transform .15s, opacity .15s;
+  }
+  .todo-item:hover { box-shadow: 0 3px 12px rgba(24, 39, 75, .07); }
+  .todo-item.drag-src { opacity: .45; }
+  .todo-item.timer-on { border-color: rgba(34, 160, 107, .42); background: #f4fbf7; }
+  .drag-dots { color: #c3cbd8; font-size: 13px; letter-spacing: -3px; user-select: none; flex: none; width: 12px; overflow: hidden; }
+  .check {
+    width: 22px; height: 22px; border-radius: 50%; border: 2px solid #cbd4e1; background: #fff; flex: none;
+    display: grid; place-items: center; color: transparent; font-size: 13px; font-weight: 800; transition: .15s;
+  }
+  .check:hover { border-color: var(--green); background: #eaf8f1; color: var(--green-dark); }
+  .todo-main { flex: 1; min-width: 0; }
+  .todo-title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .todo-meta { font-size: 11.5px; color: var(--dim); margin-top: 1px; display: flex; gap: 8px; align-items: center; }
+  .chip { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: rgba(var(--accent-rgb), .09); color: var(--accent); font-weight: 600; }
+  .chip.green { background: #e7f7ef; color: var(--green-dark); }
+  .chip.amber { background: #fff3df; color: #b67510; }
+  .icon-btn {
+    width: 28px; height: 28px; border-radius: 8px; border: none; background: transparent; color: #7a8699;
+    display: grid; place-items: center; font-size: 14px; flex: none; transition: .15s;
+  }
+  .icon-btn:hover { background: #f0f3f8; color: var(--text); }
+  .icon-btn.on { background: #e6f6ee; color: var(--green-dark); }
+
+  /* ---------------- 任务 ---------------- */
+  .task-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .task-col { display: flex; flex-direction: column; min-width: 0; }
+  .task-group { background: #fff; border: 1px solid #edf0f6; border-radius: 14px; overflow: hidden; margin-bottom: 10px; box-shadow: 0 2px 10px rgba(24, 39, 75, .04); }
+  .task-row {
+    position: relative; display: flex; align-items: center; min-height: 54px; background: #fff;
+    padding: 8px 8px 8px calc(8px + var(--level, 0) * 22px); cursor: pointer; user-select: none;
+    transition: transform .18s ease, box-shadow .15s, background .15s; overflow: hidden; touch-action: none;
+  }
+  .task-row + .task-row { border-top: 1px solid #f0f3f8; }
+  .task-row:hover { background: #fafcff; }
+  .task-row.pressing { background: #f1f6ff; }
+  .task-row.swiping { transition: none; }
+  .task-row .fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(34, 160, 107, .27); pointer-events: none; transition: width .3s ease; }
+  .task-row > *:not(.fill) { position: relative; z-index: 1; }
+  .task-row.done .task-title { color: #9aa3b2; text-decoration: line-through; font-weight: 600; }
+  .task-row.drag-src { opacity: .35; }
+  .task-row.drag-child { outline: 2px solid var(--green); outline-offset: -2px; background: #ecf9f2; }
+  .task-row.drag-before { box-shadow: inset 0 3px 0 var(--accent); }
+  .task-row.drag-after { box-shadow: inset 0 -3px 0 var(--accent); }
+  .task-arrow {
+    width: 30px; height: 36px; flex: none; border: none; background: transparent; color: var(--accent);
+    font-size: 14px; display: grid; place-items: center; border-radius: 8px;
+  }
+  .task-arrow.blank { color: transparent; pointer-events: none; }
+  .task-arrow:hover { background: rgba(var(--accent-rgb), .08); }
+  .task-title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; line-height: 1.35; padding: 0 2px; word-break: break-word; }
+  .badge-mark {
+    width: 27px; height: 27px; border-radius: 8px; background: #e7f7ef; color: var(--green-dark);
+    font-size: 12.5px; font-weight: 800; display: grid; place-items: center; flex: none; margin-left: 4px;
+  }
+  .mini-plus {
+    width: 28px; height: 28px; border-radius: 8px; border: none; background: #f0f3f9; color: var(--accent);
+    font-size: 18px; font-weight: 700; line-height: 1; display: grid; place-items: center; flex: none; margin-left: 5px;
+  }
+  .mini-plus:hover { background: rgba(var(--accent-rgb), .14); }
+
+  #swipeHint {
+    position: fixed; z-index: 90; display: none; padding: 6px 13px; border-radius: 99px; font-size: 12px; font-weight: 700;
+    background: rgba(23, 28, 38, .93); color: #fff; pointer-events: none; box-shadow: 0 8px 22px rgba(0, 0, 0, .22);
+    white-space: nowrap; transform: translateX(-50%);
+  }
+  #swipeHint.green { color: #7fe0aa; }
+  #swipeHint.red { color: #ffb4ab; }
+  #swipeHint.blue { color: #9dc0ff; }
+  #dragGhost {
+    position: fixed; z-index: 95; display: none; align-items: center; gap: 7px; padding: 7px 13px;
+    background: #fff; border: 1px solid rgba(var(--accent-rgb), .35); border-radius: 99px;
+    box-shadow: 0 10px 26px rgba(24, 39, 75, .22); font-size: 12.5px; font-weight: 700; pointer-events: none;
+    max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #dragGhost .arrow { color: var(--accent); font-size: 15px; }
+  #dragHint {
+    position: fixed; z-index: 94; display: none; padding: 6px 13px; border-radius: 99px; font-size: 12px; font-weight: 700;
+    background: rgba(23, 28, 38, .93); color: #fff; pointer-events: none; box-shadow: 0 8px 22px rgba(0, 0, 0, .22);
+    white-space: nowrap; transform: translateX(-50%);
+  }
+  #dragHint.ok { color: #7fe0aa; }
+  #dragHint.warn { color: #ffcf7a; }
+
+  /* ---------------- 笔记 ---------------- */
+  .search-box {
+    display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px; width: 260px;
+  }
+  .search-box input { border: none; outline: none; background: transparent; font-size: 13.5px; width: 100%; color: var(--text); }
+  .notes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+  .note-card { padding: 16px 18px 14px; cursor: pointer; transition: .15s; display: flex; flex-direction: column; min-height: 150px; position: relative; }
+  .note-card:hover { box-shadow: 0 8px 24px rgba(24, 39, 75, .09); transform: translateY(-2px); }
+  .note-card h3 { font-size: 15.5px; margin-bottom: 7px; padding-right: 26px; }
+  .note-body { font-size: 13px; color: #5c677a; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; flex: 1; line-height: 1.65; }
+  .note-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; font-size: 11.5px; color: #9aa4b4; }
+  .note-del { position: absolute; top: 10px; right: 10px; }
+  mark { background: #ffe58a; color: inherit; border-radius: 3px; padding: 0 1px; }
+  .att-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .att-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 3px 8px; border-radius: 7px; background: #f1f4f9; color: #566278; max-width: 100%; }
+  .att-chip .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+  .att-thumb { width: 74px; height: 56px; border-radius: 8px; object-fit: cover; border: 1px solid var(--line); cursor: pointer; }
+
+  /* ---------------- 一日 ---------------- */
+  .day-nav { display: flex; align-items: center; gap: 8px; }
+  .day-nav .date { font-weight: 700; font-size: 14px; min-width: 150px; text-align: center; }
+  .day-layout { display: grid; grid-template-columns: 1fr 300px; gap: 16px; align-items: start; }
+  .day-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  .stat-card { padding: 14px 16px; }
+  .stat-card .k { font-size: 12px; color: var(--dim); }
+  .stat-card .v { font-size: 21px; font-weight: 800; margin-top: 2px; letter-spacing: .3px; }
+  .stat-card .v small { font-size: 12px; font-weight: 600; color: var(--dim); margin-left: 2px; }
+  .tl-card { padding: 16px 16px 10px; }
+  .tl-wrap { position: relative; max-height: calc(100vh - 300px); min-height: 360px; overflow-y: auto; overflow-x: hidden; padding-right: 4px; }
+  .tl-hour { position: absolute; left: 0; right: 0; height: 0; }
+  .tl-hour span { position: absolute; left: 0; top: -8px; width: 52px; font-size: 11px; color: #9aa4b4; font-variant-numeric: tabular-nums; text-align: right; padding-right: 8px; }
+  .tl-hour .line { position: absolute; left: 60px; right: 0; top: 0; border-top: 1px solid #eef1f6; }
+  .tl-body { position: absolute; left: 64px; right: 4px; top: 0; bottom: 0; }
+  .tl-now { position: absolute; left: 58px; right: 0; height: 0; border-top: 2px solid #ef4b4b; z-index: 4; pointer-events: none; }
+  .tl-now::before { content: ""; position: absolute; left: -5px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: #ef4b4b; }
+  .tl-block {
+    position: absolute; border-radius: 9px; padding: 5px 8px; font-size: 12px; color: #fff; overflow: hidden;
+    box-shadow: 0 3px 9px rgba(31, 111, 255, .16); cursor: pointer; border: 2px solid transparent; line-height: 1.3;
+  }
+  .tl-block .bt { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-block .bh { font-size: 10.5px; opacity: .9; font-variant-numeric: tabular-nums; }
+  .tl-block.done { background: #9fb8b0 !important; color: #eff6f3; box-shadow: none; }
+  .tl-block.done .bt { text-decoration: line-through; }
+  .tl-block.timer-on { border-color: #ffd479; }
+  .done-panel { padding: 14px 15px; }
+  .done-title { font-size: 14px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+  .done-row { display: flex; align-items: center; gap: 9px; padding: 7px 2px; border-bottom: 1px solid #f1f4f8; font-size: 12.5px; }
+  .done-row:last-child { border-bottom: none; }
+  .done-row .t { color: var(--dim); font-variant-numeric: tabular-nums; width: 42px; flex: none; }
+  .done-row .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .done-check { width: 17px; height: 17px; border-radius: 50%; background: #e4f6ec; color: var(--green-dark); display: grid; place-items: center; font-size: 11px; font-weight: 800; flex: none; }
+  .hint-note { font-size: 11.5px; color: #a0a9b8; margin-top: 10px; }
+
+  /* ---------------- 设置 ---------------- */
+  .settings-wrap { display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
+  .set-card { padding: 18px 20px; }
+  .set-card h3 { font-size: 15px; margin-bottom: 12px; }
+  .set-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 10px 0; border-top: 1px solid #f1f4f8; }
+  .set-row:first-of-type { border-top: none; }
+  .set-row .lbl { font-size: 13.5px; font-weight: 600; }
+  .set-row .desc { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .set-ctrl { flex: none; display: flex; align-items: center; gap: 8px; }
+  .set-ctrl select, .set-ctrl input[type="number"] { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 13px; background: #fff; outline: none; }
+  .switch { position: relative; width: 42px; height: 24px; display: inline-block; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: #cfd6e2; border-radius: 99px; transition: .18s; cursor: pointer; }
+  .slider::before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .18s; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider::before { transform: translateX(18px); }
+  .range-val { font-size: 12.5px; color: var(--dim); width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+  .data-path { font-size: 11.5px; color: #93a0b2; word-break: break-all; margin-top: 6px; }
+
+  /* ---------------- 弹窗 / 菜单 / Toast ---------------- */
+  .modal-mask { position: fixed; inset: 0; background: rgba(15, 23, 42, .38); display: grid; place-items: center; z-index: 100; backdrop-filter: blur(2px); }
+  .modal { width: min(520px, calc(100vw - 48px)); max-height: calc(100vh - 72px); overflow: auto; background: #fff; border-radius: 18px; padding: 22px 24px 20px; box-shadow: 0 24px 70px rgba(15, 23, 42, .26); }
+  .modal.wide { width: min(760px, calc(100vw - 56px)); }
+  .modal h2 { font-size: 18px; margin-bottom: 4px; }
+  .modal .m-sub { font-size: 12.5px; color: var(--dim); margin-bottom: 14px; }
+  .modal .m-body { font-size: 13.5px; color: #445066; line-height: 1.7; white-space: pre-wrap; }
+  .modal .m-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12.5px; font-weight: 600; color: #556176; margin-bottom: 5px; }
+  .field input[type="text"], .field input[type="time"], .field input[type="date"], .field input[type="number"], .field select, .field textarea {
+    width: 100%; border: 1px solid #dfe5ee; border-radius: 10px; padding: 9px 11px; font-size: 13.5px; outline: none; background: #fff; color: var(--text);
+  }
+  .field textarea { resize: vertical; min-height: 110px; line-height: 1.65; }
+  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .1); }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .week-row { display: flex; gap: 5px; flex-wrap: wrap; }
+  .week-row label { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; background: #f2f5f9; padding: 5px 8px; border-radius: 7px; cursor: pointer; font-size: 12px; }
+  .checkline { display: flex; align-items: center; gap: 7px; font-size: 13px; color: #445066; }
+  .checkline input { width: 15px; height: 15px; accent-color: var(--accent); }
+  .popup { position: fixed; z-index: 120; background: #fff; border-radius: 12px; box-shadow: 0 14px 40px rgba(15, 23, 42, .2); padding: 6px; min-width: 156px; border: 1px solid #eef1f6; }
+  .popup button { display: block; width: 100%; text-align: left; border: none; background: none; padding: 9px 12px; border-radius: 8px; font-size: 13.5px; color: #2b3444; }
+  .popup button:hover { background: #f2f5fa; }
+  .popup button.danger { color: var(--red); }
+  .popup .sep { height: 1px; background: #eef1f6; margin: 4px 6px; }
+  #toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px); z-index: 130;
+    background: rgba(23, 28, 38, .94); color: #fff; padding: 9px 16px; border-radius: 99px; font-size: 13px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .25); opacity: 0; pointer-events: none; transition: .22s; display: flex; align-items: center; gap: 10px; max-width: 80vw;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+  #toast button { border: none; background: rgba(255, 255, 255, .16); color: #9dc0ff; font-weight: 700; border-radius: 99px; padding: 3px 10px; font-size: 12px; }
+
+  /* 计时小条 */
+  .timer-pill {
+    position: fixed; right: 24px; bottom: 22px; z-index: 80; display: none; align-items: center; gap: 9px;
+    background: rgba(23, 28, 38, .95); color: #fff; padding: 8px 10px 8px 13px; border-radius: 99px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .28); font-size: 12.5px;
+  }
+  .timer-pill .tp-dot { width: 7px; height: 7px; border-radius: 50%; background: #ffd479; box-shadow: 0 0 8px rgba(255, 212, 121, .8); flex: none; }
+  .timer-pill .tp-title { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .timer-pill .tp-time { color: #ffd479; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .timer-pill button { border: none; background: rgba(255, 255, 255, .13); color: #dfe6f1; width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; }
+  .timer-pill button:hover { background: rgba(255, 255, 255, .24); color: #fff; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">日</div>
+      <div><b>一日</b><small>电脑版 · 工作与时间</small></div>
+    </div>
+    <nav class="nav" id="nav">
+      <button class="nav-item active" data-action="nav" data-page="todo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 12l3 3 5-6"/></svg>
+        待办
+      </button>
+      <button class="nav-item" data-action="nav" data-page="task">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>
+        任务
+      </button>
+      <button class="nav-item" data-action="nav" data-page="notes">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l4 4v14H5z"/><path d="M9 11h7M9 16h5"/></svg>
+        笔记
+      </button>
+      <button class="nav-item" data-action="nav" data-page="day">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        一日
+      </button>
+      <button class="nav-item" data-action="nav" data-page="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 00-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 00-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 00-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 005.4 12"/></svg>
+        设置
+      </button>
+    </nav>
+    <div class="side-foot">
+      <div class="row"><b>一日 · 电脑版</b><span id="verLabel">v1.0.0</span></div>
+      <div class="row"><span>数据保存在本机</span><span id="saveDot">●</span></div>
+    </div>
+  </aside>
+  <main><div id="page" class="page"></div></main>
+</div>
+<div id="swipeHint"></div>
+<div id="dragGhost"><span class="arrow">→</span><span id="dragGhostTitle"></span></div>
+<div id="dragHint"></div>
+<div id="toast"></div>
+<div id="timerPill" class="timer-pill">
+  <span class="tp-dot"></span>
+  <span class="tp-title" id="tpTitle"></span>
+  <span class="tp-time" id="tpTime"></span>
+  <button data-action="timer-pause" title="暂停/继续">⏸</button>
+  <button data-action="timer-stop" title="停止计时">■</button>
+</div>
+<div id="modalRoot"></div>
+
+<script>
+/* ============================================================
+ * 一日 · 电脑版 渲染层
+ * ============================================================ */
+const DAY = 86400000;
+const WEEK_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+let S = null;
+let page = 'todo';
+let selDay = null;
+let noteQuery = '';
+let taskCollapsed = new Set();
+let dragTask = null;
+let saveTimer = null;
+let lastRenderPage = null;
+let lastRenderDay = null;
+
+/* ---------------- 基础工具 ---------------- */
+function nowMs() { return Date.now(); }
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function pad2(n) { return String(n).padStart(2, '0'); }
+function uid() {
+  let max = 0;
+  for (const arr of [S.tasks, S.notes, S.records, S.sessions]) {
+    for (const x of arr) if (typeof x.id === 'number' && x.id > max) max = x.id;
+  }
+  S.nextId = Math.max(S.nextId || 1, max + 1);
+  return S.nextId++;
+}
+function dayStart(ts) {
+  const h = (S && S.settings && S.settings.dayStartHour) || 0;
+  return dayStartAt(ts, h);
+}
+function dayStartAt(ts, h) {
+  const d = new Date(ts);
+  d.setHours(h, 0, 0, 0);
+  if (ts < d.getTime()) d.setDate(d.getDate() - 1);
+  return d.getTime();
+}
+function dateAt(dayMs, hours, mins) {
+  const d = new Date(dayMs);
+  d.setHours(hours, mins || 0, 0, 0);
+  return d.getTime();
+}
+function clockOnDay(dayMs, minutes) { return dateAt(dayMs, 0, 0) + minutes * 60000; }
+function fmtTime(ts) { const d = new Date(ts); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function fmtDate(ts) { const d = new Date(ts); return (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
+function fmtDateFull(ts) { const d = new Date(ts); return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WEEK_CN[d.getDay()]; }
+function fmtDateInput(ts) { const d = new Date(ts); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+function parseDateInput(s, fallbackDay) {
+  if (!s) return fallbackDay;
+  const p = s.split('-').map(Number);
+  if (p.length !== 3) return fallbackDay;
+  const d = new Date(p[0], p[1] - 1, p[2], 0, 0, 0, 0);
+  return d.getTime();
+}
+function parseTimeInput(s) {
+  if (!s) return null;
+  const p = s.split(':').map(Number);
+  if (p.length !== 2 || isNaN(p[0]) || isNaN(p[1])) return null;
+  return p[0] * 60 + p[1];
+}
+function fmtDur(min) {
+  if (min < 60) return min + ' 分钟';
+  const h = Math.floor(min / 60), m = min % 60;
+  return h + ' 小时' + (m ? ' ' + m + ' 分钟' : '');
+}
+function hexToRgb(hex) {
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
+  return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [31, 111, 255];
+}
+function applyAccent() {
+  const hex = (S.settings && S.settings.accent) || '#1f6fff';
+  document.documentElement.style.setProperty('--accent', hex);
+  document.documentElement.style.setProperty('--accent-rgb', hexToRgb(hex).join(', '));
+}
+async function persist() {
+  const dot = document.getElementById('saveDot');
+  if (dot) dot.style.color = '#f0b429';
+  clearTimeout(saveTimer);
+  try { await window.yiri.save(S); } catch (e) { console.error('save failed', e); }
+  if (dot) dot.style.color = '#36b37e';
+}
+
+/* ---------------- 业务逻辑 ---------------- */
+function childrenOf(id) {
+  return S.tasks
+    .filter(t => t.parentId === id && t.flag === 0 && t.isBody === 1)
+    .sort((a, b) => (Number(a.done) - Number(b.done)) || ((a.ord || 0) - (b.ord || 0)) || (a.createdMs - b.createdMs));
+}
+function rootsOrdered() {
+  return childrenOf(0);
+}
+function isDescendant(candidateId, ancestorId) {
+  let cur = S.tasks.find(t => t.id === candidateId);
+  let guard = 0;
+  while (cur && cur.parentId && guard++ < 50) {
+    if (cur.parentId === ancestorId) return true;
+    cur = S.tasks.find(t => t.id === cur.parentId);
+  }
+  return false;
+}
+function taskProgress(t) {
+  if (t.done) return 1;
+  const kids = childrenOf(t.id);
+  if (!kids.length) return t.marked ? 1 : 0;
+  let ok = 0, total = 0;
+  const stat = (x) => {
+    const c = childrenOf(x.id);
+    if (!c.length) { if (x.done || x.marked) ok++; total++; return; }
+    c.forEach(stat);
+  };
+  kids.forEach(stat);
+  return total ? ok / total : 0;
+}
+function bodyDoneInPeriod(t) {
+  if (!t.cycle || !t.lastDoneMs) return false;
+  const last = dayStart(t.lastDoneMs);
+  const today = dayStart(nowMs());
+  if (t.cycle === 1) return last >= today;
+  if (t.cycle === 2) {
+    const d = new Date(today);
+    const dow = d.getDay() === 0 ? 7 : d.getDay();
+    const monday = today - (dow - 1) * DAY;
+    return last >= monday;
+  }
+  if (t.cycle === 3) return (today - last) / DAY < Math.max(1, t.cycleN || 1);
+  if (t.cycle === 4) return true;
+  return false;
+}
+function cycleLabel(t) {
+  if (t.cycle === 1) return '每天';
+  if (t.cycle === 2) {
+    const days = (t.cycleDays || '').split(',').filter(Boolean).map(Number).sort((a, b) => a - b);
+    const cn = ['', '一', '二', '三', '四', '五', '六', '日'];
+    return '每周' + days.map(d => cn[d] || '').join('');
+  }
+  if (t.cycle === 3) return '每 ' + (t.cycleN || 1) + ' 天';
+  if (t.cycle === 4) return '完成后 ' + (t.cycleN || 1) + ' 天';
+  return '';
+}
+function setMarkedSubtree(rootId, marked) {
+  let count = 0;
+  const root = S.tasks.find(t => t.id === rootId);
+  if (!root) return 0;
+  const walk = (t) => {
+    t.marked = marked;
+    count++;
+    childrenOf(t.id).forEach(walk);
+  };
+  walk(root);
+  return count;
+}
+function setDoneCascade(id, done) {
+  const t = S.tasks.find(x => x.id === id);
+  if (!t) return;
+  t.done = done;
+  t.doneAt = done ? nowMs() : null;
+  childrenOf(id).forEach(c => setDoneCascade(c.id, done));
+}
+function addRecord(kind, taskId, title, detail) {
+  S.records.push({ id: uid(), kind, taskId, title, ts: nowMs(), detail: detail || '' });
+}
+function recordBodyDoneOnce(body) {
+  const today = dayStart(nowMs());
+  const has = S.records.some(r => r.kind === 'done' && r.taskId === body.id && r.ts >= today && r.ts < today + DAY);
+  if (!has) addRecord('done', body.id, body.title, '完成任务');
+}
+function syncBodyFromInstance(inst, done) {
+  if (!inst.originId) return null;
+  const b = S.tasks.find(x => x.id === inst.originId && x.isBody === 1);
+  if (!b) return null;
+  setMarkedSubtree(b.id, done);
+  if (b.cycle > 0) b.lastDoneMs = done ? nowMs() : 0;
+  return b;
+}
+function ensureInstance(body, day, startMs, inTodo) {
+  const isFree = inTodo === 0;
+  let inst = S.tasks.find(t => t.isBody !== 1 && t.originId === body.id &&
+    ((day > 0 && t.forDay === day) || (day === 0 && t.inTodo === 0)));
+  if (inst) return inst;
+  inst = {
+    id: uid(), title: body.title, note: body.note || null, prio: body.prio || 1,
+    startMs: startMs == null ? null : startMs, durMin: startMs == null ? 0 : 60,
+    done: false, doneAt: null, marked: false, createdMs: nowMs(), flag: 0, srcId: 0,
+    resched: 0, backdated: 0, parentId: 0, inTodo: isFree ? 0 : 1, treeRoot: 0,
+    isBody: 0, originId: body.id, quad: body.quad || 3, cycle: 0, cycleDays: null,
+    cycleN: 1, bodyTime: -1, forDay: isFree ? 0 : day, lastDoneMs: 0,
+    tag: body.tag || null, memoId: 0, ord: 0, cycInto: body.cycInto || 0
+  };
+  S.tasks.push(inst);
+  return inst;
+}
+function pushBodyToToday(body) {
+  const today = dayStart(nowMs());
+  if (body.bodyTime >= 0) {
+    const start = clockOnDay(today, body.bodyTime);
+    ensureInstance(body, today, start, 1);
+  } else if (body.cycInto === 2) {
+    ensureInstance(body, 0, null, 0);
+  } else {
+    ensureInstance(body, today, null, 1);
+  }
+}
+async function ensureCycles() {
+  let changed = false;
+  const today = dayStart(nowMs());
+  const bodies = S.tasks.filter(t => t.isBody === 1 && t.cycle > 0);
+  for (const b of bodies) {
+    const pending = S.tasks.some(t => t.isBody !== 1 && t.originId === b.id && !t.done);
+    const todayInst = S.tasks.some(t => t.isBody !== 1 && t.originId === b.id && t.forDay === today);
+    if (pending || todayInst) continue;
+    let due = false;
+    if (b.cycle === 1) due = !(b.lastDoneMs && dayStart(b.lastDoneMs) >= today);
+    else if (b.cycle === 2) {
+      const dow = new Date(today).getDay() === 0 ? 7 : new Date(today).getDay();
+      const days = (b.cycleDays || '').split(',').map(Number);
+      const d = new Date(today);
+      const monday = today - (dow - 1) * DAY;
+      due = days.includes(dow) && !(b.lastDoneMs && dayStart(b.lastDoneMs) >= monday);
+    } else if (b.cycle === 3) {
+      due = !b.lastDoneMs || (today - dayStart(b.lastDoneMs)) / DAY >= Math.max(1, b.cycleN || 1);
+    } else if (b.cycle === 4) {
+      due = !b.lastDoneMs || (today - dayStart(b.lastDoneMs)) / DAY >= Math.max(1, b.cycleN || 1);
+    }
+    if (due) {
+      pushBodyToToday(b);
+      changed = true;
+    }
+  }
+  if (changed) await persist();
+}
+
+async function toggleBodyMarked(t) {
+  const latest = S.tasks.find(x => x.id === t.id) || t;
+  const target = !latest.marked;
+  const n = setMarkedSubtree(latest.id, target);
+  await persist();
+  render();
+  const sub = Math.max(0, n - 1);
+  toast((target ? '已标记「' + latest.title + '」' : '已取消标记「' + latest.title + '」') + (sub > 0 ? '（含 ' + sub + ' 个子任务）' : ''));
+}
+
+function setInstanceDoneRaw(inst, done) {
+  const now = nowMs();
+  inst.done = done;
+  inst.doneAt = done ? now : null;
+  addRecord(done ? 'done' : 'undone', inst.id, inst.title, done ? '完成' : '取消完成');
+}
+
+async function toggleBodyDone(t) {
+  const latest = S.tasks.find(x => x.id === t.id) || t;
+  const today = dayStart(nowMs());
+  if (latest.cycle > 0) {
+    const doneNow = bodyDoneInPeriod(latest);
+    latest.lastDoneMs = doneNow ? 0 : nowMs();
+    const inst = S.tasks.find(x => x.isBody !== 1 && x.originId === latest.id && x.forDay === today);
+    if (inst) setInstanceDoneRaw(inst, !doneNow);
+    if (doneNow) ensureInstance(latest, today, latest.bodyTime >= 0 ? clockOnDay(today, latest.bodyTime) : null, latest.cycInto === 2 ? 0 : 1);
+    else recordBodyDoneOnce(latest);
+    if (doneNow) addRecord('undone', latest.id, latest.title, '取消完成');
+    await persist();
+    render();
+    toast('「' + latest.title + '」本轮' + (doneNow ? '恢复未完成' : '完成'));
+  } else {
+    const target = !latest.done;
+    setDoneCascade(latest.id, target);
+    const inst = S.tasks.find(x => x.isBody !== 1 && x.originId === latest.id && x.forDay === today);
+    if (inst && inst.done !== target) setInstanceDoneRaw(inst, target);
+    if (target) recordBodyDoneOnce(latest);
+    else addRecord('undone', latest.id, latest.title, '取消完成');
+    await persist();
+    render();
+    toast('「' + latest.title + '」' + (target ? '已完成' : '恢复未完成'));
+  }
+}
+
+async function toggleTodoDone(t) {
+  const target = !t.done;
+  const now = nowMs();
+  if (S.timer && S.timer.taskId === t.id) stopTimer(false);
+  t.done = target;
+  t.doneAt = target ? now : null;
+  addRecord(target ? 'done' : 'undone', t.id, t.title, target ? '完成' : '取消完成');
+  if (t.originId) syncBodyFromInstance(t, target);
+  if (target) S.tasks = S.tasks.filter(x => !(x.srcId === t.id && !x.done));
+  await persist();
+  render();
+  if (target) {
+    toast('已完成「' + t.title + '」', '撤销', async () => {
+      const tt = S.tasks.find(x => x.id === t.id);
+      if (!tt) return;
+      tt.done = false; tt.doneAt = null;
+      addRecord('undone', tt.id, tt.title, '取消完成');
+      if (tt.originId) syncBodyFromInstance(tt, false);
+      await persist(); render();
+    });
+  } else {
+    toast('已取消完成「' + t.title + '」');
+  }
+}
+
+/* ---------------- 计时 ---------------- */
+function stopTimer(persistAfter = true) {
+  if (!S.timer) return;
+  const tm = S.timer;
+  const t = S.tasks.find(x => x.id === tm.taskId);
+  const elapsed = (tm.accumMs || 0) + (tm.running ? Math.max(0, nowMs() - tm.startMs) : 0);
+  if (t && elapsed >= 1000) {
+    S.sessions.push({ id: uid(), taskId: tm.taskId, title: t.title, startMs: tm.startedAt || (nowMs() - elapsed), endMs: nowMs(), durMs: elapsed });
+  }
+  S.timer = null;
+  if (persistAfter) { persist(); render(); }
+}
+async function toggleTimerFor(t) {
+  if (S.timer && S.timer.taskId === t.id) {
+    if (S.timer.running) {
+      S.timer.accumMs = (S.timer.accumMs || 0) + Math.max(0, nowMs() - S.timer.startMs);
+      S.timer.running = false;
+    } else {
+      S.timer.startMs = nowMs();
+      S.timer.running = true;
+    }
+  } else {
+    if (S.timer) stopTimer(false);
+    S.timer = { taskId: t.id, startedAt: nowMs(), startMs: nowMs(), accumMs: 0, running: true };
+  }
+  await persist();
+  render();
+}
+function timerElapsed() {
+  if (!S.timer) return 0;
+  return (S.timer.accumMs || 0) + (S.timer.running ? Math.max(0, nowMs() - S.timer.startMs) : 0);
+}
+function fmtElapsed(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  return (h > 0 ? pad2(h) + ':' : '') + pad2(m) + ':' + pad2(ss);
+}
+function updateTimerPill() {
+  const pill = document.getElementById('timerPill');
+  if (!pill) return;
+  const tm = S && S.timer;
+  const t = tm ? S.tasks.find(x => x.id === tm.taskId) : null;
+  if (!tm || !t) { pill.style.display = 'none'; return; }
+  pill.style.display = 'flex';
+  document.getElementById('tpTitle').textContent = t.title;
+  document.getElementById('tpTime').textContent = fmtElapsed(timerElapsed()) + (tm.running ? '' : ' 暂停');
+}
+
+/* ---------------- Toast / 弹窗 / 菜单 ---------------- */
+let toastTimer = null;
+function toast(msg, actionLabel, actionFn) {
+  const el = document.getElementById('toast');
+  el.innerHTML = '<span>' + esc(msg) + '</span>' + (actionLabel ? '<button id="toastAct">' + esc(actionLabel) + '</button>' : '');
+  el.classList.add('show');
+  if (actionLabel) {
+    document.getElementById('toastAct').onclick = async () => {
+      el.classList.remove('show');
+      if (actionFn) await actionFn();
+    };
+  }
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), actionLabel ? 5500 : 2400);
+}
+
+function closeModal() { document.getElementById('modalRoot').innerHTML = ''; }
+function openModal(html, opts = {}) {
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = '<div class="modal-mask" id="modalMask"><div class="modal ' + (opts.wide ? 'wide' : '') + '">' + html + '</div></div>';
+  const mask = document.getElementById('modalMask');
+  mask.addEventListener('mousedown', (e) => { if (e.target === mask) closeModal(); });
+  return root.querySelector('.modal');
+}
+let confirmOkHandler = null;
+function confirmModal(title, message, okText, onOk, danger) {
+  confirmOkHandler = onOk;
+  openModal(`
+    <h2>${esc(title)}</h2>
+    <div class="m-sub">操作后可以撤销或恢复</div>
+    <div class="m-body">${esc(message)}</div>
+    <div class="m-actions">
+      <button class="btn ghost" onclick="closeModal()">取消</button>
+      <button class="btn ${danger ? 'danger' : 'primary'}" id="confirmOk">${esc(okText || '确定')}</button>
+    </div>`);
+  document.getElementById('confirmOk').onclick = async () => {
+    const fn = confirmOkHandler;
+    closeModal();
+    if (fn) await fn();
+  };
+}
+
+function closePopup() { document.querySelectorAll('.popup').forEach(p => p.remove()); }
+function openPopup(items, x, y) {
+  closePopup();
+  const el = document.createElement('div');
+  el.className = 'popup';
+  items.forEach(it => {
+    if (it === 'sep') { const d = document.createElement('div'); d.className = 'sep'; el.appendChild(d); return; }
+    const b = document.createElement('button');
+    b.textContent = typeof it === 'string' ? it : it.label;
+    if (it && it.danger) b.className = 'danger';
+    b.onclick = (e) => {
+      e.stopPropagation();
+      closePopup();
+      if (typeof it !== 'string' && it.fn) it.fn();
+    };
+    el.appendChild(b);
+  });
+  document.body.appendChild(el);
+  const rect = el.getBoundingClientRect();
+  const px = Math.min(Math.max(8, x), window.innerWidth - rect.width - 8);
+  const py = Math.min(Math.max(8, y), window.innerHeight - rect.height - 8);
+  el.style.left = px + 'px';
+  el.style.top = py + 'px';
+  setTimeout(() => {
+    const close = (e) => { if (!e.target.closest('.popup')) { closePopup(); document.removeEventListener('mousedown', close); } };
+    document.addEventListener('mousedown', close);
+  }, 0);
+}
+
+/* ---------------- 页面：待办 ---------------- */
+function pendingTodos() {
+  return S.tasks.filter(t => t.isBody !== 1 && !t.done && t.startMs == null && t.flag === 0);
+}
+function todayTodos() {
+  const today = dayStart(nowMs());
+  return pendingTodos().filter(t => t.inTodo !== 0 && (t.forDay === today || t.forDay === 0 || !t.forDay))
+    .sort((a, b) => (b.originId ? 1 : 0) - (a.originId ? 1 : 0) || a.createdMs - b.createdMs);
+}
+function freeTodos() {
+  return pendingTodos().filter(t => t.inTodo === 0 && !t.startMs && (t.originId === 0 || !t.forDay || t.forDay === 0))
+    .sort((a, b) => a.createdMs - b.createdMs);
+}
+function todoItemHtml(t) {
+  const timerOn = S.timer && S.timer.taskId === t.id;
+  const body = t.originId ? S.tasks.find(x => x.id === t.originId) : null;
+  const meta = [];
+  if (t.startMs) meta.push(fmtTime(t.startMs) + ' 开始');
+  if (body) meta.push('<span class="chip">来自 · ' + esc(body.title) + '</span>');
+  if (t.tag) meta.push('<span class="chip amber">#' + esc(t.tag) + '</span>');
+  if (timerOn) meta.push('<span class="chip green">' + (S.timer.running ? '计时中' : '已暂停') + '</span>');
+  return `<div class="todo-item ${timerOn ? 'timer-on' : ''}" data-todo-id="${t.id}" data-zone="today">
+    <span class="drag-dots">⋮⋮</span>
+    <button class="check" data-action="complete-todo" data-id="${t.id}" title="完成">✓</button>
+    <div class="todo-main">
+      <div class="todo-title">${esc(t.title)}</div>
+      ${meta.length ? '<div class="todo-meta">' + meta.join('') + '</div>' : ''}
+    </div>
+    <button class="icon-btn ${timerOn ? 'on' : ''}" data-action="timer" data-id="${t.id}" title="${timerOn ? '暂停/继续计时' : '开始计时'}">${timerOn ? (S.timer.running ? '⏸' : '▶') : '▶'}</button>
+    <button class="icon-btn" data-action="todo-menu" data-id="${t.id}" title="更多">⋯</button>
+  </div>`;
+}
+function todoItemFreeHtml(t) {
+  return todoItemHtml(t).replace('data-zone="today"', 'data-zone="free"');
+}
+function pageTodoHtml() {
+  const today = dayStart(nowMs());
+  const tl = todayTodos();
+  const fl = freeTodos();
+  const d = new Date(today);
+  return `
+  <div class="page-head">
+    <div>
+      <h1>待办</h1>
+      <div class="page-sub">${fmtDateFull(nowMs())} · 今日待办 ${tl.length} 项 · 自由区 ${fl.length} 项</div>
+    </div>
+    <div class="head-actions">
+      <button class="btn primary" data-action="add-todo">＋ 添加待办</button>
+    </div>
+  </div>
+  <div class="todo-cols">
+    <div class="card panel">
+      <div class="panel-head">
+        <div class="panel-title">今日待办 <span class="pill-count">${tl.length}</span></div>
+        <button class="btn ghost small" data-action="add-todo-today">＋ 添加</button>
+      </div>
+      <div class="dropzone" data-zone="today" id="zoneToday">
+        ${tl.map(todoItemHtml).join('') || '<div class="empty-state"><div class="big">今天还没有待办</div>点右上角「添加待办」，或去任务页左滑「待」安排一项</div>'}
+      </div>
+    </div>
+    <div class="card panel">
+      <div class="panel-head">
+        <div class="panel-title">自由区 <span class="pill-count">${fl.length}</span></div>
+        <button class="btn ghost small" data-action="add-todo-free">＋ 添加</button>
+      </div>
+      <div class="panel-desc">先放在这里，想做的时候拖到左边「今日待办」</div>
+      <div class="dropzone free" data-zone="free" id="zoneFree">
+        ${fl.map(todoItemFreeHtml).join('') || '<div class="empty-state"><div class="big">自由区是空的</div>还没安排时间的事都可以先记在这里</div>'}
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------------- 页面：任务 ---------------- */
+function bodySubText(t) {
+  const parts = [];
+  if (t.done) parts.push('已完成');
+  if (t.cycle > 0) {
+    parts.push(cycleLabel(t));
+    parts.push(t.cycInto === 2 ? '自由待办' : (t.bodyTime >= 0 ? '时间轴 ' + fmtTime(dateAt(dayStart(nowMs()), 0, 0) + t.bodyTime * 60000) : '今日待办'));
+    if (bodyDoneInPeriod(t)) parts.push('本轮已完成');
+  } else {
+    const today = dayStart(nowMs());
+    const inst = S.tasks.find(x => x.isBody !== 1 && x.originId === t.id && x.forDay === today);
+    const free = pendingTodos().some(x => x.originId === t.id && x.inTodo === 0);
+    parts.push(inst ? (inst.startMs ? '已排 ' + fmtTime(inst.startMs) : '今日待办') : (free ? '自由待办' : '未安排'));
+  }
+  const kids = childrenOf(t.id);
+  if (kids.length) parts.push('子 ' + kids.filter(k => !k.done && !k.marked).length + '/' + kids.length);
+  return parts.join(' · ');
+}
+function taskRowHtml(t, level, hasKids) {
+  const prog = taskProgress(t);
+  const collapsed = taskCollapsed.has(t.id);
+  return `<div class="task-row ${t.done ? 'done' : ''} ${t.marked ? 'marked' : ''}" data-task-id="${t.id}" style="--level:${level}">
+    <div class="fill" style="width:${(prog * 100).toFixed(1)}%"></div>
+    <button class="task-arrow ${hasKids ? '' : 'blank'}" data-action="toggle-collapse" data-id="${t.id}">${hasKids ? (collapsed ? '▶' : '▼') : ''}</button>
+    <div class="task-title">${esc(t.title)}</div>
+    ${t.marked ? '<span class="badge-mark" title="已标记">标</span>' : ''}
+    <button class="mini-plus" data-action="add-sub" data-id="${t.id}" title="加子任务">+</button>
+  </div>`;
+}
+function flattenBodiesForColumns() {
+  const roots = rootsOrdered();
+  // 按组估算行数，整行尽量对半分到两列
+  const countRows = (id) => {
+    if (taskCollapsed.has(id)) return 1;
+    return 1 + childrenOf(id).reduce((s, k) => s + countRows(k.id), 0);
+  };
+  const sizes = roots.map(r => countRows(r.id));
+  const total = sizes.reduce((a, b) => a + b, 0);
+  let split = roots.length, best = total, prefix = 0;
+  for (let i = 0; i < roots.length; i++) {
+    prefix += sizes[i];
+    const m = Math.max(prefix, total - prefix);
+    if (m < best) { best = m; split = i + 1; }
+  }
+  return [roots.slice(0, split), roots.slice(split)];
+}
+function pageTaskHtml() {
+  const bodies = S.tasks.filter(t => t.isBody === 1 && t.flag === 0);
+  const undone = bodies.filter(t => !t.done).length;
+  const marked = bodies.filter(t => t.marked).length;
+  let colsHtml = '';
+  if (!bodies.length) {
+    colsHtml = '<div class="card"><div class="empty-state" style="padding:70px 20px"><div class="big">还没有任务</div>点右上角「新建任务」，建立你的长期任务和子任务</div></div>';
+  } else {
+    const [lroots, rroots] = flattenBodiesForColumns();
+    const renderGroup = (root) => {
+      let rows = '';
+      const addRows = (t, level) => {
+        const kids = childrenOf(t.id);
+        rows += taskRowHtml(t, level, kids.length > 0);
+        if (kids.length && !taskCollapsed.has(t.id)) kids.forEach(k => addRows(k, level + 1));
+      };
+      addRows(root, 0);
+      return `<div class="task-group" data-root-id="${root.id}">${rows}</div>`;
+    };
+    colsHtml = `<div class="task-cols">
+      <div class="task-col">${lroots.map(renderGroup).join('')}</div>
+      <div class="task-col">${rroots.map(renderGroup).join('')}</div>
+    </div>`;
+  }
+  return `
+  <div class="page-head">
+    <div>
+      <h1>任务</h1>
+      <div class="page-sub">${undone} 项未完成 · 已标记 ${marked} 项 · 右滑标记/取消 · 左滑待办 · 长按拖动</div>
+    </div>
+    <div class="head-actions">
+      <button class="btn primary" data-action="add-task">＋ 新建任务</button>
+    </div>
+  </div>
+  ${colsHtml}`;
+}
+
+/* ---------------- 页面：笔记 ---------------- */
+function noteMatches(n, q) {
+  if (!q) return true;
+  const s = q.toLowerCase();
+  return (n.title || '').toLowerCase().includes(s) || (n.body || '').toLowerCase().includes(s) ||
+    (n.attachments || []).some(a => (a.name || '').toLowerCase().includes(s));
+}
+function highlight(text, q) {
+  text = String(text || '');
+  if (!q) return esc(text);
+  const lower = text.toLowerCase(), ql = q.toLowerCase();
+  let out = '', i = 0;
+  while (i < text.length) {
+    const idx = lower.indexOf(ql, i);
+    if (idx < 0) { out += esc(text.slice(i)); break; }
+    out += esc(text.slice(i, idx)) + '<mark>' + esc(text.slice(idx, idx + q.length)) + '</mark>';
+    i = idx + q.length;
+  }
+  return out;
+}
+function attUrl(p) { return 'yiri-att://local/?p=' + encodeURIComponent(p); }
+function pageNotesHtml() {
+  const q = noteQuery.trim();
+  const list = S.notes.filter(n => noteMatches(n, q)).sort((a, b) => (b.updatedMs || 0) - (a.updatedMs || 0));
+  return `
+  <div class="page-head">
+    <div>
+      <h1>笔记</h1>
+      <div class="page-sub">${q ? '找到 ' + list.length + ' 条匹配' : '共 ' + S.notes.length + ' 条笔记 · 支持上传图片和文件'}</div>
+    </div>
+    <div class="head-actions">
+      <div class="search-box"><span style="color:#9aa4b4">⌕</span><input id="noteSearch" placeholder="搜索笔记标题、正文或附件" value="${esc(noteQuery)}"></div>
+      <button class="btn primary" data-action="new-note">＋ 新建笔记</button>
+    </div>
+  </div>
+  ${list.length ? '<div class="notes-grid">' + list.map(n => {
+    const imgs = (n.attachments || []).filter(a => a.kind === 'image').slice(0, 3);
+    const files = (n.attachments || []).filter(a => a.kind !== 'image');
+    return `<div class="card note-card" data-action="open-note" data-id="${n.id}">
+      <button class="icon-btn note-del" data-action="delete-note" data-id="${n.id}" title="删除笔记">🗑</button>
+      <h3>${highlight(n.title || '（无标题）', q)}</h3>
+      <div class="note-body">${highlight(n.body || '', q)}</div>
+      ${imgs.length ? '<div class="att-chips">' + imgs.map(a => `<img class="att-thumb" src="${attUrl(a.path)}" alt="">`).join('') + '</div>' : ''}
+      ${files.length ? '<div class="att-chips">' + files.slice(0, 3).map(a => `<span class="att-chip">📎 <span class="nm">${esc(a.name)}</span></span>`).join('') + (files.length > 3 ? '<span class="att-chip">+' + (files.length - 3) + '</span>' : '') + '</div>' : ''}
+      <div class="note-foot"><span>${fmtDate(n.updatedMs || n.createdMs)} ${fmtTime(n.updatedMs || n.createdMs)}</span><span>${(n.attachments || []).length ? (n.attachments.length + ' 个附件') : ''}</span></div>
+    </div>`;
+  }).join('') + '</div>' : '<div class="card"><div class="empty-state" style="padding:70px 20px"><div class="big">' + (q ? '没有找到匹配的笔记' : '还没有笔记') + '</div>' + (q ? '换个关键词试试' : '点右上角「新建笔记」记下第一段想法') + '</div></div>'}`;
+}
+
+/* ---------------- 页面：一日 ---------------- */
+function pageDayHtml() {
+  if (selDay == null) selDay = dayStart(nowMs());
+  const day = selDay;
+  const dayEnd = day + DAY;
+  const now = nowMs();
+  const scheduled = S.tasks.filter(t => t.isBody !== 1 && t.startMs != null && t.startMs >= day && t.startMs < dayEnd)
+    .sort((a, b) => a.startMs - b.startMs);
+  // 完成记录（来自 records，标记绝不产生记录）
+  const recMap = new Map();
+  S.records.filter(r => (r.kind === 'done' || r.kind === 'undone') && r.ts >= day && r.ts < dayEnd)
+    .sort((a, b) => a.ts - b.ts)
+    .forEach(r => recMap.set(r.taskId, r));
+  const completed = [...recMap.values()].filter(r => r.kind === 'done').sort((a, b) => a.ts - b.ts);
+  const focusMs = S.sessions.reduce((s, x) => {
+    const st = Math.max(x.startMs, day), en = Math.min(x.endMs, dayEnd);
+    return s + Math.max(0, en - st);
+  }, 0);
+  const focusMin = Math.round(focusMs / 60000);
+  const h = (S.settings && S.settings.dayStartHour) || 0;
+  const HOUR_PX = 60;
+  const dayH = 24 * HOUR_PX;
+
+  // 简易分列（同一时段重叠的任务并排显示）
+  const lanesEnd = [];
+  const placed = [];
+  for (const t of scheduled) {
+    const st = t.startMs, en = st + (t.durMin || 60) * 60000;
+    let lane = lanesEnd.findIndex(e => e <= st);
+    if (lane < 0) { lane = lanesEnd.length; lanesEnd.push(en); } else lanesEnd[lane] = en;
+    placed.push({ t, lane });
+  }
+  const laneCount = Math.max(1, lanesEnd.length);
+  const colors = ['#1f6fff', '#7c5cff', '#0ea5a4', '#d98b19', '#3b82f6', '#c2418f'];
+  let hourHtml = '';
+  for (let i = 0; i < 24; i++) {
+    const y = i * HOUR_PX;
+    const ts = day + i * 3600000;
+    hourHtml += `<div class="tl-hour" style="top:${y}px"><span>${fmtTime(ts)}</span><div class="line"></div></div>`;
+  }
+  let blockHtml = '';
+  scheduled.forEach((t, idx) => {
+    const top = ((t.startMs - day) / 3600000) * HOUR_PX;
+    const durMin = Math.max(15, t.durMin || 60);
+    const height = Math.max(28, durMin * HOUR_PX / 60 - 4);
+    const lane = placed.find(p => p.t.id === t.id).lane;
+    const w = 100 / laneCount;
+    const isDone = !!t.done;
+    const timerOn = S.timer && S.timer.taskId === t.id;
+    blockHtml += `<div class="tl-block ${isDone ? 'done' : ''} ${timerOn ? 'timer-on' : ''}" data-action="day-block" data-id="${t.id}"
+      style="top:${top}px;height:${height}px;left:${lane * w}%;width:calc(${w}% - 6px);background:${colors[idx % colors.length]}">
+      <div class="bt">${esc(t.title)}</div>
+      <div class="bh">${fmtTime(t.startMs)}–${fmtTime(t.startMs + durMin * 60000)}</div>
+    </div>`;
+  });
+  let nowHtml = '';
+  if (now >= day && now < dayEnd) {
+    nowHtml = `<div class="tl-now" style="top:${((now - day) / 3600000) * HOUR_PX}px"></div>`;
+  }
+  const isToday = dayStart(now) === day;
+  return `
+  <div class="page-head">
+    <div>
+      <h1>一日</h1>
+      <div class="page-sub">${isToday ? '今天' : '回看'} · 计划 ${scheduled.length} 项 · 专注 ${fmtDur(focusMin)} · 完成 ${completed.length} 项</div>
+    </div>
+    <div class="head-actions">
+      <div class="day-nav">
+        <button class="btn ghost small" data-action="day-prev">‹ 前一天</button>
+        <div class="date">${fmtDateFull(day)}</div>
+        <button class="btn ghost small" data-action="day-next">后一天 ›</button>
+        <button class="btn small" data-action="day-today">今天</button>
+      </div>
+      <button class="btn primary" data-action="schedule-new">＋ 排到时间轴</button>
+    </div>
+  </div>
+  <div class="day-summary">
+    <div class="card stat-card"><div class="k">今日计划</div><div class="v">${scheduled.length}<small>项</small></div></div>
+    <div class="card stat-card"><div class="k">已完成</div><div class="v" style="color:var(--green-dark)">${completed.length}<small>项</small></div></div>
+    <div class="card stat-card"><div class="k">专注计时</div><div class="v">${focusMin}<small>分钟</small></div></div>
+  </div>
+  <div class="day-layout">
+    <div class="card tl-card">
+      <div class="tl-wrap">
+        <div class="tl" style="position:relative;height:${dayH}px;margin-top:10px;margin-bottom:10px">
+          ${hourHtml}
+          <div class="tl-body">${blockHtml}</div>
+          ${nowHtml}
+        </div>
+      </div>
+      <div class="hint-note">只有「完成」才会出现在完成记录和绿色完成块里；任务页的「标记」不会出现在这里。</div>
+    </div>
+    <div class="card done-panel">
+      <div class="done-title">当天完成 <span class="pill-count">${completed.length}</span></div>
+      ${completed.length ? completed.map(r => `<div class="done-row"><span class="done-check">✓</span><span class="t">${fmtTime(r.ts)}</span><span class="n">${esc(r.title)}</span></div>`).join('') : '<div class="empty-state" style="padding:24px 8px">还没有完成记录</div>'}
+    </div>
+  </div>`;
+}
+
+/* ---------------- 页面：设置 ---------------- */
+function pageSettingsHtml() {
+  const info = window.__yiriInfo || { version: '1.0.0', dataDir: '' };
+  const s = S.settings;
+  return `
+  <div class="page-head"><div><h1>设置</h1><div class="page-sub">一日 · 电脑版 v${esc(info.version)}</div></div></div>
+  <div class="settings-wrap">
+    <div class="card set-card">
+      <h3>一日</h3>
+      <div class="set-row">
+        <div><div class="lbl">一天起始时间</div><div class="desc">时间轴和「今天」从几点开始算起</div></div>
+        <div class="set-ctrl"><select data-setting="dayStartHour">
+          ${[0, 4, 6, 8, 9].map(x => `<option value="${x}" ${Number(s.dayStartHour) === x ? 'selected' : ''}>${pad2(x)}:00</option>`).join('')}
+        </select></div>
+      </div>
+      <div class="set-row">
+        <div><div class="lbl">强调色</div><div class="desc">按钮、选中状态和任务条进度颜色</div></div>
+        <div class="set-ctrl"><input type="color" data-setting="accent" value="${esc(s.accent || '#1f6fff')}" style="width:38px;height:28px;border:none;background:none;cursor:pointer"></div>
+      </div>
+    </div>
+
+    <div class="card set-card">
+      <h3>悬浮窗</h3>
+      <div class="set-row">
+        <div><div class="lbl">显示悬浮窗</div><div class="desc">置顶小窗显示正在计时的任务、同一时间进行的所有任务，以及接下来要开始的任务</div></div>
+        <div class="set-ctrl"><label class="switch"><input type="checkbox" id="floatEnabled" ${s.floatEnabled ? 'checked' : ''}><span class="slider"></span></label></div>
+      </div>
+      <div class="set-row">
+        <div><div class="lbl">悬浮窗宽度</div><div class="desc">宽度会自动贴合内容，最长不超过这里设置的值</div></div>
+        <div class="set-ctrl"><input type="range" id="floatWidth" min="300" max="560" step="10" value="${Number(s.floatWidth) || 380}" style="width:140px;accent-color:var(--accent)"><span class="range-val" id="floatWidthVal">${Number(s.floatWidth) || 380}px</span></div>
+      </div>
+      <div class="set-row">
+        <div><div class="lbl">悬浮窗透明度</div><div class="desc">调低可以更透，方便不挡工作</div></div>
+        <div class="set-ctrl"><input type="range" id="floatOpacity" min="0.4" max="1" step="0.02" value="${Number(s.floatOpacity) || 0.96}" style="width:140px;accent-color:var(--accent)"><span class="range-val" id="floatOpacityVal">${Math.round((Number(s.floatOpacity) || 0.96) * 100)}%</span></div>
+      </div>
+    </div>
+
+    <div class="card set-card">
+      <h3>数据与备份</h3>
+      <div class="set-row">
+        <div><div class="lbl">数据保存在本机</div><div class="desc">导出 JSON 备份后可以随时导入恢复，也可以拷到另一台电脑</div><div class="data-path">${esc(info.dataDir || '')}</div></div>
+        <div class="set-ctrl"><button class="btn small ghost" data-action="open-data-dir">打开数据文件夹</button></div>
+      </div>
+      <div class="set-row">
+        <div><div class="lbl">导出 / 导入备份</div><div class="desc">完整保留任务、待办、笔记、完成记录和设置</div></div>
+        <div class="set-ctrl"><button class="btn small" data-action="export-data">导出备份</button><button class="btn small" data-action="import-data">导入备份</button></div>
+      </div>
+      <div class="set-row">
+        <div><div class="lbl">示例数据</div><div class="desc">载入一套演示任务，先逛逛各个页面</div></div>
+        <div class="set-ctrl"><button class="btn small ghost" data-action="load-demo">载入示例数据</button><button class="btn small danger" data-action="clear-data">清空数据</button></div>
+      </div>
+    </div>
+
+    <div class="card set-card">
+      <h3>关于一日 · 电脑版</h3>
+      <div class="set-row">
+        <div><div class="lbl">一日 v${esc(info.version)}</div><div class="desc">任务（本体任务 · 子任务 · 标记）、待办（今日待办 / 自由区）、一日时间轴、笔记、悬浮窗。电脑版数据独立保存在本机，可通过导出 / 导入 JSON 备份迁移。</div></div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------------- 渲染入口 ---------------- */
+function render() {
+  if (!S) return;
+  applyAccent();
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
+  const el = document.getElementById('page');
+  if (page === 'todo') el.innerHTML = pageTodoHtml();
+  else if (page === 'task') el.innerHTML = pageTaskHtml();
+  else if (page === 'notes') el.innerHTML = pageNotesHtml();
+  else if (page === 'day') el.innerHTML = pageDayHtml();
+  else if (page === 'settings') el.innerHTML = pageSettingsHtml();
+  if (page === 'task') bindTaskInteractions();
+  if (page === 'todo') bindTodoDrag();
+  if (page === 'notes') bindNoteSearch();
+  if (page === 'settings') bindSettingControls();
+  if (page === 'day' && (lastRenderPage !== 'day' || lastRenderDay !== selDay)) {
+    const jumpDay = selDay;
+    requestAnimationFrame(() => {
+      if (page !== 'day' || selDay !== jumpDay) return;
+      const wrap = document.querySelector('.tl-wrap');
+      const target = document.querySelector('.tl-now') || document.querySelector('.tl-hour');
+      if (!wrap || !target) return;
+      const wr = wrap.getBoundingClientRect(), tr = target.getBoundingClientRect();
+      wrap.scrollTop += (tr.top - wr.top) - 170;
+    });
+  }
+  lastRenderPage = page;
+  lastRenderDay = selDay;
+  updateTimerPill();
+}
+function renderPageOnly() {
+  if (page === 'task') { document.getElementById('page').innerHTML = pageTaskHtml(); bindTaskInteractions(); }
+  else if (page === 'todo') { document.getElementById('page').innerHTML = pageTodoHtml(); bindTodoDrag(); }
+}
+
+/* ---------------- 任务页交互：右滑标记 / 左滑待办 / 长按拖动 ---------------- */
+function showSwipeHint(text, cls, rect) {
+  const hint = document.getElementById('swipeHint');
+  hint.textContent = text;
+  hint.className = cls || '';
+  hint.style.display = 'block';
+  const w = hint.offsetWidth;
+  const left = Math.min(Math.max(rect.left + rect.width / 2, w / 2 + 8), window.innerWidth - w / 2 - 8);
+  let top = rect.top - 38;
+  if (top < 6) top = rect.bottom + 8;
+  hint.style.left = left + 'px';
+  hint.style.top = top + 'px';
+}
+function hideSwipeHint() { const h = document.getElementById('swipeHint'); if (h) h.style.display = 'none'; }
+
+function bindTaskInteractions() {
+  document.querySelectorAll('.task-row').forEach(row => {
+    const id = Number(row.dataset.taskId);
+    row.addEventListener('click', (e) => {
+      if (row._suppressClick) { row._suppressClick = false; return; }
+      if (e.target.closest('button')) return;
+      const t = S.tasks.find(x => x.id === id);
+      if (t) openTaskMenu(t, e.clientX, e.clientY);
+    });
+
+    row.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      const startX = e.clientX, startY = e.clientY;
+      let mode = null;
+      let longTimer = null;
+      let curDx = 0;
+      const rect = row.getBoundingClientRect();
+      row.classList.add('pressing');
+
+      const finish = () => {
+        clearTimeout(longTimer);
+        row.classList.remove('pressing', 'swiping');
+        row.style.transform = '';
+        hideSwipeHint();
+        const g = document.getElementById('dragGhost'); if (g) g.style.display = 'none';
+        const h = document.getElementById('dragHint'); if (h) h.style.display = 'none';
+        document.querySelectorAll('.task-row.drag-child,.task-row.drag-before,.task-row.drag-after,.task-row.drag-src').forEach(x => x.classList.remove('drag-child', 'drag-before', 'drag-after', 'drag-src'));
+        dragTask = null;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+      };
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX, dy = ev.clientY - startY;
+        if (!mode) {
+          if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+            mode = 'swipe';
+            clearTimeout(longTimer);
+            row.classList.remove('pressing');
+            row.classList.add('swiping');
+          } else if (Math.abs(dy) > 10) {
+            clearTimeout(longTimer);
+          }
+        }
+        if (mode === 'swipe') {
+          ev.preventDefault();
+          const latest = S.tasks.find(x => x.id === id) || {};
+          const maxRight = Math.max(60, rect.width * 0.42);
+          const maxLeft = 28;
+          const clamped = Math.max(-maxLeft, Math.min(maxRight, dx));
+          curDx = dx;
+          row.style.transform = 'translateX(' + clamped + 'px)';
+          row.style.opacity = String(1 - 0.1 * Math.abs(clamped) / maxRight);
+          const past = Math.abs(dx) > 70;
+          if (dx < 0) {
+            const toFree = (latest.bodyTime || -1) < 0 && latest.cycInto === 2;
+            const dst = toFree ? '待办' : '今日待办';
+            showSwipeHint(past ? '← 松手 · 移到' + dst : '← 继续左滑 · 移到' + dst, past ? 'blue' : '', rect);
+          } else if (latest.marked) {
+            showSwipeHint(past ? '→ 松手 · 取消标记' : '→ 继续右滑 · 取消标记', past ? 'red' : '', rect);
+          } else {
+            showSwipeHint(past ? '→ 松手 · 标记' : '→ 继续右滑 · 标记', past ? 'green' : '', rect);
+          }
+        } else if (mode === 'drag') {
+          moveTaskDrag(ev);
+        }
+      };
+
+      const onCancel = () => {
+        finish();
+      };
+
+      const onUp = async (ev) => {
+        const m = mode;
+        const dx = curDx;
+        const dragInfo = dragTask ? { kind: dragTask.kind, targetId: dragTask.targetId, after: dragTask.after } : null;
+        finish();
+        if (m === 'swipe') {
+          row._suppressClick = true;
+          setTimeout(() => { row._suppressClick = false; }, 150);
+          const latest = S.tasks.find(x => x.id === id);
+          if (!latest) return;
+          if (dx > 70) await toggleBodyMarked(latest);
+          else if (dx < -70) {
+            const toFree = (latest.bodyTime || -1) < 0 && latest.cycInto === 2;
+            pushBodyToToday(latest);
+            await persist();
+            render();
+            toast('「' + latest.title + '」已移到' + (toFree ? '待办' : '今日待办'));
+          }
+        } else if (m === 'drag') {
+          row._suppressClick = true;
+          setTimeout(() => { row._suppressClick = false; }, 150);
+          if (dragInfo && dragInfo.kind && dragInfo.targetId) await applyTaskMove(id, dragInfo);
+        }
+      };
+
+      longTimer = setTimeout(() => {
+        if (mode) return;
+        mode = 'drag';
+        row.classList.remove('pressing');
+        beginTaskDrag(row, id, startX, startY);
+      }, 320);
+
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+    });
+  });
+}
+
+function beginTaskDrag(row, id, x, y) {
+  const t = S.tasks.find(a => a.id === id);
+  if (!t) return;
+  dragTask = { id, targetId: null, kind: null, after: false, row };
+  row.classList.add('drag-src');
+  const ghost = document.getElementById('dragGhost');
+  document.getElementById('dragGhostTitle').textContent = t.title;
+  ghost.style.display = 'flex';
+  ghost.style.left = (x + 14) + 'px';
+  ghost.style.top = (y - 18) + 'px';
+  showDragHint('拖到任务上 = 变子任务 · 拖到两行之间 = 调顺序', '', x, y - 52);
+}
+function showDragHint(text, cls, x, y) {
+  const h = document.getElementById('dragHint');
+  h.textContent = text;
+  h.className = cls || '';
+  h.style.display = 'block';
+  const w = h.offsetWidth;
+  h.style.left = Math.min(Math.max(x, w / 2 + 8), window.innerWidth - w / 2 - 8) + 'px';
+  h.style.top = Math.max(8, y) + 'px';
+}
+function clearDragMarks() {
+  document.querySelectorAll('.task-row.drag-child,.task-row.drag-before,.task-row.drag-after').forEach(x => x.classList.remove('drag-child', 'drag-before', 'drag-after'));
+}
+function moveTaskDrag(ev) {
+  if (!dragTask) return;
+  const ghost = document.getElementById('dragGhost');
+  ghost.style.left = (ev.clientX + 14) + 'px';
+  ghost.style.top = (ev.clientY - 18) + 'px';
+  clearDragMarks();
+  dragTask.targetId = null; dragTask.kind = null;
+  const src = S.tasks.find(x => x.id === dragTask.id);
+  const under = document.elementFromPoint(ev.clientX, ev.clientY);
+  const targetRow = under && under.closest ? under.closest('.task-row') : null;
+  if (!targetRow || Number(targetRow.dataset.taskId) === dragTask.id) {
+    showDragHint('拖到任务上 = 变子任务 · 拖到两行之间 = 调顺序', '', ev.clientX, ev.clientY - 52);
+    return;
+  }
+  const tid = Number(targetRow.dataset.taskId);
+  const target = S.tasks.find(x => x.id === tid);
+  if (!target || !src) return;
+  if (tid === src.id || isDescendant(tid, src.id)) {
+    targetRow.classList.add('drag-child');
+    showDragHint('不能放到自己的子任务里', 'warn', ev.clientX, ev.clientY - 52);
+    return;
+  }
+  const r = targetRow.getBoundingClientRect();
+  const rel = (ev.clientY - r.top) / r.height;
+  if (rel > 0.28 && rel < 0.72) {
+    dragTask.kind = 'child';
+    dragTask.targetId = tid;
+    targetRow.classList.add('drag-child');
+    showDragHint('松手 · 变成「' + target.title + '」的子任务', 'ok', ev.clientX, ev.clientY - 52);
+  } else {
+    const after = rel >= 0.5;
+    dragTask.kind = 'order';
+    dragTask.targetId = tid;
+    dragTask.after = after;
+    targetRow.classList.add(after ? 'drag-after' : 'drag-before');
+    showDragHint('松手 · 调整到「' + target.title + '」' + (after ? '后面' : '前面'), 'ok', ev.clientX, ev.clientY - 52);
+  }
+}
+async function applyTaskMove(srcId, info) {
+  const src = S.tasks.find(x => x.id === srcId);
+  const target = S.tasks.find(x => x.id === info.targetId);
+  if (!src || !target) return;
+  if (info.kind === 'child') {
+    src.parentId = target.id;
+    const kids = childrenOf(target.id).filter(k => k.id !== src.id);
+    src.ord = kids.length ? Math.max(...kids.map(k => k.ord || 0)) + 10 : 0;
+    src.treeRoot = 0;
+    taskCollapsed.delete(target.id);
+    await persist(); render();
+    toast('「' + src.title + '」已变成「' + target.title + '」的子任务');
+  } else if (info.kind === 'order') {
+    const newParent = target.parentId || 0;
+    src.parentId = newParent;
+    if (newParent === 0) src.treeRoot = 1; else src.treeRoot = 0;
+    const siblings = childrenOf(newParent).filter(x => x.id !== src.id);
+    let idx = siblings.findIndex(x => x.id === target.id);
+    if (idx < 0) idx = siblings.length - 1;
+    siblings.splice(idx + (info.after ? 1 : 0), 0, src);
+    siblings.forEach((x, i) => { x.ord = i * 10; });
+    await persist(); render();
+    toast('已调整「' + src.title + '」的顺序');
+  }
+}
+
+/* ---------------- 任务菜单与编辑 ---------------- */
+function openTaskMenu(t, x, y) {
+  const latest = S.tasks.find(a => a.id === t.id) || t;
+  const doneNow = latest.cycle > 0 ? bodyDoneInPeriod(latest) : latest.done;
+  const menu = [
+    { label: '修改任务', fn: () => openTaskEditor(latest) },
+    { label: '加子任务', fn: () => openTaskEditor(null, latest.id) },
+    { label: '安排到今天', fn: async () => { pushBodyToToday(latest); await persist(); render(); toast('「' + latest.title + '」今天要做'); } },
+    { label: '放到时间轴', fn: () => openScheduleBodyDialog(latest) },
+    { label: latest.marked ? '取消标记' : '标记', fn: () => toggleBodyMarked(latest) },
+    { label: doneNow ? '取消完成' : '完成', fn: () => {
+      if (doneNow) toggleBodyDone(latest);
+      else confirmModal('确认完成', '「' + latest.title + '」\n完成后可以马上撤销。', '完成', () => toggleBodyDone(latest));
+    } },
+    'sep',
+    { label: '删除', danger: true, fn: () => deleteBodyAsk(latest) }
+  ];
+  openPopup(menu, x, y);
+}
+
+function weekChecks(selected) {
+  const cn = ['一', '二', '三', '四', '五', '六', '日'];
+  const set = new Set((selected || '').split(',').filter(Boolean).map(Number));
+  return `<div class="week-row">${cn.map((c, i) => `<label><input type="checkbox" value="${i + 1}" ${set.has(i + 1) ? 'checked' : ''}>周${c}</label>`).join('')}</div>`;
+}
+function openTaskEditor(src, parentId = 0) {
+  const edit = !!src;
+  const t = src || { title: '', note: '', quad: 3, cycle: 0, cycleN: 1, cycleDays: '', cycInto: 1, bodyTime: -1, tag: '' };
+  const bt = t.bodyTime >= 0 ? pad2(Math.floor(t.bodyTime / 60)) + ':' + pad2(t.bodyTime % 60) : '';
+  const parent = parentId ? S.tasks.find(x => x.id === parentId) : null;
+  openModal(`
+    <h2>${edit ? '修改任务' : (parent ? '加子任务' : '新建任务')}</h2>
+    <div class="m-sub">${parent ? '归到「' + esc(parent.title) + '」下面' : '本体任务：长期任务 / 常规任务，不会自动进待办'}</div>
+    <div class="field"><label>任务名</label><input type="text" id="teTitle" value="${esc(t.title)}" placeholder="例如：考研数学 · 一轮强化" autofocus></div>
+    <div class="field"><label>备注（可留空）</label><input type="text" id="teNote" value="${esc(t.note || '')}" placeholder="补充说明"></div>
+    <div class="form-row">
+      <div class="field"><label>象限</label><select id="teQuad">
+        <option value="1" ${t.quad == 1 ? 'selected' : ''}>分级 · 长期计划</option>
+        <option value="2" ${t.quad == 2 ? 'selected' : ''}>周期 · 循环任务</option>
+        <option value="3" ${t.quad == 3 ? 'selected' : ''}>临时 · 想到就做</option>
+        <option value="4" ${t.quad == 4 ? 'selected' : ''}>紧急 · 优先处理</option>
+      </select></div>
+      <div class="field"><label>标签（可留空）</label><input type="text" id="teTag" value="${esc(t.tag || '')}" placeholder="如：数学"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>周期重复</label><select id="teCycle">
+        <option value="0" ${t.cycle == 0 ? 'selected' : ''}>不重复</option>
+        <option value="1" ${t.cycle == 1 ? 'selected' : ''}>每天</option>
+        <option value="2" ${t.cycle == 2 ? 'selected' : ''}>每周</option>
+        <option value="3" ${t.cycle == 3 ? 'selected' : ''}>每 N 天</option>
+        <option value="4" ${t.cycle == 4 ? 'selected' : ''}>完成后 N 天</option>
+      </select></div>
+      <div class="field" id="teCycleNWrap"><label>N 天 / 完成后天数</label><input type="number" id="teCycleN" min="1" value="${t.cycleN || 1}"></div>
+    </div>
+    <div class="field" id="teWeekWrap" style="display:none"><label>每周哪几天</label>${weekChecks(t.cycleDays)}</div>
+    <div class="form-row">
+      <div class="field"><label>安排到</label><select id="teInto">
+        <option value="1" ${t.cycInto != 2 ? 'selected' : ''}>今日待办</option>
+        <option value="2" ${t.cycInto == 2 ? 'selected' : ''}>自由待办</option>
+      </select></div>
+      <div class="field"><label>固定时间（可留空，留空即今日待办）</label><input type="time" id="teBodyTime" value="${bt}"></div>
+    </div>
+    <div class="m-actions">
+      <button class="btn ghost" onclick="closeModal()">取消</button>
+      <button class="btn primary" id="teSave">保存</button>
+    </div>`);
+  const cyc = document.getElementById('teCycle');
+  const syncCycleUI = () => {
+    document.getElementById('teWeekWrap').style.display = cyc.value === '2' ? '' : 'none';
+    document.getElementById('teCycleNWrap').style.display = (cyc.value === '3' || cyc.value === '4') ? '' : 'none';
+  };
+  cyc.addEventListener('change', syncCycleUI); syncCycleUI();
+  const save = async () => {
+    const title = document.getElementById('teTitle').value.trim();
+    if (!title) { toast('请填写任务名'); return; }
+    const cycle = Number(cyc.value);
+    const cycleN = Math.max(1, Number(document.getElementById('teCycleN').value) || 1);
+    const days = [...document.querySelectorAll('#teWeekWrap input:checked')].map(x => x.value).join(',');
+    const bodyTime = parseTimeInput(document.getElementById('teBodyTime').value);
+    const data = {
+      title, note: document.getElementById('teNote').value.trim() || null,
+      quad: Number(document.getElementById('teQuad').value),
+      tag: document.getElementById('teTag').value.trim() || null,
+      cycle, cycleN, cycleDays: days || null,
+      cycInto: Number(document.getElementById('teInto').value),
+      bodyTime: bodyTime == null ? -1 : bodyTime
+    };
+    if (edit) {
+      Object.assign(t, data);
+    } else {
+      const pid = parentId || 0;
+      const sibs = pid ? childrenOf(pid) : rootsOrdered();
+      const ord = sibs.length ? Math.max(...sibs.map(x => x.ord || 0)) + 10 : 0;
+      S.tasks.push({
+        id: uid(), title: data.title, note: data.note, prio: 1, startMs: null, durMin: 0,
+        done: false, doneAt: null, marked: false, createdMs: nowMs(), flag: 0, srcId: 0, resched: 0, backdated: 0,
+        parentId: pid, inTodo: 0, treeRoot: pid ? 0 : 1, isBody: 1, originId: 0,
+        quad: data.quad, cycle: data.cycle, cycleDays: data.cycleDays, cycleN: data.cycleN,
+        bodyTime: data.bodyTime, forDay: 0, lastDoneMs: 0, tag: data.tag, memoId: 0, ord: ord, cycInto: data.cycInto
+      });
+    }
+    closeModal();
+    if (!edit) await ensureCycles();
+    await persist();
+    render();
+    toast(edit ? '已保存任务' : '已新建任务「' + data.title + '」');
+  };
+  document.getElementById('teSave').onclick = save;
+  document.getElementById('teTitle').addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+}
+
+function openScheduleBodyDialog(body) {
+  const today = dayStart(nowMs());
+  openModal(`
+    <h2>放到时间轴</h2>
+    <div class="m-sub">给「${esc(body.title)}」排到某一天的某个时间</div>
+    <div class="form-row">
+      <div class="field"><label>日期</label><input type="date" id="sbDate" value="${fmtDateInput(today)}"></div>
+      <div class="field"><label>开始时间</label><input type="time" id="sbTime" value="${body.bodyTime >= 0 ? pad2(Math.floor(body.bodyTime / 60)) + ':' + pad2(body.bodyTime % 60) : '09:00'}"></div>
+    </div>
+    <div class="m-actions"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn primary" id="sbSave">排入时间轴</button></div>`);
+  document.getElementById('sbSave').onclick = async () => {
+    const day = parseDateInput(document.getElementById('sbDate').value, today);
+    const min = parseTimeInput(document.getElementById('sbTime').value);
+    if (min == null) { toast('请选择时间'); return; }
+    const start = dateAt(day, Math.floor(min / 60), min % 60);
+    ensureInstance(body, day, start, 1);
+    body.bodyTime = min;
+    closeModal();
+    await persist(); render();
+    toast('已排到 ' + fmtDate(day) + ' ' + fmtTime(start));
+  };
+}
+
+function deleteBodyAsk(t) {
+  const hasKids = childrenOf(t.id).length > 0;
+  const hasInst = S.tasks.some(x => x.originId === t.id && x.isBody !== 1);
+  confirmModal('删除任务', '「' + t.title + '」' + (hasKids ? '及其子任务' : '') + (hasInst ? '，以及它衍生的待办' : '') + '都会被删除。', '删除', async () => {
+    const toDelete = new Set([t.id]);
+    const collect = (id) => { childrenOf(id).forEach(k => { toDelete.add(k.id); collect(k.id); }); };
+    collect(t.id);
+    S.tasks = S.tasks.filter(x => !toDelete.has(x.id) && !(x.originId && toDelete.has(x.originId)));
+    await persist(); render(); toast('已删除「' + t.title + '」');
+  }, true);
+}
+
+/* ---------------- 待办页交互 ---------------- */
+function bindTodoDrag() {
+  document.querySelectorAll('.todo-item').forEach(item => {
+    const id = Number(item.dataset.todoId);
+    item.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      const startX = e.clientX, startY = e.clientY;
+      const rect = item.getBoundingClientRect();
+      let started = false;
+      const startZone = item.dataset.zone || (S.tasks.find(t => t.id === id)?.inTodo === 0 ? 'free' : 'today');
+      const ghost = document.getElementById('dragGhost');
+      const cleanup = () => {
+        item.classList.remove('drag-src');
+        document.querySelectorAll('.dropzone.drag-over').forEach(z => z.classList.remove('drag-over'));
+        ghost.style.display = 'none';
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+      };
+      const onMove = (ev) => {
+        if (!started && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
+          started = true;
+          item.classList.add('drag-src');
+          const t = S.tasks.find(x => x.id === id);
+          document.getElementById('dragGhostTitle').textContent = t ? t.title : '';
+          ghost.style.display = 'flex';
+        }
+        if (!started) return;
+        ghost.style.left = (ev.clientX + 14) + 'px';
+        ghost.style.top = (ev.clientY - 18) + 'px';
+        document.querySelectorAll('.dropzone.drag-over').forEach(z => z.classList.remove('drag-over'));
+        const zone = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-zone]');
+        if (zone && zone.dataset.zone) zone.classList.add('drag-over');
+      };
+      const onCancel = () => cleanup();
+      const onUp = async (ev) => {
+        const zoneEl = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.dropzone[data-zone]');
+        cleanup();
+        if (!started) return;
+        if (!zoneEl) return;
+        const targetZone = zoneEl.dataset.zone;
+        if (!targetZone || targetZone === startZone) return;
+        const t = S.tasks.find(x => x.id === id);
+        if (!t) return;
+        const today = dayStart(nowMs());
+        if (targetZone === 'free') { t.inTodo = 0; t.forDay = 0; }
+        else { t.inTodo = 1; t.forDay = today; }
+        await persist(); render();
+        toast(targetZone === 'free' ? '「' + t.title + '」已移到自由区' : '「' + t.title + '」已移到今日待办');
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+    });
+  });
+}
+
+function openTodoEditor(src, preset = {}) {
+  const edit = !!src;
+  const t = src || {};
+  const today = dayStart(nowMs());
+  const startMs = preset.startMs != null ? preset.startMs : (t.startMs != null ? t.startMs : null);
+  const hasStart = startMs != null;
+  const dayVal = fmtDateInput(preset.day || (hasStart ? startMs : today));
+  const timeVal = preset.time || (hasStart ? fmtTime(startMs) : '');
+  const zoneVal = preset.zone || (t.inTodo === 0 ? 'free' : 'today');
+  openModal(`
+    <h2>${edit ? '编辑待办' : (preset.schedule ? '排到时间轴' : '添加待办')}</h2>
+    <div class="m-sub">${preset.schedule ? '设置日期和时间后，会显示在一日时间轴上' : '不设时间就放进今日待办或自由区'}</div>
+    <div class="field"><label>待办内容</label><input type="text" id="tdTitle" value="${esc(t.title || '')}" placeholder="要做什么？" autofocus></div>
+    <div class="field"><label>备注（可留空）</label><input type="text" id="tdNote" value="${esc(t.note || '')}"></div>
+    <div class="form-row">
+      <div class="field"><label>日期（可留空 = 不排时间轴）</label><input type="date" id="tdDate" value="${hasStart || preset.schedule ? dayVal : ''}"></div>
+      <div class="field"><label>开始时间（可留空）</label><input type="time" id="tdTime" value="${timeVal}"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>时长（分钟）</label><input type="number" id="tdDur" min="5" step="5" value="${t.durMin || 60}"></div>
+      <div class="field"><label>放在</label><select id="tdZone">
+        <option value="today" ${zoneVal === 'today' ? 'selected' : ''}>今日待办</option>
+        <option value="free" ${zoneVal === 'free' ? 'selected' : ''}>自由区</option>
+      </select></div>
+    </div>
+    <div class="m-actions"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn primary" id="tdSave">保存</button></div>`);
+  document.getElementById('tdSave').onclick = async () => {
+    const title = document.getElementById('tdTitle').value.trim();
+    if (!title) { toast('请填写待办内容'); return; }
+    const note = document.getElementById('tdNote').value.trim() || null;
+    const dstr = document.getElementById('tdDate').value;
+    const tstr = document.getElementById('tdTime').value;
+    const zone = document.getElementById('tdZone').value;
+    const durMin = Math.max(5, Number(document.getElementById('tdDur').value) || 60);
+    let start = null, dayFor = dayStart(nowMs());
+    if (dstr && tstr) {
+      const d = parseDateInput(dstr, today);
+      const min = parseTimeInput(tstr);
+      if (min != null) { start = dateAt(d, Math.floor(min / 60), min % 60); dayFor = dayStart(start); }
+    }
+    if (zone === 'free' && start == null) dayFor = 0;
+    if (edit) {
+      Object.assign(t, { title, note, startMs: start, durMin: start == null ? 0 : durMin, inTodo: zone === 'free' && start == null ? 0 : 1, forDay: dayFor });
+    } else {
+      S.tasks.push({
+        id: uid(), title, note, prio: 1, startMs: start, durMin: start == null ? 0 : durMin,
+        done: false, doneAt: null, marked: false, createdMs: nowMs(), flag: 0, srcId: 0, resched: 0, backdated: 0,
+        parentId: 0, inTodo: zone === 'free' && start == null ? 0 : 1, treeRoot: 0, isBody: 0, originId: 0,
+        quad: 3, cycle: 0, cycleDays: null, cycleN: 1, bodyTime: -1, forDay: dayFor, lastDoneMs: 0,
+        tag: null, memoId: 0, ord: 0, cycInto: 0
+      });
+    }
+    closeModal();
+    await persist(); render();
+    toast(edit ? '已保存待办' : '已添加「' + title + '」');
+  };
+  document.getElementById('tdTitle').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('tdSave').click(); });
+}
+
+function openTodoMenu(t, x, y) {
+  const inFree = t.inTodo === 0;
+  openPopup([
+    { label: '编辑待办', fn: () => openTodoEditor(t) },
+    { label: inFree ? '移到今日待办' : '移到自由区', fn: async () => {
+      const today = dayStart(nowMs());
+      if (inFree) { t.inTodo = 1; t.forDay = today; } else { t.inTodo = 0; t.forDay = 0; }
+      await persist(); render(); toast(inFree ? '已移到今日待办' : '已移到自由区');
+    } },
+    { label: (S.timer && S.timer.taskId === t.id) ? '暂停/继续计时' : '开始计时', fn: () => toggleTimerFor(t) },
+    'sep',
+    { label: '删除', danger: true, fn: () => confirmModal('删除待办', '「' + t.title + '」将被删除。', '删除', async () => {
+      S.tasks = S.tasks.filter(x => x.id !== t.id);
+      if (S.timer && S.timer.taskId === t.id) S.timer = null;
+      await persist(); render(); toast('已删除');
+    }, true) }
+  ], x, y);
+}
+
+/* ---------------- 笔记交互 ---------------- */
+let noteSearchTimer = null;
+function bindNoteSearch() {
+  const inp = document.getElementById('noteSearch');
+  if (!inp) return;
+  inp.addEventListener('input', () => {
+    noteQuery = inp.value;
+    clearTimeout(noteSearchTimer);
+    noteSearchTimer = setTimeout(() => {
+      const pos = inp.selectionStart;
+      render();
+      const el = document.getElementById('noteSearch');
+      if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (_) {} }
+    }, 220);
+  });
+}
+
+function openNoteEditor(id = null) {
+  const existing = id ? S.notes.find(n => n.id === id) : null;
+  const draft = {
+    title: existing ? existing.title : '',
+    body: existing ? existing.body : '',
+    attachments: existing ? existing.attachments.map(a => ({ ...a })) : []
+  };
+  const noteModal = openModal(`
+    <h2>${existing ? '编辑笔记' : '新建笔记'}</h2>
+    <div class="m-sub">可以写正文，也可以添加图片、PDF 等附件</div>
+    <div class="field"><label>标题</label><input type="text" id="neTitle" value="${esc(draft.title)}" placeholder="笔记标题" autofocus></div>
+    <div class="field"><label>正文</label><textarea id="neBody" placeholder="写点什么…">${esc(draft.body)}</textarea></div>
+    <div class="field">
+      <label>附件</label>
+      <div id="neAtts" class="att-chips"></div>
+      <button class="btn small ghost" id="neAddAtt" style="margin-top:8px">＋ 添加图片 / 文件</button>
+    </div>
+    <div class="m-actions">
+      ${existing ? '<button class="btn danger" id="neDelete" style="margin-right:auto">删除笔记</button>' : ''}
+      <button class="btn ghost" onclick="closeModal()">取消</button>
+      <button class="btn primary" id="neSave">保存</button>
+    </div>`, { wide: true });
+  const renderAtts = () => {
+    const box = document.getElementById('neAtts');
+    if (!draft.attachments.length) { box.innerHTML = '<span class="muted" style="font-size:12px">还没有附件</span>'; return; }
+    box.innerHTML = draft.attachments.map((a, i) => a.kind === 'image'
+      ? `<span style="position:relative;display:inline-flex;flex-direction:column;align-items:center;gap:3px"><img class="att-thumb" src="${attUrl(a.path)}" data-att-view="${i}"><button class="icon-btn" data-att-del="${i}" style="position:absolute;top:-6px;right:-6px;width:20px;height:20px;background:#fff;border:1px solid var(--line);font-size:11px">×</button><span style="font-size:10px;color:#9aa4b4;max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}</span></span>`
+      : `<span class="att-chip">📎 <span class="nm">${esc(a.name)}</span><button class="icon-btn" data-att-del="${i}" style="width:18px;height:18px;font-size:11px">×</button></span>`).join('');
+  };
+  renderAtts();
+  noteModal.addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-att-del]');
+    if (del) { draft.attachments.splice(Number(del.dataset.attDel), 1); renderAtts(); return; }
+    const view = e.target.closest('[data-att-view]');
+    if (view) { const a = draft.attachments[Number(view.dataset.attView)]; if (a) openImagePreview(a); return; }
+  });
+  document.getElementById('neAddAtt').onclick = async () => {
+    const picked = await window.yiri.pickAttachments();
+    if (picked && picked.length) { draft.attachments.push(...picked); renderAtts(); }
+  };
+  document.getElementById('neTitle').addEventListener('input', e => draft.title = e.target.value);
+  document.getElementById('neBody').addEventListener('input', e => draft.body = e.target.value);
+  if (existing) {
+    document.getElementById('neDelete').onclick = () => confirmModal('删除笔记', '「' + (existing.title || '无标题') + '」将被删除。', '删除', async () => {
+      S.notes = S.notes.filter(n => n.id !== existing.id);
+      await persist(); render(); toast('已删除笔记');
+    }, true);
+  }
+  document.getElementById('neSave').onclick = async () => {
+    const title = draft.title.trim();
+    if (!title && !draft.body.trim() && !draft.attachments.length) { toast('写点内容再保存吧'); return; }
+    if (existing) {
+      existing.title = title; existing.body = draft.body; existing.attachments = draft.attachments; existing.updatedMs = nowMs();
+    } else {
+      S.notes.push({ id: uid(), title, body: draft.body, attachments: draft.attachments, createdMs: nowMs(), updatedMs: nowMs() });
+    }
+    closeModal(); await persist(); render(); toast(existing ? '笔记已保存' : '已新建笔记');
+  };
+}
+
+function openImagePreview(a) {
+  openModal(`<h2>${esc(a.name)}</h2><div style="margin-top:10px;display:grid;place-items:center;background:#f3f6fb;border-radius:12px;padding:10px"><img src="${attUrl(a.path)}" style="max-width:100%;max-height:62vh;border-radius:8px"></div>
+    <div class="m-actions"><button class="btn ghost" id="imgOpenSys">用系统程序打开</button><button class="btn primary" onclick="closeModal()">关闭</button></div>`, { wide: true });
+  const b = document.getElementById('imgOpenSys');
+  if (b) b.onclick = () => window.yiri.openPath(a.path);
+}
+
+/* ---------------- 一日页交互 ---------------- */
+function openDayBlockMenu(t, x, y) {
+  openPopup([
+    { label: (S.timer && S.timer.taskId === t.id) ? '暂停/继续计时' : '开始计时', fn: () => toggleTimerFor(t) },
+    { label: t.done ? '取消完成' : '完成', fn: () => {
+      if (t.done) toggleTodoDone(t);
+      else confirmModal('确认完成', '「' + t.title + '」\n完成后可以马上撤销。', '完成', () => toggleTodoDone(t));
+    } },
+    { label: '编辑', fn: () => openTodoEditor(t) },
+    'sep',
+    { label: '删除', danger: true, fn: () => confirmModal('删除任务', '「' + t.title + '」将从时间轴移除。', '删除', async () => {
+      S.tasks = S.tasks.filter(x => x.id !== t.id);
+      await persist(); render(); toast('已删除');
+    }, true) }
+  ], x, y);
+}
+
+/* ---------------- 设置交互 ---------------- */
+function bindSettingControls() {
+  document.querySelectorAll('[data-setting]').forEach(el => {
+    el.addEventListener('change', async () => {
+      const key = el.dataset.setting;
+      let val = el.value;
+      if (key === 'dayStartHour') val = Number(val);
+      S.settings[key] = val;
+      await persist();
+      render();
+      toast('已保存设置');
+    });
+  });
+  const fl = document.getElementById('floatEnabled');
+  if (fl) {
+    fl.addEventListener('change', async () => {
+      const on = fl.checked;
+      S.settings.floatEnabled = on;
+      await window.yiri.setFloatEnabled(on);
+      toast(on ? '悬浮窗已显示（右上角置顶小窗）' : '悬浮窗已隐藏');
+    });
+  }
+  const fw = document.getElementById('floatWidth');
+  if (fw) {
+    fw.addEventListener('input', () => { document.getElementById('floatWidthVal').textContent = fw.value + 'px'; });
+    fw.addEventListener('change', async () => {
+      S.settings.floatWidth = Number(fw.value);
+      await persist();
+      if (S.settings.floatEnabled) await window.yiri.setFloatEnabled(true);
+      toast('悬浮窗宽度已调整');
+    });
+  }
+  const fo = document.getElementById('floatOpacity');
+  if (fo) {
+    fo.addEventListener('input', () => { document.getElementById('floatOpacityVal').textContent = Math.round(Number(fo.value) * 100) + '%'; });
+    fo.addEventListener('change', async () => {
+      S.settings.floatOpacity = Number(fo.value);
+      await persist();
+      toast('悬浮窗透明度已调整');
+    });
+  }
+}
+
+/* ---------------- 全局点击 ---------------- */
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const act = el.dataset.action;
+  if (act === 'nav') {
+    const pg = el.dataset.page;
+    if (pg === page) return;
+    page = pg;
+    if (page === 'day' && selDay == null) selDay = dayStart(nowMs());
+    if (page === 'todo' || page === 'day') { await ensureCycles(); }
+    render();
+    return;
+  }
+  if (act === 'add-todo') { openTodoEditor(null, { presetZone: 'today' }); return; }
+  if (act === 'add-todo-today') { openTodoEditor(null, { zone: 'today' }); return; }
+  if (act === 'add-todo-free') { openTodoEditor(null, { zone: 'free' }); return; }
+  if (act === 'complete-todo') {
+    const t = S.tasks.find(x => x.id === Number(el.dataset.id));
+    if (!t) return;
+    confirmModal('确认完成', '「' + t.title + '」\n完成后可以马上撤销。', '完成', () => toggleTodoDone(t));
+    return;
+  }
+  if (act === 'timer') {
+    const t = S.tasks.find(x => x.id === Number(el.dataset.id));
+    if (t) await toggleTimerFor(t);
+    return;
+  }
+  if (act === 'timer-pause') {
+    if (!S.timer) return;
+    if (S.timer.running) { S.timer.accumMs = (S.timer.accumMs || 0) + Math.max(0, nowMs() - S.timer.startMs); S.timer.running = false; }
+    else { S.timer.startMs = nowMs(); S.timer.running = true; }
+    await persist(); updateTimerPill(); render();
+    return;
+  }
+  if (act === 'timer-stop') { stopTimer(true); toast('已停止计时'); return; }
+  if (act === 'todo-menu') {
+    const t = S.tasks.find(x => x.id === Number(el.dataset.id));
+    if (t) openTodoMenu(t, e.clientX, e.clientY);
+    return;
+  }
+  if (act === 'add-task') { openTaskEditor(null); return; }
+  if (act === 'toggle-collapse') {
+    const id = Number(el.dataset.id);
+    if (taskCollapsed.has(id)) taskCollapsed.delete(id); else taskCollapsed.add(id);
+    renderPageOnly();
+    return;
+  }
+  if (act === 'add-sub') {
+    const id = Number(el.dataset.id);
+    openTaskEditor(null, id);
+    return;
+  }
+  if (act === 'new-note') { if (page !== 'notes') { page = 'notes'; render(); } openNoteEditor(null); return; }
+  if (act === 'open-note') { if (e.target.closest('[data-action="delete-note"]')) return; openNoteEditor(Number(el.dataset.id)); return; }
+  if (act === 'delete-note') {
+    const n = S.notes.find(x => x.id === Number(el.dataset.id));
+    if (n) confirmModal('删除笔记', '「' + (n.title || '无标题') + '」将被删除。', '删除', async () => {
+      S.notes = S.notes.filter(x => x.id !== n.id);
+      await persist(); render(); toast('已删除笔记');
+    }, true);
+    return;
+  }
+  if (act === 'day-prev') { selDay -= DAY; render(); return; }
+  if (act === 'day-next') { selDay += DAY; render(); return; }
+  if (act === 'day-today') { selDay = dayStart(nowMs()); render(); return; }
+  if (act === 'schedule-new') {
+    openTodoEditor(null, { schedule: true, day: selDay || dayStart(nowMs()), time: fmtTime(nowMs()), zone: 'today' });
+    return;
+  }
+  if (act === 'day-block') {
+    const t = S.tasks.find(x => x.id === Number(el.dataset.id));
+    if (t) openDayBlockMenu(t, e.clientX, e.clientY);
+    return;
+  }
+  if (act === 'export-data') {
+    const res = await window.yiri.exportData(S);
+    if (res && res.ok) toast('已导出备份：' + res.path); else if (res && res.error) toast('导出失败：' + res.error);
+    return;
+  }
+  if (act === 'import-data') {
+    const res = await window.yiri.importData();
+    if (!res || !res.ok) { if (res && res.error) toast(res.error); return; }
+    confirmModal('导入备份', '将用备份文件覆盖当前全部数据（任务、待办、笔记、记录和设置），确定继续吗？', '导入并覆盖', async () => {
+      S = res.data;
+      if (S.settings.floatEnabled) await window.yiri.setFloatEnabled(true); else await window.yiri.setFloatEnabled(false);
+      await persist(); page = S.ui && S.ui.lastPage || 'todo'; selDay = dayStart(nowMs()); render(); toast('已导入备份');
+    });
+    return;
+  }
+  if (act === 'open-data-dir') { await window.yiri.openDataDir(); return; }
+  if (act === 'load-demo') {
+    confirmModal('载入示例数据', '会覆盖当前全部数据，载入一套演示任务、待办和笔记。', '载入示例', async () => {
+      S = demoData();
+      await persist();
+      page = 'todo'; selDay = dayStart(nowMs()); taskCollapsed = new Set();
+      await ensureCycles();
+      render(); toast('已载入示例数据，可以逛逛各页面了');
+    });
+    return;
+  }
+  if (act === 'clear-data') {
+    confirmModal('清空数据', '任务、待办、笔记、完成记录和设置都会被清空，无法恢复（建议先导出备份）。', '清空', async () => {
+      S = emptyData();
+      await persist(); page = 'todo'; selDay = dayStart(nowMs()); taskCollapsed = new Set(); render(); toast('数据已清空');
+    }, true);
+    return;
+  }
+});
+
+/* ---------------- 示例数据 / 空数据 ---------------- */
+function emptyData() {
+  return {
+    version: 1, nextId: 1, tasks: [], notes: [], sessions: [], records: [], timer: null,
+    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96 },
+    ui: { lastPage: 'todo' }
+  };
+}
+function demoData() {
+  let id = 1; const nid = () => id++;
+  const now = nowMs();
+  const today = dayStartAt(now, 6);
+  const body = (title, extra = {}) => ({
+    id: nid(), title, note: null, prio: 1, startMs: null, durMin: 0, done: false, doneAt: null, marked: false,
+    createdMs: now, flag: 0, srcId: 0, resched: 0, backdated: 0, parentId: 0, inTodo: 0, treeRoot: 1,
+    isBody: 1, originId: 0, quad: 3, cycle: 0, cycleDays: null, cycleN: 1, bodyTime: -1, forDay: 0,
+    lastDoneMs: 0, tag: null, memoId: 0, ord: 0, cycInto: 0, ...extra
+  });
+  const b1 = body('考研数学 · 一轮强化', { quad: 1, ord: 0 });
+  const c1 = body('高数 · 中值定理与导数应用', { quad: 1, parentId: b1.id, treeRoot: 0, ord: 0 });
+  const c2 = body('线代 · 特征值与二次型', { quad: 1, parentId: b1.id, treeRoot: 0, ord: 10 });
+  const c3 = body('二次型 · 配方法练习 20 题', { quad: 1, parentId: c2.id, treeRoot: 0, ord: 0 });
+  const b2 = body('英语 · 二轮真题精读', { quad: 2, cycle: 1, cycInto: 1, ord: 20, lastDoneMs: now - 2 * DAY });
+  const b3 = body('专业课 · 802 真题刷题', { quad: 3, cycle: 3, cycleN: 2, cycInto: 1, ord: 30, lastDoneMs: now - 3 * DAY });
+  const b4 = body('政治 · 马原框架整理', { quad: 4, ord: 40, done: true, doneAt: now - 40 * 60000 });
+  const b5 = body('信号与系统 · 傅里叶变换复习', { quad: 1, ord: 50 });
+  const b6 = body('错题 · 概率论假设检验', { quad: 2, ord: 60 });
+  const todo = (title, extra = {}) => ({
+    id: nid(), title, note: null, prio: 1, startMs: null, durMin: 0, done: false, doneAt: null, marked: false,
+    createdMs: now, flag: 0, srcId: 0, resched: 0, backdated: 0, parentId: 0, inTodo: 1, treeRoot: 0,
+    isBody: 0, originId: 0, quad: 3, cycle: 0, cycleDays: null, cycleN: 1, bodyTime: -1, forDay: today,
+    lastDoneMs: 0, tag: null, memoId: 0, ord: 0, cycInto: 0, ...extra
+  });
+  const t1 = todo('英语阅读 · 真题精读', { tag: '英语', startMs: now - 20 * 60000, durMin: 60 });
+  const t2 = todo('数学一 · 高数强化', { tag: '数学', startMs: now - 10 * 60000, durMin: 90 });
+  const t3 = todo('专业课 · 深大 802 真题', { tag: '专业课', startMs: now + 50 * 60000, durMin: 90 });
+  const t4 = todo('整理错题本', { tag: '复盘' });
+  const t5 = todo('回邮件给导师', { tag: '杂事' });
+  const t7 = todo('跑步 3 公里', { tag: '运动', inTodo: 0, forDay: 0 });
+  const t8 = todo('复盘本周计划', { inTodo: 0, forDay: 0 });
+  const t9 = todo('政治 · 肖四背诵', { tag: '政治', done: true, doneAt: now - 35 * 60000 });
+  const records = [
+    { id: nid(), kind: 'done', taskId: t9.id, title: t9.title, ts: t9.doneAt, detail: '完成' },
+    { id: nid(), kind: 'done', taskId: b4.id, title: b4.title, ts: b4.doneAt, detail: '完成任务' }
+  ];
+  const notes = [
+    { id: nid(), title: '考研政治 · 肖四背诵要点', body: '先把马原部分的四套卷做一遍，错题按考点归档。\n重点：矛盾的普遍性与特殊性、实践与认识的辩证关系。', attachments: [], createdMs: now - 2 * 3600000, updatedMs: now - 2 * 3600000 },
+    { id: nid(), title: '数学一 · 易错公式', body: '1. 泰勒展开常用阶数\n2. 二次型配方法\n3. 假设检验拒绝域', attachments: [], createdMs: now - 3600000, updatedMs: now - 3600000 }
+  ];
+  return {
+    version: 1, nextId: id, tasks: [b1, c1, c2, c3, b2, b3, b4, b5, b6, t1, t2, t3, t4, t5, t7, t8, t9],
+    notes, sessions: [], records, timer: null,
+    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96 },
+    ui: { lastPage: 'todo' }
+  };
+}
+
+/* ---------------- 启动 ---------------- */
+(async () => {
+  try { window.__yiriInfo = await window.yiri.info(); } catch (e) {}
+  S = await window.yiri.load();
+  if (S.settings && S.settings.accent) applyAccent();
+  const valid = ['todo', 'task', 'notes', 'day', 'settings'];
+  if (S.ui && valid.includes(S.ui.lastPage)) page = S.ui.lastPage;
+  selDay = dayStart(nowMs());
+  try {
+    const before = JSON.stringify(S.tasks.map(t => t.id + ':' + t.isBody));
+    await ensureCycles();
+  } catch (e) { console.warn('ensureCycles failed', e); }
+  render();
+  const ver = document.getElementById('verLabel'); if (ver && window.__yiriInfo) ver.textContent = 'v' + window.__yiriInfo.version;
+
+  window.yiri.onDataChanged(async (d) => {
+    const curPage = page;
+    S = d;
+    applyAccent();
+    render();
+  });
+  setInterval(updateTimerPill, 500);
+  setInterval(() => { if (page === 'todo' || page === 'day' || page === 'task') { /* 保持相对时间新鲜 */ } }, 30000);
+
+  // 调试 / 自动化截图钩子
+  window.__yiriDemo = async () => { S = demoData(); await persist(); page = 'todo'; selDay = dayStart(nowMs()); await ensureCycles(); render(); };
+  window.__yiriGo = (p) => { page = p; if (p === 'day') selDay = dayStart(nowMs()); render(); };
+  window.__yiriState = () => S;
+})();
+</script>
+</body>
+</html>
