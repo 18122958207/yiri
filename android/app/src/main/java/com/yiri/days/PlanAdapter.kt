@@ -9,7 +9,8 @@ import androidx.recyclerview.widget.RecyclerView
 
 /** 待办区左侧「已安排」列表：一行一条已排上时间轴的任务 */
 class PlanAdapter(
-    private val onClick: (Task) -> Unit
+    private val onClick: (Task) -> Unit,
+    private val onLocate: (Task) -> Unit = {}
 ) : RecyclerView.Adapter<PlanAdapter.VH>() {
 
     private val data = ArrayList<Task>()
@@ -24,6 +25,7 @@ class PlanAdapter(
         val time: TextView = v.findViewById(R.id.tvTime)
         val title: TextView = v.findViewById(R.id.tvTitle)
         val state: TextView = v.findViewById(R.id.tvState)
+        val locate: TextView = v.findViewById(R.id.btnLocate)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
@@ -44,5 +46,6 @@ class PlanAdapter(
             else -> ""
         }
         holder.itemView.setOnClickListener { onClick(t) }
+        holder.locate.setOnClickListener { onLocate(t) }
     }
 }

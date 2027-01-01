@@ -50,12 +50,40 @@ object BtSync {
         null
     }
 
+    /**
+     * Android 12 起，读 isEnabled / name 也要 BLUETOOTH_CONNECT 权限，
+     * 没授权时系统会抛 SecurityException。这里统一兜住，绝不能让它把界面点崩。
+     */
+    fun safeEnabled(a: BluetoothAdapter?): Boolean = try {
+        a?.isEnabled == true
+    } catch (e: SecurityException) {
+        false
+    } catch (e: Exception) {
+        false
+    }
+
+    fun safeName(a: BluetoothAdapter?): String? = try {
+        a?.name
+    } catch (e: SecurityException) {
+        null
+    } catch (e: Exception) {
+        null
+    }
+
+    fun safeAddr(a: BluetoothAdapter?): String? = try {
+        @Suppress("DEPRECATION")
+        a?.address
+    } catch (e: SecurityException) {
+        null
+    } catch (e: Exception) {
+        null
+    }
+
     fun stateText(ctx: Context): String {
         val a = adapter() ?: return "本机没有蓝牙"
-        return when {
-            !a.isEnabled -> "蓝牙未开启"
-            else -> (a.name ?: "已开启")
-        }
+        if (!hasPermissions(ctx)) return "未授权 · 点这里给权限"
+        if (!safeEnabled(a)) return "蓝牙未开启"
+        return safeName(a) ?: "已开启"
     }
 
     fun hasPermissions(ctx: Context): Boolean {
@@ -74,12 +102,7 @@ object BtSync {
             arrayOf(Manifest.permission.BLUETOOTH, Manifest.permission.ACCESS_COARSE_LOCATION)
         }
 
-    @Suppress("DEPRECATION")
-    private fun myAddr(): String = try {
-        adapter()?.address ?: ""
-    } catch (_: Exception) {
-        ""
-    }
+    private fun myAddr(): String = safeAddr(adapter()) ?: ""
 
     /** 约定：地址小的当服务端，地址大的去连，避免两台同时连对方 */
     private fun shouldServe(): Boolean {
@@ -100,8 +123,8 @@ object BtSync {
         val a = adapter() ?: run {
             onDone("本机没有蓝牙，无法同步", false); return
         }
-        if (!a.isEnabled) {
-            onDone("请先开启蓝牙", false); return
+        if (!safeEnabled(a)) {
+            onDone("请先开启蓝牙（或先授予附近的设备权限）", false); return
         }
         if (server != null) {
             onStatus("已经在等待另一台设备连接…")
@@ -255,12 +278,16 @@ object BtSync {
 
     private fun step(ctx: Context, store: Store) {
         val a = adapter()
-        if (a == null || !a.isEnabled) {
-            statusCb?.invoke("蓝牙没开，自动同步暂停")
+        if (a == null) {
+            statusCb?.invoke("本机没有蓝牙")
             return
         }
         if (!hasPermissions(ctx)) {
-            statusCb?.invoke("等待蓝牙权限")
+            statusCb?.invoke("自动同步需要「附近的设备」权限")
+            return
+        }
+        if (!safeEnabled(a)) {
+            statusCb?.invoke("蓝牙没开，自动同步暂停")
             return
         }
         val peer = Prefs.peerAddr(ctx)
@@ -318,7 +345,7 @@ object BtSync {
             val c = ctxRef ?: return@postDelayed
             val s = storeRef ?: return@postDelayed
             val a = adapter() ?: return@postDelayed
-            if (Prefs.autoSync(c) && a.isEnabled && hasPermissions(c) && !shouldServe()) {
+            if (Prefs.autoSync(c) && hasPermissions(c) && safeEnabled(a) && !shouldServe()) {
                 tryConnectPeer(a, s, Prefs.peerAddr(c))
             }
         }, 3000L)

@@ -23,7 +23,12 @@ class TodoDrag(
     private val root: ViewGroup,
     private val scroll: ScrollView,
     private val timeline: TimelineView,
-    private val onDrop: (Task, Int) -> Unit
+    private val onDrop: (Task, Int) -> Unit,
+    /** 复制投放区的屏幕矩形（拖到这里松手 = 复制一份到自由待办） */
+    private val copyRect: () -> android.graphics.Rect? = { null },
+    private val onCopy: (Task) -> Unit = {},
+    /** 拖动开始 / 结束时通知外面把复制区亮出来 / 收起来 */
+    private val onDragState: (Boolean) -> Unit = {}
 ) {
 
     private var ghost: TextView? = null
@@ -60,6 +65,7 @@ class TodoDrag(
         ghostH = chip.measuredHeight
         root.addView(chip, FrameLayout.LayoutParams(ghostW, ghostH))
         ghost = chip
+        onDragState(true)
         move(rawX, rawY)
         if (root.height > 0) chip.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
     }
@@ -90,10 +96,20 @@ class TodoDrag(
 
     fun end(rawX: Float, rawY: Float) {
         val t = task
+        val onCopyZone = inCopy(rawX, rawY)
         val hit = hitTimeline(rawY)
         val minute = if (hit) timeline.minuteAtScreen(rawY) else -1
         cleanup()
-        if (t != null && minute >= 0) onDrop(t, minute)
+        when {
+            t == null -> {}
+            onCopyZone -> onCopy(t)
+            minute >= 0 -> onDrop(t, minute)
+        }
+    }
+
+    private fun inCopy(rawX: Float, rawY: Float): Boolean {
+        val r = copyRect() ?: return false
+        return r.contains(rawX.toInt(), rawY.toInt())
     }
 
     fun cancel() {
@@ -101,11 +117,13 @@ class TodoDrag(
     }
 
     private fun cleanup() {
+        val was = active
         ghost?.let { root.removeView(it) }
         ghost = null
         task = null
         active = false
         timeline.dragMin = -1
+        if (was) onDragState(false)
     }
 
     /** 判断手指是否落在时间轴的可见区域内。 */

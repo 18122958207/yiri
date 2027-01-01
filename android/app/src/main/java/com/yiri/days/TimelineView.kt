@@ -93,6 +93,20 @@ class TimelineView @JvmOverloads constructor(
     /** 待办区的屏幕矩形；拖到这里松手就放回待办 */
     var pendingRect: android.graphics.Rect? = null
 
+    /** 拖动开始时通知外面显示"复制投放区"，结束时隐藏 */
+    var onDragState: ((Boolean) -> Unit)? = null
+
+    /** 复制投放区的屏幕矩形：拖到这里松手 = 复制一份到自由待办 */
+    var copyRect: (() -> android.graphics.Rect?)? = null
+    var onBlockCopy: ((Block) -> Unit)? = null
+
+    /** 定位后高亮的块 id（0 = 不高亮） */
+    var flashId: Long = 0
+        set(v) {
+            field = v
+            invalidate()
+        }
+
     var onBlockClick: ((Block) -> Unit)? = null
     var onEmptyLongPress: ((Int) -> Unit)? = null
     var onBlockMove: ((Block, Int) -> Unit)? = null
@@ -151,6 +165,10 @@ class TimelineView @JvmOverloads constructor(
         isFakeBoldText = true
     }
     private val ghostChip = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val flashStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(2.4f)
+    }
 
     private val hits = ArrayList<Pair<RectF, Block>>()
     private val lays = ArrayList<Lay>()
@@ -182,6 +200,7 @@ class TimelineView @JvmOverloads constructor(
         grabOffsetMin = (minuteAtScreenRaw(lastRawY) - b.startMin).coerceAtLeast(0)
         parent?.requestDisallowInterceptTouchEvent(true)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onDragState?.invoke(true)
         invalidate()
     }
 
@@ -310,6 +329,15 @@ class TimelineView @JvmOverloads constructor(
 
         buildLayout(left, right)
         lays.forEach { lay -> drawBlock(canvas, lay) }
+        if (flashId != 0L) {
+            flashStroke.color = accentColor
+            flashStroke.alpha = 255
+            lays.forEach { lay ->
+                if (lay.block.id == flashId) {
+                    canvas.drawRoundRect(lay.rect, dp(6f), dp(6f), flashStroke)
+                }
+            }
+        }
 
         blocks.filter { it.dot }.forEach { b ->
             val x = right - dp(8f)
@@ -468,7 +496,7 @@ class TimelineView @JvmOverloads constructor(
                 if (mode != 0) {
                     if (mode == 1) droppingToPending = inPending(e.rawX, e.rawY)
                     applyDrag(e.rawY)
-                    autoScroll(e.rawY)
+                    autoScroll(e.rawX, e.rawY)
                     invalidate()
                     return true
                 }
@@ -554,17 +582,23 @@ class TimelineView @JvmOverloads constructor(
         }
     }
 
-    private fun autoScroll(rawY: Float) {
+    private fun autoScroll(rawX: Float, rawY: Float) {
         val sc = scrollHost ?: return
+        if (inCopy(rawX, rawY)) return
         val loc = IntArray(2)
         sc.getLocationOnScreen(loc)
         val top = loc[1]
         val bottom = top + sc.height
-        val edge = dp(44f)
+        val edge = dp(20f)
         when {
-            rawY < top + edge -> sc.scrollBy(0, -dp(14f).toInt())
-            rawY > bottom - edge -> sc.scrollBy(0, dp(14f).toInt())
+            rawY < top + edge -> sc.scrollBy(0, -dp(6f).toInt())
+            rawY > bottom - edge -> sc.scrollBy(0, dp(6f).toInt())
         }
+    }
+
+    private fun inCopy(rawX: Float, rawY: Float): Boolean {
+        val r = copyRect?.invoke() ?: return false
+        return r.contains(rawX.toInt(), rawY.toInt())
     }
 
     private fun inPending(rawX: Float, rawY: Float): Boolean {
@@ -574,6 +608,10 @@ class TimelineView @JvmOverloads constructor(
 
     private fun commit(e: MotionEvent) {
         val a = active ?: return
+        if (inCopy(e.rawX, e.rawY)) {
+            onBlockCopy?.invoke(a)
+            return
+        }
         if (mode == 1) {
             if (inPending(e.rawX, e.rawY)) {
                 onBlockToPending?.invoke(a)
@@ -589,6 +627,7 @@ class TimelineView @JvmOverloads constructor(
     }
 
     private fun resetDrag() {
+        if (mode != 0) onDragState?.invoke(false)
         mode = 0
         active = null
         droppingToPending = false

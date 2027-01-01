@@ -46,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var planAdapter: PlanAdapter
     private lateinit var btnEdit: TextView
     private lateinit var btnNow: TextView
+    private lateinit var boxCopy: View
     private var editOn = false
     private lateinit var tvPlanTitle: TextView
     private lateinit var tvPlanEmpty: TextView
@@ -113,7 +114,7 @@ class MainActivity : AppCompatActivity() {
                     it.bufferedReader(Charsets.UTF_8).readText()
                 } ?: ""
                 val msg = store.mergeJson(text)
-                refresh(); buildSettings()
+                refresh(); safeBuildSettings()
                 AlertDialog.Builder(this).setTitle("合并完成").setMessage(msg)
                     .setPositiveButton("好", null).show()
             } catch (e: Exception) {
@@ -152,7 +153,7 @@ class MainActivity : AppCompatActivity() {
             val mp = intent?.getStringExtra("merge_path")
             if (mp != null && java.io.File(mp).exists()) {
                 val r = store.mergeJson(java.io.File(mp).readText())
-                refresh(); buildSettings()
+                refresh(); safeBuildSettings()
                 Toast.makeText(this, r, Toast.LENGTH_LONG).show()
             }
         }
@@ -168,7 +169,10 @@ class MainActivity : AppCompatActivity() {
                 refresh()
                 Remind.scheduleAll(this, store)
                 Toast.makeText(this, "「${t.title}」已安排在 ${T.fmtTime(start)}", Toast.LENGTH_SHORT).show()
-            }
+            },
+            copyRect = { copyZoneRect() },
+            onCopy = { t -> copyTask(t) },
+            onDragState = { on -> showCopyZone(on) }
         )
 
         adapter = TodoAdapter(
@@ -185,7 +189,7 @@ class MainActivity : AppCompatActivity() {
         )
         rv.layoutManager = LinearLayoutManager(this)
         rv.adapter = adapter
-        planAdapter = PlanAdapter { t -> taskActions(t) }
+        planAdapter = PlanAdapter({ t -> taskActions(t) }, { t -> locateTask(t) })
         rvPlan.layoutManager = LinearLayoutManager(this)
         rvPlan.adapter = planAdapter
 
@@ -199,6 +203,9 @@ class MainActivity : AppCompatActivity() {
         timeline.onBlockMove = { b, startMin -> moveBlock(b, startMin) }
         timeline.onBlockResize = { b, s, e -> resizeBlock(b, s, e) }
         timeline.onBlockToPending = { b -> dropBackToPending(b) }
+        timeline.onBlockCopy = { b -> copyBlock(b) }
+        timeline.copyRect = { copyZoneRect() }
+        timeline.onDragState = { on -> showCopyZone(on) }
 
         timelineR.editable = false
         timelineR.onBlockClick = { b ->
@@ -285,6 +292,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+        boxCopy = findViewById(R.id.boxCopy)
         btnNow = findViewById(R.id.btnNow)
         btnNow.setOnClickListener { backToNow() }
         btnDueDone.setOnClickListener { finishDue() }
@@ -315,7 +323,7 @@ class MainActivity : AppCompatActivity() {
             tv.setTextColor(if (i == p.ordinal) accent else ContextCompat.getColor(this, R.color.textDim))
             tv.typeface = if (i == p.ordinal) android.graphics.Typeface.DEFAULT_BOLD else null
         }
-        if (p == Page.SETTINGS) buildSettings()
+        if (p == Page.SETTINGS) safeBuildSettings()
         if (p == Page.REVIEW) refreshReview()
     }
 
@@ -495,7 +503,7 @@ class MainActivity : AppCompatActivity() {
     private fun refresh() {
         refreshTodo()
         if (page == Page.REVIEW) refreshReview()
-        if (page == Page.SETTINGS) buildSettings()
+        if (page == Page.SETTINGS) safeBuildSettings()
         runCatching { NowNotify.update(this, store) }
     }
 
@@ -737,6 +745,75 @@ class MainActivity : AppCompatActivity() {
             "「${t.title}」${T.fmtTime(s)}–${T.fmtTime(s + dur.toLong() * 60000)}",
             Toast.LENGTH_SHORT
         ).show()
+    }
+
+    // ---------------- 复制投放区 ----------------
+
+    /** 复制投放区在屏幕上的矩形；拖动过程中才有意义 */
+    private var copyZoneOn = false
+
+    private fun copyZoneRect(): android.graphics.Rect? {
+        if (!copyZoneOn) return null
+        val base = IntArray(2)
+        boxTimeline.getLocationOnScreen(base)
+        val bw = if (boxTimeline.width > 0) boxTimeline.width else resources.displayMetrics.widthPixels
+        val w = if (boxCopy.width > 0) boxCopy.width else Ui.dp(this, 150f).toInt()
+        val h = if (boxCopy.height > 0) boxCopy.height else Ui.dp(this, 30f).toInt()
+        val top = base[1] + Ui.dp(this, 8f).toInt()
+        val cx = base[0] + bw / 2 - w / 2
+        // 判定范围比视觉稍大一圈，手指不用对得特别准
+        val pad = Ui.dp(this, 12f).toInt()
+        return android.graphics.Rect(cx - pad, top - pad, cx + w + pad, top + h + pad)
+    }
+
+    private fun showCopyZone(on: Boolean) {
+        copyZoneOn = on
+        boxCopy.animate().cancel()
+        if (on) {
+            boxCopy.visibility = View.VISIBLE
+            boxCopy.alpha = 0f
+            boxCopy.animate().alpha(1f).setDuration(120).start()
+        } else {
+            boxCopy.animate().alpha(0f).setDuration(100).withEndAction {
+                if (boxCopy.alpha < 0.1f) boxCopy.visibility = View.GONE
+            }.start()
+        }
+    }
+
+    /** 复制一条同样的任务进「自由」区 */
+    private fun copyTask(t: Task) {
+        val title = if (t.title.endsWith("（副本）")) t.title else t.title + "（副本）"
+        store.addTask(title, t.note, t.prio, null, t.durMin)
+        refresh()
+        Remind.scheduleAll(this, store)
+        Toast.makeText(this, "已复制「${t.title}」到自由区", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 时间轴上的块拖进复制框：复制成一条自由待办，原任务不动 */
+    private fun copyBlock(b: TimelineView.Block) {
+        val t = store.getTask(b.id) ?: return
+        copyTask(t)
+    }
+
+    // ---------------- 定位到时间轴 ----------------
+
+    private fun locateTask(t: Task) {
+        val s = t.startMs ?: return
+        val targetDay = T.dayStart(s)
+        if (targetDay != day) {
+            day = targetDay
+            refresh()
+        }
+        switchPage(Page.TODO)
+        val y = (T.minutesOf(s) / 60f * timeline.hourHeightPx).toInt() - Ui.dp(this, 90f).toInt()
+        val go = Runnable { scroll.scrollTo(0, max(0, y)) }
+        scroll.post(go)
+        scroll.postDelayed(go, 220)
+        // 闪一下描边，指明是哪一块
+        timeline.flashId = t.id
+        handler.postDelayed({ if (timeline.flashId == t.id) timeline.flashId = 0 }, 3200)
+        timeline.postDelayed({ timeline.invalidate() }, 60)
+        Toast.makeText(this, "已定位到 ${T.fmtTime(s)}", Toast.LENGTH_SHORT).show()
     }
 
     private fun dropBackToPending(b: TimelineView.Block) {
@@ -1119,6 +1196,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = Ui.dp(this, v.toFloat()).toInt()
 
+    /** 兜底：设置页哪怕某一项出错，也只提示，不让整个 App 闪退 */
+    private fun safeBuildSettings() {
+        try {
+            buildSettings()
+        } catch (e: Throwable) {
+            runCatching {
+                settingsBox.addView(TextView(this).apply {
+                    text = "设置页加载出错：" + (e.message ?: e.javaClass.simpleName)
+                    textSize = 12f
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.warn))
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                })
+            }
+            Toast.makeText(this, "设置页出错：" + (e.message ?: ""), Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun buildSettings() {
         // 重建后要把滚动位置放回去，否则点完开关页面会跳回顶部，看着像“没反应”
         val keepY = (pageSettings as? ScrollView)?.scrollY ?: 0
@@ -1165,7 +1259,7 @@ class MainActivity : AppCompatActivity() {
                 val on = !Prefs.autoSync(this)
                 Prefs.setAutoSync(this, on)
                 if (on) startAutoSync() else BtSync.stopAuto()
-                buildSettings()
+                safeBuildSettings()
                 Toast.makeText(
                     this,
                     if (on) "自动同步已开：两台配对码一致就会自动同步" else "自动同步已关",
@@ -1180,7 +1274,7 @@ class MainActivity : AppCompatActivity() {
                 addRow(c, "忘记已记住的设备", "", "forget") {
                     Prefs.setPeerAddr(this, "")
                     BtSync.stop()
-                    buildSettings()
+                    safeBuildSettings()
                     Toast.makeText(this, "已忘记，重新配对一次即可", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1230,7 +1324,7 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9)
                 }
-                buildSettings()
+                safeBuildSettings()
                 Toast.makeText(
                     this,
                     if (on) "任务到点提醒：已开（到点会发通知）" else "任务到点提醒：已关（不会再提醒）",
@@ -1245,7 +1339,7 @@ class MainActivity : AppCompatActivity() {
                 val on = !Prefs.overdueAuto(this)
                 Prefs.setOverdueAuto(this, on)
                 if (on) checkOverdue()
-                buildSettings()
+                safeBuildSettings()
                 Toast.makeText(
                     this,
                     if (on) "逾期自动进待办：已开" else "逾期自动进待办：已关",
@@ -1270,7 +1364,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     NowNotify.cancel(this)
                 }
-                buildSettings()
+                safeBuildSettings()
                 Toast.makeText(
                     this,
                     if (on) "通知栏会一直显示当前该做的任务" else "已关闭通知栏常驻",
@@ -1285,7 +1379,7 @@ class MainActivity : AppCompatActivity() {
                         Prefs.setDayStartHour(this, which)
                         T.startHour = which
                         refresh()
-                        buildSettings()
+                        safeBuildSettings()
                     }
                     .setNegativeButton("取消", null)
                     .show()
@@ -1304,7 +1398,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "1.6", "ver") { about() }
+            addRow(c, "版本", "1.7", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -1387,14 +1481,14 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "本机没有蓝牙", Toast.LENGTH_SHORT).show()
             return
         }
-        if (!a.isEnabled) {
+        if (!BtSync.safeEnabled(a)) {
             try {
                 startActivity(android.content.Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE))
             } catch (e: Exception) {
                 Toast.makeText(this, "请到系统设置里打开蓝牙", Toast.LENGTH_SHORT).show()
             }
         } else {
-            setBtStatus("蓝牙已开启：" + (a.name ?: ""))
+            setBtStatus("蓝牙已开启：" + (BtSync.safeName(a) ?: ""))
         }
     }
 
@@ -1448,14 +1542,14 @@ class MainActivity : AppCompatActivity() {
                 // 换了码就等于换了配对关系，清掉记住的设备重新配
                 Prefs.setPeerAddr(this, "")
                 BtSync.stop()
-                buildSettings()
+                safeBuildSettings()
                 Toast.makeText(this, "配对码已存为 $v", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("随机换一个") { _, _ ->
                 Prefs.setPairCode(this, String.format(java.util.Locale.US, "%04d", (1000..9999).random()))
                 Prefs.setPeerAddr(this, "")
                 BtSync.stop()
-                buildSettings()
+                safeBuildSettings()
                 Toast.makeText(this, "新配对码：" + Prefs.pairCode(this), Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("取消", null)
@@ -1475,14 +1569,14 @@ class MainActivity : AppCompatActivity() {
             onDone = { msg ->
                 setBtStatus(msg)
                 refresh()
-                if (page == Page.SETTINGS) buildSettings()
+                if (page == Page.SETTINGS) safeBuildSettings()
             })
     }
 
     private fun startBtServer() {
         if (!ensureBt { startBtServer() }) return
         val a = BtSync.adapter() ?: return
-        if (!a.isEnabled) {
+        if (!BtSync.safeEnabled(a)) {
             askEnableBt()
             return
         }
@@ -1491,7 +1585,7 @@ class MainActivity : AppCompatActivity() {
             onDone = { msg, _ ->
                 setBtStatus(msg)
                 refresh()
-                buildSettings()
+                safeBuildSettings()
                 AlertDialog.Builder(this).setTitle("蓝牙同步").setMessage(msg)
                     .setPositiveButton("好", null).show()
             })
@@ -1503,7 +1597,7 @@ class MainActivity : AppCompatActivity() {
     private fun startBtScan() {
         if (!ensureBt { startBtScan() }) return
         val a = BtSync.adapter() ?: return
-        if (!a.isEnabled) {
+        if (!BtSync.safeEnabled(a)) {
             askEnableBt()
             return
         }
@@ -1555,7 +1649,7 @@ class MainActivity : AppCompatActivity() {
             onDone = { msg, _ ->
                 setBtStatus(msg)
                 refresh()
-                buildSettings()
+                safeBuildSettings()
                 AlertDialog.Builder(this).setTitle("蓝牙同步").setMessage(msg)
                     .setPositiveButton("好", null).show()
             })
@@ -1568,7 +1662,7 @@ class MainActivity : AppCompatActivity() {
             .setItems(labels) { _, which ->
                 Prefs.setRatioIndex(this, which)
                 applySplit()
-                buildSettings()
+                safeBuildSettings()
             }
             .setNegativeButton("取消", null)
             .show()
@@ -1581,7 +1675,7 @@ class MainActivity : AppCompatActivity() {
             .setItems(labels) { _, which ->
                 Prefs.setBottomOnTop(this, which == 1)
                 applySplit()
-                buildSettings()
+                safeBuildSettings()
             }
             .setNegativeButton("取消", null)
             .show()

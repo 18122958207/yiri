@@ -160,6 +160,22 @@
                     </ScrollView>
 
                     <TextView
+                        android:id="@+id/boxCopy"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:layout_gravity="top|center_horizontal"
+                        android:layout_margin="8dp"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:gravity="center"
+                        android:background="@drawable/bg_copy_zone"
+                        android:text="复制到这里"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/primary"
+                        android:visibility="gone" />
+
+                    <TextView
                         android:id="@+id/btnCopy"
                         android:layout_width="wrap_content"
                         android:layout_height="24dp"
