@@ -35,16 +35,10 @@ object FloatNow {
     private const val TAG_NOW = "现在"
     private const val TAG_NEXT = "接下来"
     private const val TAG_IDLE = "空档"
-    private const val TEMP_TITLE = "临时"
 
     private const val MODE_CARD = 0
     private const val MODE_PILL = 1
     private const val MODE_BIG = 2
-
-    private const val ZONE_NONE = 0
-    private const val ZONE_DONE = 1
-    private const val ZONE_TIMER = 2
-    private const val ZONE_OUT = 3
 
     private var wm: WindowManager? = null
     private var root: FrameLayout? = null
@@ -99,14 +93,6 @@ object FloatNow {
     }
 
     private var confirmDoneAt = 0L
-
-    // 卡片长按滑动手势：按住 0.75 秒后卡片锁住不再跟手，往上滑 = 完成、往下滑 = 开始/结束计时，
-    // 滑出上下那一段（超过 170dp）就当没滑过，松手什么也不做。
-    private var holdLocked = false
-    private var holdMoved = false
-    private var holdZone = ZONE_NONE
-    private var holdPrompt = ""
-    private var holdRunnable: Runnable? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -583,10 +569,6 @@ object FloatNow {
     }
 
     private fun toCard() {
-        endHoldArm()
-        holdLocked = false
-        holdZone = ZONE_NONE
-        card?.minimumWidth = 0
         val dm = appCtx?.resources?.displayMetrics ?: return
         val p = params ?: return
         val fromPill = mode == MODE_PILL
@@ -636,10 +618,6 @@ object FloatNow {
     }
 
     private fun toPill() {
-        endHoldArm()
-        holdLocked = false
-        holdZone = ZONE_NONE
-        card?.minimumWidth = 0
         appCtx ?: return
         if (mode == MODE_CARD) {
             anchorX = params?.x ?: anchorX
@@ -669,10 +647,6 @@ object FloatNow {
     }
 
     private fun toBig() {
-        endHoldArm()
-        holdLocked = false
-        holdZone = ZONE_NONE
-        card?.minimumWidth = 0
         val c = appCtx ?: return
         val p = params ?: return
         if (mode == MODE_CARD) {
@@ -739,16 +713,10 @@ object FloatNow {
                     winY = p.y
                     moved = false
                     swipeUp = false
-                    beginHold()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = ev.rawX - downX
                     val dy = ev.rawY - downY
-                    // 长按锁住之后：只认上下滑，窗口一点都不动
-                    if (holdLocked) {
-                        cardZone(dx, dy)
-                        return@lbl true
-                    }
                     // 大面板：明显往上滑（竖着走）→ 认作「上滑收起」，别再把窗口往上拖
                     if (mode == MODE_BIG && !swipeUp && dy < -(26 * dd) && Math.abs(dy) > Math.abs(dx) * 1.4f) {
                         swipeUp = true
@@ -756,11 +724,6 @@ object FloatNow {
                     }
                     if (swipeUp) return@lbl true
                     if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true
-                    // 手指在原处微微晃不算拖：只有移出 10dp 才算「这是要拖窗口」，长按就作废
-                    if (Math.abs(dx) > 10 * dd || Math.abs(dy) > 10 * dd) {
-                        holdMoved = true
-                        endHoldArm()
-                    }
                     if (moved) {
                         p.x = winX + dx.toInt()
                         p.y = winY + dy.toInt()
@@ -768,17 +731,6 @@ object FloatNow {
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (holdLocked) {
-                        val z = holdZone
-                        releaseHold()
-                        when (z) {
-                            ZONE_DONE -> cardDoneNow()
-                            ZONE_TIMER -> cardToggleTimer()
-                            else -> Unit
-                        }
-                        return@lbl true
-                    }
-                    endHoldArm()
                     if (swipeUp) {
                         swipeUp = false
                         moved = false
@@ -819,8 +771,6 @@ object FloatNow {
                     return@lbl true
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    endHoldArm()
-                    if (holdLocked) releaseHold()
                     swipeUp = false
                     if (moved) runCatching { appCtx?.let { Prefs.setFloatPos(it, p.x, p.y) } }
                 }
@@ -830,153 +780,6 @@ object FloatNow {
         card?.setOnTouchListener(listener)
         pill?.setOnTouchListener(listener)
         big?.setOnTouchListener(listener)
-    }
-
-    // ---------- 卡片长按手势 ----------
-
-    private fun beginHold() {
-        endHoldArm()
-        holdLocked = false
-        holdMoved = false
-        holdZone = ZONE_NONE
-        if (mode != MODE_CARD) return
-        val r = Runnable {
-            holdRunnable = null
-            if (holdMoved || mode != MODE_CARD) return@Runnable
-            holdLocked = true
-            holdZone = ZONE_NONE
-            // 先把卡片宽度钉住，换提示文案时卡片不会缩一下
-            card?.let { it.minimumWidth = it.width }
-            runCatching {
-                card?.performHapticFeedback(
-                    android.view.HapticFeedbackConstants.LONG_PRESS,
-                    android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
-                )
-            }
-            paintHold(ZONE_NONE)
-        }
-        holdRunnable = r
-        handler.postDelayed(r, 750L)
-    }
-
-    private fun endHoldArm() {
-        holdRunnable?.let { handler.removeCallbacks(it) }
-        holdRunnable = null
-    }
-
-    /** 把手指位置换算成三档：上区完成 / 下区计时 / 出界不操作 */
-    private fun cardZone(dx: Float, dy: Float) {
-        val c = appCtx ?: return
-        val d = c.resources.displayMetrics.density
-        val near = 34 * d
-        val far = 170 * d
-        val vertical = Math.abs(dy) >= Math.abs(dx) * 0.8f
-        val z = when {
-            Math.abs(dy) > far -> ZONE_OUT
-            !vertical -> ZONE_NONE
-            dy <= -near -> ZONE_DONE
-            dy >= near -> ZONE_TIMER
-            else -> ZONE_NONE
-        }
-        if (z == holdZone) return
-        holdZone = z
-        if (z != ZONE_NONE) {
-            runCatching {
-                card?.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-            }
-        }
-        paintHold(z)
-    }
-
-    /** 反馈只改卡片自己的底色和顶部小字，位置、尺寸都不动 */
-    private fun paintHold(zone: Int) {
-        val c = appCtx ?: return
-        val d = c.resources.displayMetrics.density
-        val scale = when (Prefs.floatSize(c)) {
-            0 -> 0.85f
-            2 -> 1.18f
-            else -> 1f
-        }
-        val txt: String
-        val bg: Int
-        when (zone) {
-            ZONE_DONE -> { txt = "松手 · 完成"; bg = 0xFFE3F2E5.toInt() }
-            ZONE_TIMER -> { txt = "松手 · 计时"; bg = 0xFFE5EDFB.toInt() }
-            ZONE_OUT -> { txt = "出界 · 不操作"; bg = 0xFFECEDF0.toInt() }
-            else -> { txt = "↑完成 ↓计时"; bg = ContextCompat.getColor(c, R.color.panel) }
-        }
-        holdPrompt = txt
-        runCatching {
-            tagView?.text = txt
-            card?.background = roundBg(bg, 16f * d * scale)
-        }
-    }
-
-    private fun releaseHold() {
-        holdLocked = false
-        holdZone = ZONE_NONE
-        holdPrompt = ""
-        holdMoved = false
-        endHoldArm()
-        card?.minimumWidth = 0
-        runCatching { applyStyle() }
-        runCatching { render() }
-    }
-
-    private fun cardToggleTimer() {
-        val c = appCtx ?: return
-        val id = curTaskId.takeIf { it > 0L } ?: tempTask(c)
-        if (id <= 0L) return
-        val title = titleOf(c, id)
-        val s = TimerMan.activeFor(c, id)
-        if (s == null) TimerMan.start(c, id, title) else TimerMan.stop(c, id)
-        renderTimer()
-        render()
-        onTimerChanged?.invoke()
-    }
-
-    private fun cardDoneNow() {
-        val c = appCtx ?: return
-        val id = curTaskId.takeIf { it > 0L } ?: tempTask(c)
-        if (id <= 0L) return
-        val title = titleOf(c, id)
-        TimerMan.stop(c, id)
-        Store.of(c).setDone(id, true, title)
-        renderTimer()
-        render()
-        onTimerChanged?.invoke()
-        runCatching {
-            android.widget.Toast.makeText(c, "已完成：$title", android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun titleOf(c: Context, id: Long): String =
-        runCatching { Store.of(c).getTask(id)?.title }.getOrNull() ?: "临时"
-
-    /**
-     * 空档（今天没有正在做 / 接下来要做的）时用的「临时」任务：
-     * 有正在计时的就接上那条，没有就找今天新开还没完成的那条，都没有才新建一条。
-     * 新建的是任务页「临时」象限里的本体任务，不进待办、也不占时间轴。
-     */
-    private fun tempTask(c: Context): Long {
-        val st = Store.of(c)
-        runCatching {
-            TimerMan.list(c).firstOrNull { it.taskId > 0L }?.let { return it.taskId }
-        }
-        val day = T.dayStart(System.currentTimeMillis())
-        st.findTempTask(day, TEMP_TITLE)?.let { return it.id }
-        return runCatching {
-            st.addTask(
-                title = TEMP_TITLE,
-                note = null,
-                prio = 2,
-                startMs = null,
-                durMin = 0,
-                inTodo = 0,
-                isBody = 1,
-                quad = 3
-            )
-        }.getOrDefault(0L)
     }
 
     private fun openApp() {
@@ -1129,17 +932,10 @@ object FloatNow {
         }
         val next = plan.firstOrNull { it.startMs!! > now && !it.done }
 
-        val open = runCatching { TimerMan.list(c) }.getOrDefault(emptyList())
         val tag: String
         val title: String
         val sub: String
         when {
-            running == null && next == null && open.isNotEmpty() -> {
-                val s = open.first()
-                tag = TAG_NOW
-                title = s.title
-                sub = "临时计时中 · " + T.fmtMinutes((s.elapsed() / 60000L).toInt())
-            }
             running != null -> {
                 val s = running.startMs!!
                 val e = s + running.durMin * 60000L
@@ -1167,7 +963,7 @@ object FloatNow {
         curTaskId = (running ?: next)?.id ?: 0L
         curTitle = (running ?: next)?.title ?: ""
 
-        tagView?.text = if (holdLocked) holdPrompt else tag
+        tagView?.text = tag
         titleView?.text = title
         subView?.text = sub
         val timerPrefix = if (TimerMan.isAnyRunning(c)) "⏱ " else ""
