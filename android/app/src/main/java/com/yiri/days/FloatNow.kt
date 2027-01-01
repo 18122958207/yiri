@@ -297,7 +297,10 @@ object FloatNow {
     }
 
     fun styled() {
-        if (shown) applyStyle()
+        if (shown) {
+            applyStyle()
+            if (mode == MODE_PILL) snapPill()
+        }
     }
 
     fun resetPosition(c: Context) {
@@ -377,9 +380,6 @@ object FloatNow {
         ))
     }
 
-    /** 胶囊宽度（dp）：固定宽度，文字再长也只在里面省略号，不再把胶囊撑宽 */
-    private val PILL_W_DP = 164f
-
     private fun buildPill(c: Context, d: Float) {
         pillMain = TextView(c).apply {
             textSize = 11f
@@ -412,7 +412,7 @@ object FloatNow {
             ))
         }
         root!!.addView(pill, FrameLayout.LayoutParams(
-            (PILL_W_DP * d).toInt(),
+            (Prefs.floatPillW(c) * d).toInt(),
             FrameLayout.LayoutParams.WRAP_CONTENT
         ))
     }
@@ -1242,7 +1242,7 @@ object FloatNow {
         )
         pill?.background = roundBg(ContextCompat.getColor(c, R.color.panel), 14f * d * scale)
         pill?.layoutParams?.let { lp ->
-            lp.width = (PILL_W_DP * d * scale).toInt()
+            lp.width = (Prefs.floatPillW(c) * d * scale).toInt()
             runCatching { pill?.requestLayout() }
         }
     }

@@ -194,6 +194,11 @@ object Prefs {
 
     fun setFloatSize(c: Context, v: Int) = sp(c).edit().putInt("float_size", v).apply()
 
+    /** 胶囊（贴边小条）的宽度，dp；在设置 → 悬浮窗 → 胶囊宽度里自己调 */
+    fun floatPillW(c: Context): Int = sp(c).getInt("float_pill_w", 134).coerceIn(90, 240)
+
+    fun setFloatPillW(c: Context, v: Int) = sp(c).edit().putInt("float_pill_w", v.coerceIn(90, 240)).apply()
+
     /** 上次拖到的位置，-1 表示还没拖过（用默认右上角） */
     fun floatX(c: Context): Int = sp(c).getInt("float_x", -1)
 

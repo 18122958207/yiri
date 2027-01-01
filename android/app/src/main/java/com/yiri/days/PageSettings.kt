@@ -20,6 +20,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -193,6 +194,9 @@ internal fun MainActivity.buildSettings() {
                 FloatNow.styled()
                 safeBuildSettings()
             }
+            addRow(c, "胶囊宽度", "${Prefs.floatPillW(this)}dp", "float_pill_w") {
+                showPillWidthDialog()
+            }
             addRow(c, "回到右上角", "›", "float_pos") {
                 FloatNow.resetPosition(this)
                 Toast.makeText(this, "已放回右上角", Toast.LENGTH_SHORT).show()
@@ -200,7 +204,7 @@ internal fun MainActivity.buildSettings() {
             c.addView(TextView(this).apply {
                 text = "实时显示现在该做什么；没有正在做的就显示接下来那一项。" +
                     "屏幕控制开着时，还会多一行剩余额度 / 锁定倒计时（长按那一行可快速隐藏或恢复）。" +
-                    "点右上角 × 收成一条小胶囊，点胶囊展开；长按拖动换位置；点卡片回到 App。"
+                    "点右上角 × 收成一条小胶囊（宽度在上面「胶囊宽度」里调），点胶囊展开；长按拖动换位置；点卡片回到 App。"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(act, R.color.textDim))
                 setPadding(dp(14), 0, dp(14), dp(10))
@@ -451,7 +455,7 @@ internal fun MainActivity.buildSettings() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.16.3", "ver") { about() }
+            addRow(c, "版本", "3.16.4", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -734,3 +738,51 @@ internal fun MainActivity.pickNight() {
     }
 
     /** 从本机备份恢复：列出最近几份，点哪份覆盖恢复哪份 */
+
+
+/** 胶囊（贴边小条）宽度调整：90–240dp 自己拖，确定后立即生效 */
+internal fun MainActivity.showPillWidthDialog() {
+    val d = resources.displayMetrics.density
+    val cur = Prefs.floatPillW(this)
+    val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding((20 * d).toInt(), (16 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())
+    }
+    val label = TextView(this).apply {
+        text = "胶囊宽度：${cur}dp"
+        textSize = 15f
+        setTextColor(ContextCompat.getColor(this@showPillWidthDialog, R.color.text))
+        setPadding((2 * d).toInt(), 0, 0, (4 * d).toInt())
+    }
+    val bar = SeekBar(this).apply {
+        max = MAX_PILL_W - MIN_PILL_W
+        progress = (cur - MIN_PILL_W).coerceIn(0, MAX_PILL_W - MIN_PILL_W)
+    }
+    bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+            label.text = "胶囊宽度：${MIN_PILL_W + progress}dp"
+        }
+        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+        override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+    })
+    box.addView(label)
+    box.addView(bar)
+    AlertDialog.Builder(this)
+        .setTitle("胶囊宽度")
+        .setView(box)
+        .setPositiveButton("完成") { _, _ ->
+            Prefs.setFloatPillW(this, MIN_PILL_W + bar.progress)
+            FloatNow.styled()
+            safeBuildSettings()
+        }
+        .setNeutralButton("恢复默认") { _, _ ->
+            Prefs.setFloatPillW(this, 134)
+            FloatNow.styled()
+            safeBuildSettings()
+        }
+        .setNegativeButton("取消", null)
+        .show()
+}
+
+private const val MIN_PILL_W = 90
+private const val MAX_PILL_W = 240
