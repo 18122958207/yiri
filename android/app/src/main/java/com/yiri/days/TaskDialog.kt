@@ -16,7 +16,11 @@ object TaskDialog {
         src: Task?,
         defaultDay: Long,
         onChanged: () -> Unit,
-        presetStart: Long? = null
+        presetStart: Long? = null,
+        parentId: Long = 0,
+        treeRoot: Int = 0,
+        inTodo: Int = 1,
+        onSaved: ((Task?, Long) -> Unit)? = null
     ) {
         val v = LayoutInflater.from(act).inflate(R.layout.dialog_task, null, false)
         val etTitle = v.findViewById<EditText>(R.id.etTitle)
@@ -85,7 +89,13 @@ object TaskDialog {
         }
 
         val dlg = AlertDialog.Builder(act)
-            .setTitle(if (src == null) "新建任务" else "修改任务")
+            .setTitle(
+                when {
+                    src != null -> "修改任务"
+                    parentId > 0 -> "新建子任务"
+                    else -> "新建任务"
+                }
+            )
             .setView(v)
             .setPositiveButton("保存", null)
             .setNegativeButton("取消", null)
@@ -117,8 +127,12 @@ object TaskDialog {
                 // 过去的时段也允许（补记），不再自动顺延
                 val finalStart = selStart
                 selStart = finalStart
+                var newId = 0L
                 if (src == null) {
-                    store.addTask(title, note, prio, selStart, d)
+                    newId = store.addTask(
+                        title, note, prio, selStart, d,
+                        parentId = parentId, inTodo = inTodo, treeRoot = treeRoot
+                    )
                 } else {
                     store.updateTask(
                         src.copy(
@@ -130,6 +144,7 @@ object TaskDialog {
                         )
                     )
                 }
+                onSaved?.invoke(src, newId)
                 onChanged()
                 dlg.dismiss()
             }

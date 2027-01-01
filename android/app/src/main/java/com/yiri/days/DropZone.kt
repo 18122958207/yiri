@@ -13,4 +13,6 @@ object DropKind {
     const val DELETE = 1
     const val COPY = 2
     const val PENDING = 3
+    /** 分级任务拖动专用：取消，不安排也不进待办 */
+    const val CANCEL = 4
 }

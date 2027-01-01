@@ -25,6 +25,9 @@ class TodoAdapter(
 
     private val data = ArrayList<Task>()
 
+    /** 分级任务在列表里显示「总任务-子任务」 */
+    var titleOf: ((Task) -> String)? = null
+
     fun submit(list: List<Task>) {
         data.clear()
         data.addAll(list)
@@ -48,7 +51,7 @@ class TodoAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val t = data[position]
         val c = holder.itemView.context
-        holder.title.text = t.title
+        holder.title.text = titleOf?.invoke(t) ?: t.title
         val overdue = t.flag == 1
         holder.bar.setBackgroundColor(
             if (overdue) ContextCompat.getColor(c, R.color.warn) else Ui.prioColor(c, t.prio)

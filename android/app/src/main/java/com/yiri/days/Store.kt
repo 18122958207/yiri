@@ -69,7 +69,10 @@ class Store private constructor(appCtx: Context) {
         flag = c.getInt(c.getColumnIndexOrThrow("flag")),
         srcId = c.getLong(c.getColumnIndexOrThrow("src_id")),
         resched = c.getInt(c.getColumnIndexOrThrow("resched")),
-        backdated = c.getInt(c.getColumnIndexOrThrow("backdated"))
+        backdated = c.getInt(c.getColumnIndexOrThrow("backdated")),
+        parentId = c.getLong(c.getColumnIndexOrThrow("parent_id")),
+        inTodo = c.getInt(c.getColumnIndexOrThrow("in_todo")),
+        treeRoot = c.getInt(c.getColumnIndexOrThrow("tree_root"))
     )
 
     private fun query(sql: String, args: Array<String>): List<Task> {
@@ -84,7 +87,7 @@ class Store private constructor(appCtx: Context) {
 
     fun pendingTasks(): List<Task> =
         query(
-            "SELECT * FROM tasks WHERE start_ms IS NULL AND done = 0 " +
+            "SELECT * FROM tasks WHERE start_ms IS NULL AND done = 0 AND in_todo = 1 " +
                 "ORDER BY flag DESC, prio DESC, created_ms ASC", emptyArray()
         )
 
@@ -124,7 +127,10 @@ class Store private constructor(appCtx: Context) {
         durMin: Int,
         flag: Int = 0,
         srcId: Long = 0,
-        resched: Int = 0
+        resched: Int = 0,
+        parentId: Long = 0,
+        inTodo: Int = 1,
+        treeRoot: Int = 0
     ): Long {
         val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
@@ -139,6 +145,9 @@ class Store private constructor(appCtx: Context) {
             put("src_id", srcId)
             put("resched", resched)
             put("backdated", if (startMs != null && startMs + durMin.toLong() * 60_000L <= now) 1 else 0)
+            put("parent_id", parentId)
+            put("in_todo", inTodo)
+            put("tree_root", treeRoot)
             put("created_ms", now)
             put("updated_ms", now)
         }
@@ -303,6 +312,45 @@ class Store private constructor(appCtx: Context) {
         if (id < 0) id = write.insert("tasks", null, cv(false))
         addRecord("undo", id, t.title, now, "撤销删除")
         return id
+    }
+
+
+    /** 分级页用：所有非逾期派生项 */
+    fun treeTasks(): List<Task> =
+        query("SELECT * FROM tasks WHERE flag = 0 ORDER BY done ASC, created_ms ASC", emptyArray())
+
+    fun setTodoFlag(id: Long, inTodo: Int) {
+        write.execSQL(
+            "UPDATE tasks SET in_todo = ?, updated_ms = ? WHERE _id = ?",
+            arrayOf(inTodo.toString(), System.currentTimeMillis().toString(), id.toString())
+        )
+    }
+
+    /** 勾选完成；若带级联，子孙一并同步 */
+    fun setDoneCascade(id: Long, done: Boolean, cascade: Boolean) {
+        val now = System.currentTimeMillis()
+        val v = if (done) 1 else 0
+        val cv = ContentValues().apply {
+            put("done", v)
+            if (done) put("done_at", now) else putNull("done_at")
+            put("updated_ms", now)
+        }
+        write.update("tasks", cv, "_id = ?", arrayOf(id.toString()))
+        if (cascade) {
+            val kids = childrenOf(id)
+            kids.forEach { setDoneCascade(it.id, done, true) }
+        }
+    }
+
+    fun childrenOf(parentId: Long): List<Task> =
+        query("SELECT * FROM tasks WHERE parent_id = ? AND flag = 0 ORDER BY done ASC, created_ms ASC",
+            arrayOf(parentId.toString()))
+
+    /** 删除任务及其所有子孙 */
+    fun deleteTaskTree(t: Task) {
+        childrenOf(t.id).forEach { deleteTaskTree(it) }
+        write.delete("tasks", "_id = ?", arrayOf(t.id.toString()))
+        addRecord("delete", t.id, t.title, System.currentTimeMillis(), "删除任务")
     }
 
     fun deleteTask(id: Long, title: String) {

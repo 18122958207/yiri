@@ -17,6 +17,13 @@ object Prefs {
         sp(c).edit().putInt("accent", i).apply()
     }
 
+    /** 复制任务时是否在标题后加「（副本）」，默认不加 */
+    fun copySuffix(c: Context): Boolean = sp(c).getBoolean("copy_suffix", false)
+
+    fun setCopySuffix(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean("copy_suffix", v).apply()
+    }
+
     fun accentColor(c: Context, index: Int = accentIndex(c)): Int = ContextCompat.getColor(
         c,
         when (index) {

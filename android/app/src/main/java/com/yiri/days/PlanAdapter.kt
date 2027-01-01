@@ -15,6 +15,9 @@ class PlanAdapter(
 
     private val data = ArrayList<Task>()
 
+    /** 分级任务在列表里显示「总任务-子任务」 */
+    var titleOf: ((Task) -> String)? = null
+
     fun submit(list: List<Task>) {
         data.clear()
         data.addAll(list)
@@ -37,7 +40,7 @@ class PlanAdapter(
         val t = data[position]
         val c = holder.itemView.context
         holder.time.text = T.fmtTime(t.startMs ?: 0L)
-        holder.title.text = t.title
+        holder.title.text = titleOf?.invoke(t) ?: t.title
         holder.time.setTextColor(ContextCompat.getColor(c, if (t.done) R.color.textDim else R.color.primary))
         holder.title.setTextColor(ContextCompat.getColor(c, if (t.done) R.color.textDim else R.color.text))
         holder.state.text = when {
