@@ -2,6 +2,12 @@ package com.yiri.days
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -72,6 +78,13 @@ object FloatNow {
     private var anchorX = -1
     private var anchorY = -1
 
+    // 卡片长按手势：0–1s 不动作、1–2s 开始/结束计时、2–3s 完成、超过 3s 撤销
+    private var cardClip: ClipDrawable? = null
+    private var holdStartMs = 0L
+    private var holdCanceled = false
+    private var holdFired = false
+
+
     /** 胶囊贴哪一边：0 = 左，1 = 右。切换形态时不重新猜，避免在平板上左右乱跳 */
     private var side = 1
     private var params: WindowManager.LayoutParams? = null
@@ -82,6 +95,24 @@ object FloatNow {
 
     /** 悬浮窗里暂停/停止计时后通知界面刷新 */
     var onTimerChanged: (() -> Unit)? = null
+
+    /** 卡片前景：一层「从左往右」的蓝色进度条，用 ClipDrawable 的 level 控制宽度 */
+    private fun makeCardFill(radius: Float, keepLevel: Boolean = false): ClipDrawable? {
+        val c = appCtx ?: return null
+        val blue = roundBg(ContextCompat.getColor(c, R.color.primary), radius)
+        blue.alpha = 110
+        val clip = ClipDrawable(blue, Gravity.START, ClipDrawable.HORIZONTAL)
+        clip.level = if (keepLevel) (cardClip?.level ?: 0) else 0
+        cardClip = clip
+        return clip
+    }
+
+    private fun setCardProgress(v: Float) {
+        val clip = cardClip ?: return
+        clip.level = (v.coerceIn(0f, 1f) * 10000f).toInt()
+    }
+
+    private fun cardProgress(): Float = (cardClip?.level ?: 0) / 10000f
 
     private class TimerRow(
         val view: View,
@@ -241,11 +272,6 @@ object FloatNow {
         handler.removeCallbacks(ticker)
         handler.postDelayed(ticker, 15_000)
         handler.post(ticker)
-        handler.postDelayed({
-            runCatching {
-                android.util.Log.d("FloatNow", "dbg shown=$shown attached=${root?.isAttachedToWindow} w=${root?.width} h=${root?.height} rootVis=${root?.visibility} cardVis=${card?.visibility} alpha=${root?.alpha} pos=${params?.x},${params?.y} mode=$mode")
-            }.onFailure { android.util.Log.e("FloatNow", "dbg " + it) }
-        }, 1500)
     }
 
     fun hide() {
@@ -269,6 +295,11 @@ object FloatNow {
         bigBtn1 = null
         bigBtn2 = null
         cardTimerBox = null
+        resetCardProgress()
+        cardClip = null
+        holdStartMs = 0L
+        handler.removeCallbacks(holdTick)
+        handler.removeCallbacks(fadeFill)
         cardRows.clear()
         bigRows.clear()
         params = null
@@ -302,6 +333,7 @@ object FloatNow {
         card = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             background = roundBg(ContextCompat.getColor(c, R.color.panel), 16f * d)
+            foreground = makeCardFill(16f * d)
             setPadding((12 * d).toInt(), (8 * d).toInt(), (10 * d).toInt(), (9 * d).toInt())
         }
         val topRow = LinearLayout(c).apply {
@@ -544,6 +576,7 @@ object FloatNow {
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { marginStart = (4 * d).toInt() })
 
+        if (!large) pause.visibility = View.GONE   // 卡片态只留 ■ 停止，暂停/继续挪到大面板
         val holder = TimerRow(row, tv, pause, stop)
         pause.setOnClickListener { rowTimerAction(holder, true) }
         stop.setOnClickListener { rowTimerAction(holder, false) }
@@ -569,6 +602,7 @@ object FloatNow {
     }
 
     private fun toCard() {
+        runCatching { holdStartMs = 0L; handler.removeCallbacks(holdTick); setCardProgress(0f) }
         val dm = appCtx?.resources?.displayMetrics ?: return
         val p = params ?: return
         val fromPill = mode == MODE_PILL
@@ -618,6 +652,7 @@ object FloatNow {
     }
 
     private fun toPill() {
+        runCatching { holdStartMs = 0L; handler.removeCallbacks(holdTick); setCardProgress(0f) }
         appCtx ?: return
         if (mode == MODE_CARD) {
             anchorX = params?.x ?: anchorX
@@ -647,6 +682,7 @@ object FloatNow {
     }
 
     private fun toBig() {
+        runCatching { holdStartMs = 0L; handler.removeCallbacks(holdTick); setCardProgress(0f) }
         val c = appCtx ?: return
         val p = params ?: return
         if (mode == MODE_CARD) {
@@ -693,6 +729,115 @@ object FloatNow {
 
     // ---------- 触摸：拖动 / 点击 ----------
 
+    // ---------- 卡片长按手势（蓝条从左往右） ----------
+
+    private val holdTick = object : Runnable {
+        override fun run() {
+            if (holdStartMs <= 0L) return
+            val e = System.currentTimeMillis() - holdStartMs
+            if (e >= 3000L) {
+                // 超过 3 秒：撤销这次长按，蓝条褪去，抬手也不做事
+                holdCanceled = true
+                holdFired = true
+                holdStartMs = 0L
+                fadeCardFill()
+                return
+            }
+            setCardProgress(e / 2000f)
+            handler.postDelayed(this, 16)
+        }
+    }
+
+    private val fadeFill = object : Runnable {
+        override fun run() {
+            val f = cardProgress()
+            if (f <= 0.03f) { setCardProgress(0f); return }
+            setCardProgress(f * 0.72f)
+            handler.postDelayed(this, 30)
+        }
+    }
+
+    /** 把卡片上的长按蓝条清掉 */
+    private fun resetCardProgress() {
+        setCardProgress(0f)
+    }
+
+    private fun fadeCardFill() {
+        handler.post(fadeFill)
+    }
+
+    private fun beginHold() {
+        setCardProgress(0f)
+        holdStartMs = System.currentTimeMillis()
+        holdCanceled = false
+        holdFired = false
+        handler.removeCallbacks(holdTick)
+        handler.post(holdTick)
+    }
+
+    /** 手指动了 / 换形态：这次长按作废，蓝条褪去 */
+    private fun cancelHold() {
+        if (holdStartMs <= 0L) return
+        holdStartMs = 0L
+        handler.removeCallbacks(holdTick)
+        fadeCardFill()
+    }
+
+    /** 抬手：返回 true 表示这次算长按手势，抬手不再当点击展开大面板 */
+    private fun endHold(): Boolean {
+        handler.removeCallbacks(holdTick)
+        val start = holdStartMs
+        holdStartMs = 0L
+        if (holdFired) {
+            fadeCardFill()
+            holdFired = false
+            return true
+        }
+        if (start <= 0L) { fadeCardFill(); return false }
+        val e = System.currentTimeMillis() - start
+        fadeCardFill()
+        if (holdCanceled) return false
+        return when {
+            e < 1000L -> false                            // 不到 1 秒：照旧当点击（展开面板）
+            e < 2000L -> { holdToggleTimer(); true }      // 1–2 秒：开始 / 结束计时
+            e < 3000L -> { holdCompleteNow(); true }      // 2–3 秒：直接完成
+            else -> true                                  // 超过 3 秒：什么都不做
+        }
+    }
+
+    /** 长按 1 秒：给「现在该做什么」这条开始计时；正在计时就结束计时 */
+    private fun holdToggleTimer() {
+        val c = appCtx ?: return
+        if (curTaskId <= 0L) {
+            runCatching { android.widget.Toast.makeText(c, "现在没有可计时的任务", android.widget.Toast.LENGTH_SHORT).show() }
+            return
+        }
+        val s = TimerMan.activeFor(c, curTaskId)
+        val msg: String
+        if (s == null) {
+            TimerMan.start(c, curTaskId, curTitle)
+            msg = "⏱ 开始计时 · $curTitle"
+        } else {
+            val ms = TimerMan.stop(c, curTaskId)
+            msg = "■ 结束计时 · 用时 " + T.fmtMinutes((ms / 60000).toInt())
+        }
+        renderTimer(); render(); onTimerChanged?.invoke()
+        runCatching { android.widget.Toast.makeText(c, msg, android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
+    /** 长按 2 秒：直接把这条件标记完成 */
+    private fun holdCompleteNow() {
+        val c = appCtx ?: return
+        if (curTaskId <= 0L) {
+            runCatching { android.widget.Toast.makeText(c, "现在没有可完成的任务", android.widget.Toast.LENGTH_SHORT).show() }
+            return
+        }
+        TimerMan.stop(c, curTaskId)
+        Store.of(c).setDone(curTaskId, true, curTitle)
+        renderTimer(); render(); onTimerChanged?.invoke()
+        runCatching { android.widget.Toast.makeText(c, "✓ 已完成 · $curTitle", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
     private fun attachTouch() {
         var downX = 0f
         var downY = 0f
@@ -713,6 +858,7 @@ object FloatNow {
                     winY = p.y
                     moved = false
                     swipeUp = false
+                    if (mode == MODE_CARD) beginHold() else cancelHold()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = ev.rawX - downX
@@ -723,7 +869,10 @@ object FloatNow {
                         moved = true
                     }
                     if (swipeUp) return@lbl true
-                    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true
+                    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+                        if (!moved) cancelHold()      // 手一动就不再算长按
+                        moved = true
+                    }
                     if (moved) {
                         p.x = winX + dx.toInt()
                         p.y = winY + dy.toInt()
@@ -731,6 +880,11 @@ object FloatNow {
                     }
                 }
                 MotionEvent.ACTION_UP -> {
+                    val held = if (mode == MODE_CARD && !moved) endHold() else {
+                        if (mode == MODE_CARD) cancelHold()
+                        false
+                    }
+                    if (held) return@lbl true
                     if (swipeUp) {
                         swipeUp = false
                         moved = false
@@ -738,6 +892,12 @@ object FloatNow {
                         return@lbl true
                     }
                     if (moved) {
+                        // 卡片 / 胶囊拖到屏幕中间松手 → 直接打开 App 并定位到「现在该做什么」
+                        if (mode != MODE_BIG && isDropAtCenter(p)) {
+                            runCatching { appCtx?.let { Prefs.setFloatPos(it, p.x, p.y) } }
+                            openApp()
+                            return@lbl true
+                        }
                         if (mode == MODE_CARD || mode == MODE_BIG) {
                             // 拖到左右边缘就自动收成胶囊
                             val dm = root?.resources?.displayMetrics
@@ -772,6 +932,7 @@ object FloatNow {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     swipeUp = false
+                    cancelHold()
                     if (moved) runCatching { appCtx?.let { Prefs.setFloatPos(it, p.x, p.y) } }
                 }
             }
@@ -780,6 +941,19 @@ object FloatNow {
         card?.setOnTouchListener(listener)
         pill?.setOnTouchListener(listener)
         big?.setOnTouchListener(listener)
+    }
+
+    /** 松手位置是否落在屏幕中间那块「打开 App」区域 */
+    private fun isDropAtCenter(p: WindowManager.LayoutParams): Boolean {
+        val dm = root?.resources?.displayMetrics ?: return false
+        val w = root?.width ?: 0
+        val h = root?.height ?: 0
+        if (w <= 0 || h <= 0) return false
+        val dd = dm.density
+        val cx = p.x + w / 2
+        val cy = p.y + h / 2
+        return Math.abs(cx - dm.widthPixels / 2) < (72 * dd) &&
+            Math.abs(cy - dm.heightPixels / 2) < (110 * dd)
     }
 
     private fun openApp() {
@@ -1060,7 +1234,9 @@ object FloatNow {
                 (12 * d * scale).toInt(), (8 * d * scale).toInt(),
                 (10 * d * scale).toInt(), (9 * d * scale).toInt()
             )
+            // 圆角随缩放走，重做背景（保留当前长按进度）
             it.background = roundBg(ContextCompat.getColor(c, R.color.panel), 16f * d * scale)
+            it.foreground = makeCardFill(16f * d * scale, keepLevel = true)
         }
         tagView?.textSize = 10f * scale
         titleView?.textSize = 15f * scale
