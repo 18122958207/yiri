@@ -9,7 +9,10 @@ import org.json.JSONObject
 import java.io.InputStream
 import java.io.OutputStream
 
-class Store private constructor(ctx: Context) {
+class Store private constructor(appCtx: Context) {
+
+    /** 给蓝牙同步等地方取应用上下文用 */
+    val ctx: Context = appCtx.applicationContext
 
     private val helper = Db(ctx.applicationContext)
 
@@ -65,7 +68,8 @@ class Store private constructor(ctx: Context) {
         createdMs = c.getLong(c.getColumnIndexOrThrow("created_ms")),
         flag = c.getInt(c.getColumnIndexOrThrow("flag")),
         srcId = c.getLong(c.getColumnIndexOrThrow("src_id")),
-        resched = c.getInt(c.getColumnIndexOrThrow("resched"))
+        resched = c.getInt(c.getColumnIndexOrThrow("resched")),
+        backdated = c.getInt(c.getColumnIndexOrThrow("backdated"))
     )
 
     private fun query(sql: String, args: Array<String>): List<Task> {
@@ -134,6 +138,7 @@ class Store private constructor(ctx: Context) {
             put("flag", flag)
             put("src_id", srcId)
             put("resched", resched)
+            put("backdated", if (startMs != null && startMs + durMin.toLong() * 60_000L <= now) 1 else 0)
             put("created_ms", now)
             put("updated_ms", now)
         }
@@ -159,6 +164,7 @@ class Store private constructor(ctx: Context) {
             val end = t.startMs!! + t.durMin.toLong() * 60_000L
             if (end > now) return@forEach
             if (t.resched == 1) return@forEach          // 已经重排过，不再骚扰
+            if (t.backdated == 1) return@forEach        // 事后补排的，不按逾期处理
             var copies = 0
             read.rawQuery(
                 "SELECT count(*) FROM tasks WHERE src_id = ?",
@@ -201,10 +207,13 @@ class Store private constructor(ctx: Context) {
                 arrayOf<Any>(System.currentTimeMillis(), t.srcId)
             )
         }
+        // 排到一个已经过完的时段 = 事后补记，之后不按逾期处理
+        val backdated = if (startMs + durMin.toLong() * 60_000L <= System.currentTimeMillis()) 1 else 0
         val cv = ContentValues().apply {
             put("start_ms", startMs)
             put("dur_min", durMin)
             put("flag", 0) // 重新排上时间轴就不再是"逾期块"
+            put("backdated", backdated)
             put("updated_ms", System.currentTimeMillis())
         }
         write.update("tasks", cv, "_id = ?", arrayOf(id.toString()))
@@ -428,6 +437,7 @@ class Store private constructor(ctx: Context) {
                 put("flag", t.flag)
                 put("src_id", t.srcId)
                 put("resched", t.resched)
+                put("backdated", t.backdated)
             })
         }
         root.put("tasks", tasks)
@@ -512,6 +522,7 @@ class Store private constructor(ctx: Context) {
                         put("flag", o.optInt("flag", 0))
                         put("src_id", 0)
                         put("resched", o.optInt("resched", 0))
+                        put("backdated", o.optInt("backdated", 0))
                         put("uuid", uuid)
                         put("updated_ms", incUpd)
                     }
@@ -533,6 +544,7 @@ class Store private constructor(ctx: Context) {
                             if (o.isNull("done_at")) putNull("done_at") else put("done_at", o.getLong("done_at"))
                             put("flag", o.optInt("flag", 0))
                             put("resched", o.optInt("resched", 0))
+                            put("backdated", o.optInt("backdated", 0))
                             put("updated_ms", incUpd)
                         }
                         write.update("tasks", cv, "_id = ?", arrayOf(localId.toString()))
@@ -633,6 +645,7 @@ class Store private constructor(ctx: Context) {
                     put("flag", o.optInt("flag", 0))
                     put("src_id", o.optLong("src_id", 0))
                     put("resched", o.optInt("resched", 0))
+                    put("backdated", o.optInt("backdated", 0))
                     put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
                 }
                 db.insert("tasks", null, cv)

@@ -25,7 +25,7 @@ import kotlin.math.min
  *
  * 重叠的日程不再叠在一起：按重叠关系自动分列，一列一个任务，宽度均分。
  * 交互（editable = true 时）：点块弹窗；长按块身拖动改开始时间；拖上/下边缘改时长；
- * 拖到下方待办区松手放回待办。今天的时间轴会把"已经过去的时间"压暗，并且禁止排到过去。
+ * 拖到下方待办区松手放回待办。过去时段默认不再限制（可以补记），压暗与限制由 pastLimitMin 控制。
  */
 class TimelineView @JvmOverloads constructor(
     ctx: Context,
@@ -67,7 +67,7 @@ class TimelineView @JvmOverloads constructor(
     /** 回看模式不可编辑 */
     var editable: Boolean = true
 
-    /** 今天：这个分钟之前算"已经过去"，压暗且不允许拖过去。-1 表示没有限制 */
+    /** 这个分钟之前视为"已过去"（压暗并限制落点）。默认 -1，即不限制过去 */
     var pastLimitMin: Int = -1
         set(v) {
             field = v

@@ -15,7 +15,9 @@ data class Task(
     /** 由哪个任务的逾期生成而来，0 表示不是派生项 */
     val srcId: Long = 0,
     /** 1 = 逾期后已经重新安排过（只在时间轴上标「逾期·已重排」，不再生成红色待办） */
-    val resched: Int = 0
+    val resched: Int = 0,
+    /** 1 = 事后补排（排到一个已经过完的时段），不按逾期处理 */
+    val backdated: Int = 0
 )
 
 data class Session(

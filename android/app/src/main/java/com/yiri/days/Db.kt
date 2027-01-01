@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 4
+        const val VERSION = 5
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -27,6 +27,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "flag INTEGER DEFAULT 0," +
                 "src_id INTEGER DEFAULT 0," +
                 "resched INTEGER DEFAULT 0," +
+                "backdated INTEGER DEFAULT 0," +
                 "uuid TEXT," +
                 "created_ms INTEGER," +
                 "updated_ms INTEGER)"
@@ -62,6 +63,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
             "start_ms" to "INTEGER", "dur_min" to "INTEGER DEFAULT 60",
             "done" to "INTEGER DEFAULT 0", "done_at" to "INTEGER",
             "flag" to "INTEGER DEFAULT 0", "src_id" to "INTEGER DEFAULT 0", "resched" to "INTEGER DEFAULT 0",
+            "backdated" to "INTEGER DEFAULT 0",
             "uuid" to "TEXT",
             "created_ms" to "INTEGER", "updated_ms" to "INTEGER"
         ))

@@ -99,6 +99,46 @@ object Prefs {
 
     fun dayStartLabel(c: Context): String = String.format(java.util.Locale.US, "%02d:00", dayStartHour(c))
 
+    /** 通知栏常驻：显示「现在该做什么」 */
+    fun nowBar(c: Context): Boolean = sp(c).getBoolean("now_bar", true)
+
+    fun setNowBar(c: Context, on: Boolean) {
+        sp(c).edit().putBoolean("now_bar", on).apply()
+    }
+
+    /** 蓝牙同步配对码（4 位数字）；两台设备一致才会同步 */
+    fun pairCode(c: Context): String {
+        val v = sp(c).getString("pair_code", null)
+        if (!v.isNullOrBlank()) return v
+        val gen = String.format(java.util.Locale.US, "%04d", (1000..9999).random())
+        sp(c).edit().putString("pair_code", gen).apply()
+        return gen
+    }
+
+    fun setPairCode(c: Context, code: String) {
+        sp(c).edit().putString("pair_code", code).apply()
+    }
+
+    /** 自动同步：开着就自动找对端并合并，不需要人工点 */
+    fun autoSync(c: Context): Boolean = sp(c).getBoolean("auto_sync", false)
+
+    fun setAutoSync(c: Context, on: Boolean) {
+        sp(c).edit().putBoolean("auto_sync", on).apply()
+    }
+
+    /** 记住上次同步成功的设备地址，方便自动连 */
+    fun peerAddr(c: Context): String = sp(c).getString("peer_addr", "") ?: ""
+
+    fun setPeerAddr(c: Context, addr: String) {
+        sp(c).edit().putString("peer_addr", addr).apply()
+    }
+
+    fun lastSyncAt(c: Context): Long = sp(c).getLong("last_sync", 0L)
+
+    fun setLastSyncAt(c: Context, ms: Long) {
+        sp(c).edit().putLong("last_sync", ms).apply()
+    }
+
     fun applyNight(c: Context) {
         AppCompatDelegate.setDefaultNightMode(
             when (nightMode(c)) {

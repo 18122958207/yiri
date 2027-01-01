@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rvPlan: RecyclerView
     private lateinit var planAdapter: PlanAdapter
     private lateinit var btnEdit: TextView
+    private lateinit var btnNow: TextView
     private var editOn = false
     private lateinit var tvPlanTitle: TextView
     private lateinit var tvPlanEmpty: TextView
@@ -85,6 +86,7 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             runCatching { checkOverdue() }
             updateDueBanner()
+            runCatching { NowNotify.update(this@MainActivity, store) }
             timeline.invalidate()
             timelineR.invalidate()
             handler.postDelayed(this, 30_000)
@@ -161,10 +163,6 @@ class MainActivity : AppCompatActivity() {
             scroll = scroll,
             timeline = timeline,
             onDrop = { t, minute ->
-                if (T.at(day, minute) < System.currentTimeMillis()) {
-                    Toast.makeText(this, "已经过去的时间不能安排，请选现在之后", Toast.LENGTH_SHORT).show()
-                    return@TodoDrag
-                }
                 val start = T.at(day, minute)
                 store.schedule(t.id, start, t.durMin, t.title)
                 refresh()
@@ -275,7 +273,7 @@ class MainActivity : AppCompatActivity() {
         btnEdit = findViewById(R.id.btnEdit)
         btnEdit.setOnClickListener {
             if (!canEditDay()) {
-                Toast.makeText(this, "过去的日期只能查看，不能安排或修改", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "当前不可编辑", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             editOn = !editOn
@@ -287,6 +285,8 @@ class MainActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+        btnNow = findViewById(R.id.btnNow)
+        btnNow.setOnClickListener { backToNow() }
         btnDueDone.setOnClickListener { finishDue() }
 
         navInds = listOf(
@@ -489,12 +489,14 @@ class MainActivity : AppCompatActivity() {
     private fun onDataChanged() {
         refresh()
         Remind.scheduleAll(this, store)
+        BtSync.nudge()
     }
 
     private fun refresh() {
         refreshTodo()
         if (page == Page.REVIEW) refreshReview()
         if (page == Page.SETTINGS) buildSettings()
+        runCatching { NowNotify.update(this, store) }
     }
 
     private fun refreshTodo() {
@@ -535,7 +537,8 @@ class MainActivity : AppCompatActivity() {
         tvPlanTitle.text = "已安排 ${plan.size}"
         tvPlanEmpty.visibility = if (plan.isEmpty()) View.VISIBLE else View.GONE
 
-        timeline.pastLimitMin = if (T.isToday(day)) T.minutesOf(System.currentTimeMillis()) else -1
+        // 过去时段也能排（补记），时间轴不再限制落点
+        timeline.pastLimitMin = -1
         boxBottom.post {
             val loc = IntArray(2)
             boxBottom.getLocationOnScreen(loc)
@@ -715,11 +718,6 @@ class MainActivity : AppCompatActivity() {
     private fun moveBlock(b: TimelineView.Block, startMin: Int) {
         val t = store.getTask(b.id) ?: return
         val s = T.at(day, startMin.coerceIn(0, 1439))
-        if (s + 60000L < System.currentTimeMillis()) {
-            Toast.makeText(this, "已经过去的时间不能安排", Toast.LENGTH_SHORT).show()
-            refresh()
-            return
-        }
         store.schedule(t.id, s, t.durMin, t.title)
         refresh()
         Remind.scheduleAll(this, store)
@@ -731,11 +729,6 @@ class MainActivity : AppCompatActivity() {
         val st = startMin.coerceIn(0, 1439)
         val dur = (endMin - st).coerceIn(5, 1440)
         val s = T.at(day, st)
-        if (s + 60000L < System.currentTimeMillis()) {
-            Toast.makeText(this, "已经过去的时间不能安排", Toast.LENGTH_SHORT).show()
-            refresh()
-            return
-        }
         store.schedule(t.id, s, dur, t.title)
         refresh()
         Remind.scheduleAll(this, store)
@@ -785,7 +778,8 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    private fun canEditDay(): Boolean = day >= T.dayStart(System.currentTimeMillis())
+    /** 任何日期都能安排/修改（取消了过去日期只读的限制） */
+    private fun canEditDay(): Boolean = true
 
     private fun applyEditUi() {
         btnEdit.text = if (editOn) "完成" else "编辑"
@@ -793,8 +787,28 @@ class MainActivity : AppCompatActivity() {
         btnEdit.setBackgroundResource(if (editOn) R.drawable.bg_chip_sel else R.drawable.bg_chip)
         val show = canEditDay()
         btnEdit.visibility = if (show) View.VISIBLE else View.GONE
+        btnNow.visibility = View.VISIBLE
         timeline.editMode = editOn && show
         if (!show) editOn = false
+    }
+
+    /** 右下角「回到现在」：不是今天就先跳回今天，再滚到当前时刻 */
+    private fun backToNow() {
+        val today = T.dayStart(System.currentTimeMillis())
+        val wasOther = day != today
+        if (wasOther) {
+            day = today
+            editOn = false
+            refresh()
+        }
+        switchPage(Page.TODO)
+        scrollToNow()
+        val h = T.fmtTime(System.currentTimeMillis())
+        Toast.makeText(
+            this,
+            if (wasOther) "已回到今天 · 现在 $h" else "已定位到 $h",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     /** 正常模式点任务：先看它几点到几点、多久、什么状态 */
@@ -877,10 +891,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun quickCreate(minute: Int) {
         val start = T.at(day, minute)
-        if (start + 60000L < System.currentTimeMillis()) {
-            Toast.makeText(this, "已经过去的时间不能新建，请选现在之后", Toast.LENGTH_SHORT).show()
-            return
-        }
         AlertDialog.Builder(this)
             .setTitle("在 ${T.fmtTime(start)} 新建任务？")
             .setPositiveButton("新建") { _, _ ->
@@ -1091,11 +1101,14 @@ class MainActivity : AppCompatActivity() {
                 "上：时间轴（整天 24 小时）；下：待办区。\n\n" +
                     "· 按住待办行拖到时间轴即排程，松手处就是开始时间\n" +
                     "· 时间轴右下角「编辑」：进入编辑模式后可长按拖动、拉上下边缘改时长，拖回待办区\n" +
+                    "· 时间轴右下角「回到现在」：不管在哪一天，一下就跳回今天并定位到当前时刻\n" +
                     "· 平时点块：看时间段 / 时长 / 状态，并可计时、完成、修改\n" +
                     "· 页面左右滑动可切到昨天 / 明天\n" +
                     "· 到计划时间会提醒；过点还没完成会在待办区自动生成红色同名项\n" +
                     "· 底部「一日」看当天做了什么（计时段与完成项都在时间轴上），记录可改可删\n" +
-                    "· 底部「设置」换主题色、深浅色、提醒开关、导出导入\n\n" +
+                    "· 底部「设置」换主题色、深浅色、提醒开关、导出导入\n" +
+                    "· 设置里可开「通知栏常驻」，通知栏会一直显示现在该做的任务\n" +
+                    "· 两台手机把配对码设成一样，靠近就会自动同步，不用点按钮\n\n" +
                     "数据在 yiri.db，退出时自动备份；换机用导出 JSON 再导入即可。"
             )
             .setPositiveButton("知道了", null)
@@ -1107,6 +1120,8 @@ class MainActivity : AppCompatActivity() {
     private fun dp(v: Int): Int = Ui.dp(this, v.toFloat()).toInt()
 
     private fun buildSettings() {
+        // 重建后要把滚动位置放回去，否则点完开关页面会跳回顶部，看着像“没反应”
+        val keepY = (pageSettings as? ScrollView)?.scrollY ?: 0
         settingsBox.removeAllViews()
         val accent = Prefs.accentColor(this)
 
@@ -1144,11 +1159,35 @@ class MainActivity : AppCompatActivity() {
 
         addSection("同步（蓝牙，不需要联网）")
         addCard().also { c ->
-            addRow(c, "蓝牙状态", BtSync.stateText(), "bt") { askEnableBt() }
-            addRow(c, "等待另一台来连", "", "srv") { startBtServer() }
-            addRow(c, "搜索附近的设备", "", "cli") { startBtScan() }
+            addRow(c, "蓝牙状态", BtSync.stateText(this), "bt") { askEnableBt() }
+            addRow(c, "本机配对码", Prefs.pairCode(this), "code") { editPairCode() }
+            addRow(c, "自动同步", if (Prefs.autoSync(this)) "开" else "关", "auto") {
+                val on = !Prefs.autoSync(this)
+                Prefs.setAutoSync(this, on)
+                if (on) startAutoSync() else BtSync.stopAuto()
+                buildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "自动同步已开：两台配对码一致就会自动同步" else "自动同步已关",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            val last = Prefs.lastSyncAt(this)
+            addRow(c, "上次同步", if (last == 0L) "还没同步过" else T.fmtTime(last) + " · " + T.dateOf(last).toString(), "last") {}
+            addRow(c, "首次配对：等待另一台来连", "", "srv") { startBtServer() }
+            addRow(c, "首次配对：搜索附近的设备", "", "cli") { startBtScan() }
+            if (Prefs.peerAddr(this).isNotEmpty()) {
+                addRow(c, "忘记已记住的设备", "", "forget") {
+                    Prefs.setPeerAddr(this, "")
+                    BtSync.stop()
+                    buildSettings()
+                    Toast.makeText(this, "已忘记，重新配对一次即可", Toast.LENGTH_SHORT).show()
+                }
+            }
             c.addView(TextView(this).apply {
-                text = "两台都装了这个 App，一台点「等待另一台来连」，另一台点「搜索附近的设备」选中它即可。"
+                text = "两台都装了这个 App，把「本机配对码」改成一样的 4 位数字，再配对一次。" +
+                    "之后只要两台都开着蓝牙、靠近，改动会自动同步过去，不用点任何按钮。" +
+                    "配对码不同的设备就算在附近也连不上，不会误合并。"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.textDim))
                 setPadding(dp(14), 0, dp(14), dp(10))
@@ -1192,6 +1231,11 @@ class MainActivity : AppCompatActivity() {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9)
                 }
                 buildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "任务到点提醒：已开（到点会发通知）" else "任务到点提醒：已关（不会再提醒）",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
             addRow(
                 c, "逾期自动进待办",
@@ -1202,6 +1246,36 @@ class MainActivity : AppCompatActivity() {
                 Prefs.setOverdueAuto(this, on)
                 if (on) checkOverdue()
                 buildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "逾期自动进待办：已开" else "逾期自动进待办：已关",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            addRow(
+                c, "通知栏常驻「现在该做什么」",
+                if (Prefs.nowBar(this)) "开" else "关",
+                "nowbar"
+            ) {
+                val on = !Prefs.nowBar(this)
+                Prefs.setNowBar(this, on)
+                if (on) {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9)
+                    }
+                    NowNotify.update(this, store)
+                } else {
+                    NowNotify.cancel(this)
+                }
+                buildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "通知栏会一直显示当前该做的任务" else "已关闭通知栏常驻",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
             addRow(c, "一天的起始时间", Prefs.dayStartLabel(this), "day_start") {
                 val labels = (0..12).map { String.format(java.util.Locale.US, "%02d:00", it) }.toTypedArray()
@@ -1230,11 +1304,15 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "1.4", "ver") { about() }
+            addRow(c, "版本", "1.6", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
         navInds.forEach { it.setBackgroundColor(accent) }
+
+        if (keepY > 0) {
+            (pageSettings as? ScrollView)?.post { (pageSettings as ScrollView).scrollTo(0, keepY) }
+        }
     }
 
     private fun ringDrawable(c: Int): GradientDrawable = GradientDrawable().apply {
@@ -1293,7 +1371,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        BtSync.stop()
+        BtSync.stopAuto()
         btReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         btReceiver = null
         super.onDestroy()
@@ -1346,6 +1424,59 @@ class MainActivity : AppCompatActivity() {
             if (ok && p != null) p()
             else Toast.makeText(this, "没有蓝牙权限，无法同步", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun editPairCode() {
+        val et = android.widget.EditText(this).apply {
+            setText(Prefs.pairCode(this@MainActivity))
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+            setSelection(text.length)
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("本机配对码（4 位数字）")
+            .setMessage("另一台设成同样的 4 位数字才会互相同步。")
+            .setView(et)
+            .setPositiveButton("保存") { _, _ ->
+                val v = et.text.toString().trim()
+                if (v.length != 4 || v.any { !it.isDigit() }) {
+                    Toast.makeText(this, "请输入 4 位数字", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                Prefs.setPairCode(this, v)
+                // 换了码就等于换了配对关系，清掉记住的设备重新配
+                Prefs.setPeerAddr(this, "")
+                BtSync.stop()
+                buildSettings()
+                Toast.makeText(this, "配对码已存为 $v", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("随机换一个") { _, _ ->
+                Prefs.setPairCode(this, String.format(java.util.Locale.US, "%04d", (1000..9999).random()))
+                Prefs.setPeerAddr(this, "")
+                BtSync.stop()
+                buildSettings()
+                Toast.makeText(this, "新配对码：" + Prefs.pairCode(this), Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun startAutoSync() {
+        if (!Prefs.autoSync(this)) return
+        if (BtSync.adapter() == null) return
+        if (!BtSync.hasPermissions(this)) {
+            btPending = { startAutoSync() }
+            requestPermissions(BtSync.permissions(), 77)
+            return
+        }
+        BtSync.startAuto(this, store,
+            onStatus = { msg -> setBtStatus(msg) },
+            onDone = { msg ->
+                setBtStatus(msg)
+                refresh()
+                if (page == Page.SETTINGS) buildSettings()
+            })
     }
 
     private fun startBtServer() {
@@ -1491,6 +1622,8 @@ class MainActivity : AppCompatActivity() {
         runCatching { checkOverdue() }
         Remind.scheduleAll(this, store)
         if (!firstLoad) refresh()
+        runCatching { NowNotify.update(this, store) }
+        runCatching { startAutoSync() }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
     }
