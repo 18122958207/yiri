@@ -63,10 +63,15 @@ object WifiSync {
     private var busy = false
     private var pending = false
     private var pendingFull = false
+    private var pendingWakeReq = false
     private var nudgeQueued = false
+    /** 这次同步是否主动去叫醒可能息屏的对方（只有本机真的有改动时才这么做，心跳不打扰） */
+    private var wantWake = true
     private val nudgeTask = Runnable {
         nudgeQueued = false
-        startSync(false)
+        val w = wantWake
+        wantWake = true
+        startSync(false, w)
     }
     private var lastSync = 0L
     private var lastScan = 0L
@@ -146,9 +151,13 @@ object WifiSync {
         return sb.toString()
     }
 
-    /** 有一处改动就调一次：合并 0.7 秒内的连续改动，只推一次 */
-    fun nudge() {
+    /**
+     * 有一处改动就调一次：合并 0.7 秒内的连续改动，只推一次。
+     * wakePeer=true 表示本机确实有改动，可以主动探测/唤醒可能正在息屏的对方。
+     */
+    fun nudge(wakePeer: Boolean = true) {
         if (!running) return
+        if (wakePeer) wantWake = true
         if (nudgeQueued) return
         nudgeQueued = true
         main.postDelayed(nudgeTask, NUDGE_DELAY)
@@ -157,20 +166,21 @@ object WifiSync {
     /** 手动点「扫描 / 同步」走这条：不等防抖、并且做一次整库对拉 */
     fun syncNow() {
         if (!running) return
-        startSync(true)
+        startSync(true, true)
     }
 
-    private fun startSync(forceFull: Boolean) {
+    private fun startSync(forceFull: Boolean, wakePeer: Boolean = true) {
         if (!running) return
         if (busy) {
             pending = true
             pendingFull = pendingFull || forceFull
+            pendingWakeReq = pendingWakeReq || wakePeer
             return
         }
         busy = true
         Thread {
             try {
-                doSync(forceFull)
+                doSync(forceFull, wakePeer)
             } catch (e: Exception) {
                 emit("同步失败：" + (e.message ?: "网络异常"))
             } finally {
@@ -179,7 +189,9 @@ object WifiSync {
                     pending = false
                     val pf = pendingFull
                     pendingFull = false
-                    if (pf) startSync(true) else nudge()
+                    val pw = pendingWakeReq
+                    pendingWakeReq = false
+                    if (pf) startSync(true, pw) else nudge(pw)
                 }
             }
         }.also { it.isDaemon = true; it.start() }
@@ -417,6 +429,7 @@ object WifiSync {
         if (f[3] == Prefs.deviceTag(c)) return          // 自己
         if (f[2] != Prefs.pairCode(c)) return           // 配对码不同，不认
         val ip = from?.hostAddress ?: return
+        remember(ip)
         val isNew = synchronized(peers) {
             val first = peers[ip] == null
             peers[ip] = System.currentTimeMillis()
@@ -450,9 +463,9 @@ object WifiSync {
                     val gone = peers.filterValues { now - it > PEER_TTL }.keys
                     gone.forEach { peers.remove(it) }
                 }
-                // 一直没找到对方：每 25 秒扫一次网段（热点挡广播时的兜底）
-                if (peerCount() == 0 && now - lastScan > 25_000) scanNow()
-                if (now - lastSync > HEARTBEAT_GAP) nudge()
+                // 心跳只跟「已经在线」的对方同步，不主动去扫/唤醒息屏的对方，免得白耗电；
+                // 本机有改动时才会走 wakePeer=true 的路径去唤醒对方
+                if (now - lastSync > HEARTBEAT_GAP) nudge(false)
                 try {
                     Thread.sleep(4000)
                 } catch (e: InterruptedException) {
@@ -495,11 +508,13 @@ object WifiSync {
                 // 先探候选地址（网关 / 各家热点固定地址 / 手填的），命中就不用扫 254 个
                 val hints = LinkedHashSet<String>()
                 hints.addAll(hintHosts())
+                hints.addAll(knownList())
                 hints.remove(mine)
                 val hit = probeAll(hints.toList(), 16)
                 if (hit.isNotEmpty()) {
                     val now = System.currentTimeMillis()
                     synchronized(peers) { hit.forEach { peers[it] = now } }
+                    hit.forEach { remember(it) }
                     emit("找到 " + hit.size + " 台，正在同步…")
                     nudge()
                     return@Thread
@@ -509,6 +524,7 @@ object WifiSync {
                 val found = probeAll(targets, 24)
                 val now = System.currentTimeMillis()
                 synchronized(peers) { found.forEach { peers[it] = now } }
+                found.forEach { remember(it) }
                 if (found.isNotEmpty()) {
                     emit("找到 " + found.size + " 台，正在同步…")
                     nudge()
@@ -541,8 +557,8 @@ object WifiSync {
         var conn: HttpURLConnection? = null
         return runCatching {
             conn = (URL("http://$ip:$HTTP_PORT/ping").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 300
-                readTimeout = 300
+                connectTimeout = 700
+                readTimeout = 700
                 setRequestProperty("X-Yiri-Code", Prefs.pairCode(c))
             }
             conn!!.responseCode == 200
@@ -593,6 +609,15 @@ object WifiSync {
         return out.toList()
     }
 
+    private fun knownList(): List<String> =
+        (ctx?.let { Prefs.lanKnown(it) } ?: emptyList())
+            .filter { it.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}")) }
+
+    private fun remember(ip: String) {
+        if (ip.isBlank()) return
+        ctx?.let { Prefs.addLanKnown(it, ip) }
+    }
+
     private fun manualList(): List<String> =
         (ctx?.let { Prefs.lanPeer(it) } ?: "")
             .split(",", " ", ";")
@@ -619,14 +644,18 @@ object WifiSync {
 
     private var fullThisRound = false
 
-    private fun doSync(forceFull: Boolean) {
+    private fun doSync(forceFull: Boolean, wakePeer: Boolean = true) {
         val c = ctx ?: return
         val st = store ?: return
         val since = clientSince(c, st, forceFull)
         val mine = if (since <= 0L) st.exportJsonString() else st.syncJsonSince(since)
         val targets = LinkedHashSet<String>()
         synchronized(peers) { targets.addAll(peers.keys) }
-        // 网关/热点地址先快速探一下（250ms 一个，并行），通了才算
+        // 本机有改动：直接向最近通信过的对方发同步请求，TCP 连接会把息屏休眠的对方唤醒
+        if (wakePeer) {
+            knownList().forEach { if (it !in targets) targets.add(it) }
+        }
+        // 网关/热点地址/已知地址快速探一下，通了才算
         val extra = hintHosts().filter { it !in targets }
         if (extra.isNotEmpty()) {
             val ex = Executors.newFixedThreadPool(4)
@@ -641,7 +670,12 @@ object WifiSync {
             }
         }
         if (targets.isEmpty()) {
-            emit("还没发现对方，点一下这里扫描")
+            if (wakePeer) {
+                emit("正在本网段里找对方…")
+                scanNow()
+            } else {
+                emit("还没发现对方，点一下这里扫描")
+            }
             return
         }
         var ok = 0
@@ -651,8 +685,8 @@ object WifiSync {
                 conn = (URL("http://$ip:$HTTP_PORT/sync").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     doOutput = true
-                    connectTimeout = 3_000
-                    readTimeout = 10_000
+                    connectTimeout = 5_000
+                    readTimeout = 12_000
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("X-Yiri-Code", Prefs.pairCode(c))
                     // 告诉对方「我这边缺哪些」：0 = 我什么都没有，给我整库
@@ -666,6 +700,7 @@ object WifiSync {
                         ok++
                         // 元信息合并完，缺的笔记附件向这台要
                         runCatching { pullNoteFiles(st, ip, c) }
+                        remember(ip)
                         lastSync = System.currentTimeMillis()
                         Prefs.setLastSyncAt(c, lastSync)
                         // 水位推进到「本机当前最新」：下次只传这之后改过的行

@@ -5,8 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -44,11 +47,26 @@ class SyncService : Service() {
     private var wake: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
+    /** 插电时保持 CPU 不休眠；用电池时不占 CPU 唤醒锁，只在别台有改动发来请求时被唤醒 */
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            updateWakeLock()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         createChannel()
         startForeground(ID_KEEP, buildNotification())
-        acquireLocks()
+        acquireWifiLock()
+        try {
+            registerReceiver(powerReceiver, IntentFilter().apply {
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+            })
+        } catch (e: Exception) {
+        }
+        updateWakeLock()
         if (Prefs.lanSync(this)) {
             val st = Store.of(this)
             runCatching { WifiSync.start(this, st) }
@@ -60,12 +78,17 @@ class SyncService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        acquireLocks()
+        acquireWifiLock()
+        updateWakeLock()
         runCatching { if (!WifiSync.isRunning()) WifiSync.start(this, Store.of(this)) }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        try {
+            unregisterReceiver(powerReceiver)
+        } catch (e: Exception) {
+        }
         releaseLocks()
         runCatching { WifiSync.stop() }
         super.onDestroy()
@@ -73,17 +96,36 @@ class SyncService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun acquireLocks() {
-        try {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            if (wake == null || wake?.isHeld != true) {
-                wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yiri:lan_sync").apply {
-                    setReferenceCounted(false)
-                    acquire()
+    private fun isCharging(): Boolean = runCatching {
+        val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        bm.isCharging
+    }.getOrDefault(false)
+
+    /** 只有插电时才按住 CPU 不休眠；用电池时 CPU 正常休眠，别台一有改动就会把它叫醒 */
+    private fun updateWakeLock() {
+        if (isCharging()) {
+            try {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                if (wake == null || wake?.isHeld != true) {
+                    wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yiri:lan_sync").apply {
+                        setReferenceCounted(false)
+                        acquire()
+                    }
                 }
+            } catch (e: Exception) {
             }
-        } catch (e: Exception) {
+        } else {
+            releaseWakeLock()
         }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching { if (wake?.isHeld == true) wake?.release() }
+        wake = null
+    }
+
+    /** WiFi 锁始终保留：息屏时 WiFi 不断开，别台才能通过连接把本机叫醒 */
+    private fun acquireWifiLock() {
         try {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             if (wifiLock == null || wifiLock?.isHeld != true) {
@@ -98,9 +140,8 @@ class SyncService : Service() {
     }
 
     private fun releaseLocks() {
-        runCatching { if (wake?.isHeld == true) wake?.release() }
+        releaseWakeLock()
         runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
-        wake = null
         wifiLock = null
     }
 

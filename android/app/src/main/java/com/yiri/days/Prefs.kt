@@ -215,6 +215,19 @@ object Prefs {
         sp(c).edit().putString("lan_peer", ip).apply()
     }
 
+    /** 最近成功通信过的对方 IP（用于本机有改动时直接去唤醒息屏的另一台） */
+    fun lanKnown(c: Context): List<String> =
+        sp(c).getStringSet("lan_known", emptySet())?.toList() ?: emptyList()
+
+    fun addLanKnown(c: Context, ip: String) {
+        if (ip.isBlank()) return
+        val cur = (sp(c).getStringSet("lan_known", emptySet()) ?: emptySet()).toMutableSet()
+        if (cur.add(ip)) {
+            val trimmed = cur.toList().takeLast(6).toSet()
+            sp(c).edit().putStringSet("lan_known", trimmed).apply()
+        }
+    }
+
     /** 本机标识，局域网里用来区分「这是另一台」而不是自己 */
     fun deviceTag(c: Context): String {
         val old = sp(c).getString("dev_tag", null)
