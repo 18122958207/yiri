@@ -639,6 +639,21 @@ class Store private constructor(appCtx: Context) {
         }
     }
 
+    /**
+     * JSON 里的布尔字段：老版本导出的是数字 1/0（SQLite INTEGER 直写），
+     * JSONObject.optBoolean 读数字会一律得到 false —— 这正是「完成了同步不过去」的根因。
+     * 这里把 true/false、1/0、"1"/"true" 都认。
+     */
+    private fun jbool(o: JSONObject, key: String): Boolean {
+        val v = o.opt(key)
+        return when (v) {
+            is Boolean -> v
+            is Number -> v.toInt() != 0
+            is String -> v == "1" || v.equals("true", ignoreCase = true)
+            else -> false
+        }
+    }
+
     /** JSON → 任务行的公共字段（导出/同步两边都用这套，避免漏列） */
     private fun taskCv(o: JSONObject): ContentValues = ContentValues().apply {
         put("title", o.optString("title", ""))
@@ -646,7 +661,7 @@ class Store private constructor(appCtx: Context) {
         put("prio", o.optInt("prio", 1))
         if (o.isNull("start_ms")) putNull("start_ms") else put("start_ms", o.getLong("start_ms"))
         put("dur_min", o.optInt("dur_min", 60))
-        put("done", if (o.optBoolean("done", false)) 1 else 0)
+        put("done", if (jbool(o, "done")) 1 else 0)
         if (o.isNull("done_at")) putNull("done_at") else put("done_at", o.getLong("done_at"))
         put("flag", o.optInt("flag", 0))
         put("resched", o.optInt("resched", 0))
@@ -719,7 +734,7 @@ class Store private constructor(appCtx: Context) {
                     putCol(c, "prio")
                     putCol(c, "start_ms")
                     putCol(c, "dur_min")
-                    putCol(c, "done")
+                    put("done", c.getInt(c.getColumnIndexOrThrow("done")) == 1)
                     putCol(c, "done_at")
                     putCol(c, "flag")
                     putCol(c, "src_id")
@@ -901,7 +916,7 @@ class Store private constructor(appCtx: Context) {
                 } else {
                     // 完成状态单独兜底：两台时钟差几秒时，updated_ms 判不出谁新，
                     // 但「谁更晚完成」是明确的，按完成时刻再把完成同步过来，避免一边完成一边没完成
-                    val inDone = o.optBoolean("done", false)
+                    val inDone = jbool(o, "done")
                     val inDoneAt = o.optLong("done_at", 0L)
                     val inLast = o.optLong("last_done_ms", 0L)
                     val cv = ContentValues()
