@@ -87,6 +87,7 @@ internal fun MainActivity.refreshReview() {
             )
         }
         timelineR.track = tracks
+        timelineR.usage = buildTimelineUsage()
         timelineR.showNow = T.isToday(day)
 
         buildReviewStat(sessions, done, nowMs, focus)

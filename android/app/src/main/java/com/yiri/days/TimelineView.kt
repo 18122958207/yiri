@@ -443,7 +443,7 @@ class TimelineView @JvmOverloads constructor(
             halfPaint.alpha = 90
         }
         buildLayout(left, contentR)
-        drawUsage(canvas, left, contentR)
+        drawUsage(canvas, left, right)
         lays.forEach { lay -> drawBlock(canvas, lay) }
         if (splitTracks) drawTrack(canvas, contentR + dp(5f), right)
         if (flashId != 0L) {

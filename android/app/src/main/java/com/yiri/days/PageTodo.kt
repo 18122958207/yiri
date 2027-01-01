@@ -41,7 +41,6 @@ internal fun MainActivity.refreshTodo() {
 
         timeline.showNow = T.isToday(day)
         timeline.blocks = buildTimelineBlocks(tasks)
-        timeline.usage = buildTimelineUsage()
 
         val pending = store.pendingTasks(day)
         adapter.submit(pending)

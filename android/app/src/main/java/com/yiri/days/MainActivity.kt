@@ -179,9 +179,9 @@ class MainActivity : AppCompatActivity() {
                     timeline.blocks = buildTimelineBlocks()
                 }
                 val now = System.currentTimeMillis()
-                if (page == Page.TODO && now - lastUsageRefresh > 10_000L) {
+                if (page == Page.REVIEW && now - lastUsageRefresh > 10_000L) {
                     lastUsageRefresh = now
-                    timeline.usage = buildTimelineUsage()
+                    timelineR.usage = buildTimelineUsage()
                 }
             }
             handler.postDelayed(this, 1000)
