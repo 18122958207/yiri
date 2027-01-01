@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 14
+        const val VERSION = 15
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -118,6 +118,38 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_upd ON sessions(updated_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_upd ON records(updated_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_memo_upd ON memos(updated_ms)")
+        createNotes(db)
+    }
+
+    /** v3.15.5：笔记 + 附件（附件二进制放在 filesDir/notes/<uuid>，表里只存元信息） */
+    private fun createNotes(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS notes(" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "title TEXT," +
+                "body TEXT," +
+                "created_ms INTEGER," +
+                "updated_ms INTEGER," +
+                "uuid TEXT," +
+                "rev INTEGER DEFAULT 0," +
+                "rev_dev TEXT)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS note_files(" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "uuid TEXT," +
+                "note_uuid TEXT," +
+                "name TEXT," +
+                "mime TEXT," +
+                "size INTEGER DEFAULT 0," +
+                "created_ms INTEGER," +
+                "updated_ms INTEGER," +
+                "rev INTEGER DEFAULT 0," +
+                "rev_dev TEXT)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_note_upd ON notes(updated_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_notefile_note ON note_files(note_uuid)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_notefile_upd ON note_files(updated_ms)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -192,6 +224,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_task ON sessions(task_id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_uuid ON sessions(uuid)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_task ON records(task_id)")
+        createNotes(db)
     }
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {

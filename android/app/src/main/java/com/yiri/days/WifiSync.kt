@@ -256,6 +256,16 @@ object WifiSync {
                             if (want <= 0L) st.exportJsonString() else st.syncJsonSince(want)
                         )
                     }
+                    path.startsWith("/file") -> {
+                        // 笔记附件：对方只带了元信息，二进制按 uuid 单独来取
+                        val u = queryParam(path, "u")
+                        val f = if (u.isBlank()) null else st.noteFileOf(u)
+                        if (f != null && f.exists() && f.length() > 0L && f.length() < 64L * 1024 * 1024) {
+                            respondBytes(out, 200, f.readBytes())
+                        } else {
+                            respond(out, 404, "no")
+                        }
+                    }
                     else -> respond(out, 404, "no")
                 }
             }
@@ -273,6 +283,31 @@ object WifiSync {
             out.write(b)
             out.flush()
         }
+    }
+
+    private fun respondBytes(out: OutputStream, code: Int, data: ByteArray) {
+        val head = "HTTP/1.1 $code ${if (code == 200) "OK" else "ERR"}\r\n" +
+            "Content-Type: application/octet-stream\r\n" +
+            "Content-Length: ${data.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        runCatching {
+            out.write(head.toByteArray(Charsets.UTF_8))
+            out.write(data)
+            out.flush()
+        }
+    }
+
+    /** 从 "/file?u=xxx" 里取参数 */
+    private fun queryParam(path: String, key: String): String {
+        val q = path.substringAfter('?', "")
+        if (q.isBlank()) return ""
+        q.split('&').forEach { kv ->
+            val i = kv.indexOf('=')
+            if (i > 0 && kv.substring(0, i) == key) {
+                return runCatching { java.net.URLDecoder.decode(kv.substring(i + 1), "UTF-8") }.getOrDefault("")
+            }
+        }
+        return ""
     }
 
     private fun readLine(inp: InputStream): String? {
@@ -629,6 +664,8 @@ object WifiSync {
                     if (text.isNotBlank() && text.trimStart().startsWith("{")) {
                         val r = st.mergeJson(text)
                         ok++
+                        // 元信息合并完，缺的笔记附件向这台要
+                        runCatching { pullNoteFiles(st, ip, c) }
                         lastSync = System.currentTimeMillis()
                         Prefs.setLastSyncAt(c, lastSync)
                         // 水位推进到「本机当前最新」：下次只传这之后改过的行
@@ -650,6 +687,37 @@ object WifiSync {
                 else -> "还没发现对方"
             }
         )
+    }
+
+    /**
+     * 笔记附件的二进制不在同步 JSON 里：合并完元信息后，按「本机缺哪些」逐台去对方 /file 端点取。
+     * 一轮最多取 20 个，剩下的下一次同步继续（大文件也不至于把一次同步拖死）。
+     */
+    private fun pullNoteFiles(st: Store, ip: String, c: Context) {
+        val missing = runCatching { st.missingNoteFiles() }.getOrDefault(emptyList())
+        if (missing.isEmpty()) return
+        var got = 0
+        for (u in missing) {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = "http://$ip:$HTTP_PORT/file?u=" + java.net.URLEncoder.encode(u, "UTF-8")
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 3_000
+                    readTimeout = 30_000
+                    setRequestProperty("X-Yiri-Code", Prefs.pairCode(c))
+                }
+                if (conn.responseCode == 200) {
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    if (bytes.isNotEmpty() && st.saveIncomingNoteFile(u, bytes)) got++
+                }
+            } catch (_: Exception) {
+                // 这一个取不到就跳过，下一轮再试
+            } finally {
+                runCatching { conn?.disconnect() }
+            }
+            if (got >= 20) break
+        }
+        if (got > 0) emit("已取回 $got 个笔记附件")
     }
 
     private fun emit(s: String) {

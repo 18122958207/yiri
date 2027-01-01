@@ -63,6 +63,32 @@ data class Memo(
         .split("\n").map { it.trim() }.filter { it.isNotEmpty() }
 }
 
+/** 笔记：标题 + 正文 + 若干附件（图片 / 文件） */
+data class Note(
+    val id: Long,
+    val title: String,
+    val body: String,
+    val createdMs: Long,
+    val updatedMs: Long,
+    val uuid: String? = null,
+    /** 附件条数，列表里显示用 */
+    val fileCount: Int = 0
+)
+
+/** 笔记的一个附件：二进制在 filesDir/notes/<uuid>，这里只有元信息 */
+data class NoteFile(
+    val id: Long,
+    val uuid: String,
+    val noteUuid: String,
+    val name: String,
+    val mime: String,
+    val size: Long,
+    val createdMs: Long,
+    val updatedMs: Long
+) {
+    val isImage: Boolean get() = mime.startsWith("image/")
+}
+
 data class Session(
     val id: Long,
     val taskId: Long,

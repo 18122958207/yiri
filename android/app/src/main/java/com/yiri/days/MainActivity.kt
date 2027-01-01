@@ -36,7 +36,7 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_FOCUS_NOW = "focus_now"
     }
 
-    internal enum class Page { TODO, TREE, MEMO, REVIEW, SETTINGS }
+    internal enum class Page { TODO, TREE, NOTE, REVIEW, SETTINGS }
 
     internal lateinit var store: Store
     internal lateinit var timeline: TimelineView
@@ -91,7 +91,12 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var pageReview: View
     internal lateinit var pageSettings: View
     internal lateinit var pageTree: View
-    internal lateinit var pageMemo: View
+    internal lateinit var pageNotes: View
+    internal lateinit var notesBox: android.widget.LinearLayout
+    /** 正在显示的笔记编辑界面（返回键 / 保存后统一从这里关） */
+    internal var noteDialog: android.app.Dialog? = null
+    internal var onNoteImagesPicked: ((List<Uri>) -> Unit)? = null
+    internal var onNoteFilesPicked: ((List<Uri>) -> Unit)? = null
     internal lateinit var memoBox: LinearLayout
     internal lateinit var tvMemoSub: TextView
     internal lateinit var tvMemoEmpty: TextView
@@ -230,6 +235,23 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "导入失败：${it.message}", Toast.LENGTH_LONG).show()
             }
         }
+
+    /** 笔记：一次选多张图 */
+    internal val noteImagesLauncher =
+        registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
+            if (uris.isNotEmpty()) onNoteImagesPicked?.invoke(uris)
+        }
+
+    /** 笔记：一次选多个文件 */
+    internal val noteFilesLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+            if (uris.isNotEmpty()) onNoteFilesPicked?.invoke(uris)
+        }
+
+    internal fun dismissNoteEditor() {
+        runCatching { noteDialog?.dismiss() }
+        noteDialog = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Prefs.applyNight(this)
@@ -509,7 +531,8 @@ class MainActivity : AppCompatActivity() {
         btnDueDone.setOnClickListener { finishDue() }
 
         pageTree = findViewById(R.id.pageTree)
-        pageMemo = findViewById(R.id.pageMemo)
+        pageNotes = findViewById(R.id.pageNotes)
+        notesBox = findViewById(R.id.notesBox)
         memoBox = findViewById(R.id.memoBox)
         tvMemoSub = findViewById(R.id.tvMemoSub)
         tvMemoEmpty = findViewById(R.id.tvMemoEmpty)
@@ -535,16 +558,16 @@ class MainActivity : AppCompatActivity() {
         boxCopyLeft = findViewById(R.id.boxCopyLeft)
 
         navInds = listOf(
-            findViewById(R.id.indTodo), findViewById(R.id.indTree), findViewById(R.id.indMemo),
+            findViewById(R.id.indTodo), findViewById(R.id.indTree), findViewById(R.id.indNotes),
             findViewById(R.id.indReview), findViewById(R.id.indSettings)
         )
         navLabels = listOf(
-            findViewById(R.id.tvNavTodo), findViewById(R.id.tvNavTree), findViewById(R.id.tvNavMemo),
+            findViewById(R.id.tvNavTodo), findViewById(R.id.tvNavTree), findViewById(R.id.tvNavNotes),
             findViewById(R.id.tvNavReview), findViewById(R.id.tvNavSettings)
         )
         findViewById<View>(R.id.navTodo).setOnClickListener { switchPage(Page.TODO) }
         findViewById<View>(R.id.navTree).setOnClickListener { switchPage(Page.TREE) }
-        findViewById<View>(R.id.navMemo).setOnClickListener { switchPage(Page.MEMO) }
+        findViewById<View>(R.id.navNotes).setOnClickListener { switchPage(Page.NOTE) }
         findViewById<View>(R.id.navReview).setOnClickListener { switchPage(Page.REVIEW) }
         findViewById<View>(R.id.navSettings).setOnClickListener { switchPage(Page.SETTINGS) }
 
@@ -560,7 +583,7 @@ class MainActivity : AppCompatActivity() {
         pageReview.visibility = if (p == Page.REVIEW) View.VISIBLE else View.GONE
         pageSettings.visibility = if (p == Page.SETTINGS) View.VISIBLE else View.GONE
         pageTree.visibility = if (p == Page.TREE) View.VISIBLE else View.GONE
-        pageMemo.visibility = if (p == Page.MEMO) View.VISIBLE else View.GONE
+        pageNotes.visibility = if (p == Page.NOTE) View.VISIBLE else View.GONE
         navInds.forEachIndexed { i, v ->
             v.visibility = if (i == p.ordinal) View.VISIBLE else View.INVISIBLE
         }
@@ -572,7 +595,7 @@ class MainActivity : AppCompatActivity() {
         if (p == Page.SETTINGS) safeBuildSettings()
         if (p == Page.REVIEW) refreshReview()
         if (p == Page.TREE) refreshTree()
-        if (p == Page.MEMO) refreshMemo()
+        if (p == Page.NOTE) refreshNotes()
     }
 
     internal fun applyAccent() {
@@ -776,7 +799,7 @@ class MainActivity : AppCompatActivity() {
         if (s == null) {
             val memo = if (t.memoId > 0) store.memoById(t.memoId) else null
             val items = ArrayList(listOf("计时", "完成", "修改", "删除"))
-            if (memo != null) items.add("定位到备忘")
+            if (memo != null) items.add("定位到分组任务")
             AlertDialog.Builder(this)
                 .setTitle(t.title)
                 .setItems(items.toTypedArray()) { _, which ->
@@ -815,6 +838,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 setLanStatus(msg)
                 refresh()
+                if (page == Page.NOTE) refreshNotes()
                 // 另一台设备的计时状态（开始/暂停/停止）跟着刷新到本机浮窗与时间轴
                 syncTimerFloat()
                 // 对方新排的任务也要在本机排上到点提醒，不然「同步过来了但不响」
@@ -836,6 +860,7 @@ class MainActivity : AppCompatActivity() {
         if (page == Page.REVIEW) refreshReview()
         if (page == Page.SETTINGS) safeBuildSettings()
         if (page == Page.TREE) refreshTree()
+        if (page == Page.NOTE) refreshNotes()
         runCatching { FloatNow.sync(this, store) }
         runCatching { NowNotify.update(this, store) }
     }

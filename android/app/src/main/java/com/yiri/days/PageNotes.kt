@@ -1,0 +1,625 @@
+package com.yiri.days
+
+import android.app.Dialog
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.core.content.FileProvider
+import java.io.File
+
+/**
+ * 笔记：列表 + 写笔记界面（标题 / 正文 / 图片 / 文件）。
+ *
+ * 附件二进制存在 filesDir/notes/<uuid>，同步时另一台按缺失清单去对方的 /file 端点取，
+ * 所以列表里可能先看到附件名字、过一会儿缩略图才出来（那就是正在拉）。
+ */
+
+private const val MAX_ATTACH = 25 * 1024 * 1024   // 单个附件上限 25MB，太大不适合走局域网 JSON 那套
+
+internal fun MainActivity.fmtSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024 * 1024 -> String.format("%.1f GB", bytes / 1024.0 / 1024 / 1024)
+    bytes >= 1024L * 1024 -> String.format("%.1f MB", bytes / 1024.0 / 1024)
+    bytes >= 1024L -> String.format("%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
+}
+
+private fun noteExt(name: String): String =
+    name.substringAfterLast('.', "").uppercase().take(4).ifBlank { "文件" }
+
+/** 状态栏高度：编辑界面是整屏 Dialog，得自己让出状态栏 */
+internal fun MainActivity.statusBarHeight(): Int = runCatching {
+    val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+    if (id > 0) resources.getDimensionPixelSize(id) else p(24)
+}.getOrDefault(p(24))
+
+private fun isTextLike(name: String, mime: String): Boolean {
+    if (mime.startsWith("text/")) return true
+    val n = name.lowercase()
+    return listOf(".txt", ".md", ".json", ".csv", ".log", ".xml", ".html", ".kt", ".java", ".py", ".ini", ".yaml", ".yml")
+        .any { n.endsWith(it) }
+}
+
+// ---------------- 列表页 ----------------
+
+internal fun MainActivity.refreshNotes() {
+    notesBox.removeAllViews()
+    val list = runCatching { store.notes() }.getOrDefault(emptyList())
+
+    val head = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(p(4), p(2), p(4), p(2))
+    }
+    val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    titleCol.addView(TextView(this).apply {
+        text = "笔记"
+        textSize = 19f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(col(R.color.text))
+    })
+    titleCol.addView(TextView(this).apply {
+        text = if (list.isEmpty()) "标题 + 正文，可以挂图片和文件，同步到另一台"
+        else "${list.size} 条笔记 · 点开就能看附件，另一台设备会自动同步"
+        textSize = 11f
+        setTextColor(col(R.color.textDim))
+    })
+    head.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    head.addView(TextView(this).apply {
+        text = "＋ 新建"
+        textSize = 13f
+        setTextColor(col(R.color.primary))
+        setBackgroundResource(R.drawable.bg_chip)
+        gravity = Gravity.CENTER
+        setPadding(p(12), p(7), p(12), p(7))
+        setOnClickListener { openNoteEditor(0L) }
+    })
+    notesBox.addView(head)
+
+    if (list.isEmpty()) {
+        notesBox.addView(TextView(this).apply {
+            text = "还没有笔记\n点右上角「＋ 新建」写第一条"
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setTextColor(col(R.color.textDim))
+            setPadding(0, p(80), 0, 0)
+        })
+        return
+    }
+
+    list.forEach { notesBox.addView(noteCard(it)) }
+}
+
+internal fun MainActivity.noteCard(n: Note): View {
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(p(12), p(10), p(12), p(10))
+        setBackgroundResource(R.drawable.bg_card)
+        isClickable = true
+        setOnClickListener { openNoteEditor(n.id) }
+    }
+
+    val headRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    headRow.addView(TextView(this).apply {
+        text = n.title.ifBlank { "（无标题）" }
+        textSize = 15f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(col(R.color.text))
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    headRow.addView(TextView(this).apply {
+        text = "⋯"
+        textSize = 16f
+        gravity = Gravity.CENTER
+        setTextColor(col(R.color.primary))
+        setPadding(p(8), 0, 0, 0)
+        setOnClickListener { noteMenu(n) }
+    })
+    card.addView(headRow)
+
+    val body = n.body.trim()
+    card.addView(TextView(this).apply {
+        text = if (body.isEmpty()) "（没有正文）" else body
+        textSize = 12.5f
+        setTextColor(col(R.color.textDim))
+        maxLines = 3
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, p(5), 0, 0)
+    })
+
+    // 附件摘要：图片 / 文件各几个，缺二进制的标「待同步」
+    val files = runCatching { store.noteFiles(n.uuid ?: "") }.getOrDefault(emptyList())
+    if (files.isNotEmpty()) {
+        val img = files.count { it.isImage }
+        val other = files.size - img
+        val missing = files.count { !store.hasNoteFile(it.uuid) }
+        val parts = ArrayList<String>()
+        if (img > 0) parts.add("图片 $img")
+        if (other > 0) parts.add("文件 $other")
+        if (missing > 0) parts.add("待同步 $missing")
+        card.addView(TextView(this).apply {
+            text = "📎 " + parts.joinToString(" · ")
+            textSize = 11f
+            setTextColor(if (missing > 0) col(R.color.warn) else col(R.color.primary))
+            setPadding(0, p(5), 0, 0)
+        })
+    }
+
+    card.addView(TextView(this).apply {
+        text = T.fmtDate(n.updatedMs) + " " + T.fmtTime(n.updatedMs)
+        textSize = 10f
+        setTextColor(col(R.color.textDim))
+        setPadding(0, p(6), 0, 0)
+    })
+
+    card.layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { bottomMargin = p(8) }
+    return card
+}
+
+internal fun MainActivity.noteMenu(n: Note) {
+    AlertDialog.Builder(this)
+        .setTitle(n.title.ifBlank { "（无标题）" })
+        .setItems(arrayOf("打开编辑", "删除")) { _, which ->
+            when (which) {
+                0 -> openNoteEditor(n.id)
+                1 -> {
+                    val hasFiles = runCatching { store.noteFiles(n.uuid ?: "") }.getOrDefault(emptyList()).isNotEmpty()
+                    AlertDialog.Builder(this)
+                        .setMessage(
+                            "删除笔记「${n.title.ifBlank { "（无标题）" }}」？" +
+                                if (hasFiles) "\n（它的附件会一起删掉，垃圾桶里只能找回标题和正文）" else ""
+                        )
+                        .setPositiveButton("删除") { _, _ ->
+                            store.deleteNote(n.id, n.title)
+                            refreshNotes()
+                            syncChanged()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                }
+            }
+        }
+        .setNegativeButton("关闭", null)
+        .show()
+}
+
+// ---------------- 写笔记界面 ----------------
+
+internal fun MainActivity.openNoteEditor(noteId: Long) {
+    val src = if (noteId > 0L) runCatching { store.noteById(noteId) }.getOrNull() else null
+    var curId = src?.id ?: 0L
+    var lastTitle = src?.title ?: ""
+    var lastBody = src?.body ?: ""
+
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(col(R.color.bg))
+        setPadding(0, statusBarHeight(), 0, 0)
+    }
+
+    val bar = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(p(10), p(6), p(10), p(6))
+        setBackgroundColor(col(R.color.panel))
+    }
+
+    val etTitle = EditText(this).apply {
+        hint = "标题"
+        textSize = 16f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(col(R.color.text))
+        setHintTextColor(col(R.color.textDim))
+        setBackgroundResource(R.drawable.bg_edit)
+        setPadding(p(12), p(10), p(12), p(10))
+        setText(src?.title ?: "")
+        isSingleLine = true
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+    }
+    val etBody = EditText(this).apply {
+        hint = "正文…"
+        textSize = 14f
+        setTextColor(col(R.color.text))
+        setHintTextColor(col(R.color.textDim))
+        setBackgroundResource(R.drawable.bg_edit)
+        setPadding(p(12), p(10), p(12), p(10))
+        setText(src?.body ?: "")
+        gravity = Gravity.TOP
+        minHeight = p(200)
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+    }
+
+    val attachBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    fun saveNow(): Long {
+        val t = etTitle.text.toString()
+        val b = etBody.text.toString()
+        if (curId <= 0L) {
+            if (t.isBlank() && b.isBlank()) return 0L
+            curId = store.saveNote(0L, t, b)
+            lastTitle = t
+            lastBody = b
+        } else if (t != lastTitle || b != lastBody) {
+            store.saveNote(curId, t, b)
+            lastTitle = t
+            lastBody = b
+        }
+        return curId
+    }
+
+    fun reloadAttach() {
+        attachBox.removeAllViews()
+        if (curId <= 0L) {
+            attachBox.addView(TextView(this).apply {
+                text = "还没有附件（先写点标题或正文，或者直接加也行）"
+                textSize = 11.5f
+                setTextColor(col(R.color.textDim))
+                setPadding(0, p(6), 0, p(4))
+            })
+            return
+        }
+        val note = runCatching { store.noteById(curId) }.getOrNull() ?: return
+        val files = runCatching { store.noteFiles(note.uuid ?: "") }.getOrDefault(emptyList())
+        if (files.isEmpty()) {
+            attachBox.addView(TextView(this).apply {
+                text = "还没有附件，点上面的「＋ 图片」「＋ 文件」加"
+                textSize = 11.5f
+                setTextColor(col(R.color.textDim))
+                setPadding(0, p(6), 0, p(4))
+            })
+            return
+        }
+        files.forEach { f -> attachBox.addView(noteFileRow(f) { saveNow(); reloadAttach() }) }
+    }
+
+    fun addUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val id = saveNow()
+        if (id <= 0L) {
+            Toast.makeText(this, "先写个标题或正文，再加附件", Toast.LENGTH_SHORT).show()
+            return
+        }
+        var ok = 0
+        var tooBig = 0
+        uris.forEach { u ->
+            runCatching {
+                val name = queryDisplayName(u) ?: "附件"
+                val mime = contentResolver.getType(u) ?: "application/octet-stream"
+                val bytes = contentResolver.openInputStream(u)?.use { it.readBytes() } ?: return@runCatching
+                if (bytes.size > MAX_ATTACH) { tooBig++; return@runCatching }
+                if (store.addNoteFile(id, name, mime, bytes) != null) ok++
+            }
+        }
+        reloadAttach()
+        if (ok > 0) syncChanged()
+        refreshNotes()
+        val extra = if (tooBig > 0) "，$tooBig 个超过 25MB 没加" else ""
+        Toast.makeText(this, "已添加 $ok 个附件$extra", Toast.LENGTH_SHORT).show()
+    }
+
+    val btnBack = TextView(this).apply {
+        text = "‹ 返回"
+        textSize = 14f
+        setTextColor(col(R.color.primary))
+        setPadding(p(6), p(8), p(10), p(8))
+        setOnClickListener {
+            saveNow()
+            refreshNotes()
+            syncChanged()
+            dismissNoteEditor()
+        }
+    }
+    val tvBarTitle = TextView(this).apply {
+        text = if (src == null) "新建笔记" else "笔记"
+        textSize = 15f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(col(R.color.text))
+        gravity = Gravity.CENTER
+    }
+    val btnSave = TextView(this).apply {
+        text = "保存"
+        textSize = 14f
+        setTextColor(col(R.color.primary))
+        setPadding(p(10), p(8), p(6), p(8))
+        setOnClickListener {
+            saveNow()
+            refreshNotes()
+            syncChanged()
+            Toast.makeText(this@openNoteEditor, "已保存", Toast.LENGTH_SHORT).show()
+        }
+    }
+    bar.addView(btnBack)
+    bar.addView(tvBarTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    bar.addView(btnSave)
+    root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+    val sv = ScrollView(this).apply { isFillViewport = true }
+    val inner = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(p(12), p(10), p(12), p(24))
+    }
+    inner.addView(etTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    inner.addView(etBody, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = p(8)
+    })
+
+    val attachHead = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, p(12), 0, p(4))
+    }
+    attachHead.addView(TextView(this).apply {
+        text = "附件"
+        textSize = 12.5f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(col(R.color.text))
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    attachHead.addView(TextView(this).apply {
+        text = "＋ 图片"
+        textSize = 12f
+        setTextColor(col(R.color.primary))
+        setBackgroundResource(R.drawable.bg_chip)
+        setPadding(p(10), p(6), p(10), p(6))
+        setOnClickListener {
+            onNoteImagesPicked = { uris -> addUris(uris) }
+            runCatching { noteImagesLauncher.launch("image/*") }
+        }
+    })
+    attachHead.addView(TextView(this).apply {
+        text = "＋ 文件"
+        textSize = 12f
+        setTextColor(col(R.color.primary))
+        setBackgroundResource(R.drawable.bg_chip)
+        setPadding(p(10), p(6), p(10), p(6))
+        setOnClickListener {
+            onNoteFilesPicked = { uris -> addUris(uris) }
+            runCatching { noteFilesLauncher.launch(arrayOf("*/*")) }
+        }
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        leftMargin = p(8)
+    })
+    inner.addView(attachHead)
+    inner.addView(attachBox)
+    sv.addView(inner, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+    val dlg = Dialog(this)
+    dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+    dlg.setContentView(root)
+    dlg.setCanceledOnTouchOutside(false)
+    dlg.setOnDismissListener {
+        saveNow()
+        refreshNotes()
+        syncChanged()
+        noteDialog = null
+    }
+    dlg.window?.let { w ->
+        w.setBackgroundDrawable(ColorDrawable(col(R.color.bg)))
+        w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+    }
+    noteDialog = dlg
+    dlg.show()
+    reloadAttach()
+}
+
+/** 编辑界面的附件行：缩略图（图片）或后缀块，点开查看，右侧 × 删除 */
+internal fun MainActivity.noteFileRow(f: NoteFile, onChanged: () -> Unit): View {
+    val act = this
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, p(6), 0, p(6))
+    }
+    val icon = FrameLayout(this).apply {
+        setBackgroundResource(R.drawable.bg_edit)
+    }
+    val exists = runCatching { store.hasNoteFile(f.uuid) }.getOrDefault(false)
+    if (f.isImage && exists) {
+        val bmp = runCatching {
+            val opt = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(store.noteFileOf(f.uuid).absolutePath, opt)
+            var s = 1
+            while (opt.outWidth / (s * 2) >= p(44)) s *= 2
+            BitmapFactory.decodeFile(store.noteFileOf(f.uuid).absolutePath, BitmapFactory.Options().apply { inSampleSize = s })
+        }.getOrNull()
+        if (bmp != null) {
+            icon.addView(ImageView(this).apply {
+                setImageBitmap(bmp)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }, FrameLayout.LayoutParams(p(44), p(44)))
+        }
+    } else {
+        icon.addView(TextView(this).apply {
+            text = if (f.isImage) "图片" else noteExt(f.name)
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(col(R.color.primary))
+        }, FrameLayout.LayoutParams(p(44), p(44)))
+    }
+    row.addView(icon, LinearLayout.LayoutParams(p(44), p(44)))
+
+    val mid = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(p(10), 0, p(6), 0)
+    }
+    mid.addView(TextView(this).apply {
+        text = f.name
+        textSize = 12.5f
+        setTextColor(col(R.color.text))
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.MIDDLE
+    })
+    mid.addView(TextView(this).apply {
+        text = if (exists) fmtSize(f.size) + " · " + f.mime else "还没同步过来 · " + fmtSize(f.size)
+        textSize = 10f
+        setTextColor(if (exists) col(R.color.textDim) else col(R.color.warn))
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    })
+    row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+    row.addView(TextView(this).apply {
+        text = "×"
+        textSize = 15f
+        gravity = Gravity.CENTER
+        setTextColor(col(R.color.textDim))
+        setPadding(p(8), p(4), 0, p(4))
+        setOnClickListener {
+            AlertDialog.Builder(act)
+                .setMessage("删掉附件「${f.name}」？")
+                .setPositiveButton("删除") { _, _ ->
+                    store.deleteNoteFile(f.id)
+                    syncChanged()
+                    onChanged()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+    })
+    row.setOnClickListener { openNoteAttachment(f) }
+    return row
+}
+
+// ---------------- 在 App 里看附件 ----------------
+
+internal fun MainActivity.openNoteAttachment(f: NoteFile) {
+    val file = store.noteFileOf(f.uuid)
+    if (!file.exists() || file.length() <= 0L) {
+        Toast.makeText(this, "附件还没同步过来，等两台设备连上同一个 WiFi 就会自动取回", Toast.LENGTH_LONG).show()
+        return
+    }
+    when {
+        f.isImage -> showImageNote(file, f.name)
+        isTextLike(f.name, f.mime) -> showTextNote(file, f.name)
+        else -> showOtherNote(file, f)
+    }
+}
+
+internal fun MainActivity.showImageNote(f: File, name: String) {
+    // 大图先按屏幕等比降采样，避免一张 4000px 的原图直接把内存顶爆
+    val bmp = runCatching {
+        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val opt = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.absolutePath, opt)
+        var s = 1
+        while (opt.outWidth / (s * 2) >= screenW && s < 16) s *= 2
+        BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = s })
+    }.getOrNull()
+    if (bmp == null) {
+        Toast.makeText(this, "这张图打不开（可能不是图片）", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val box = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+    val dlg = Dialog(this)
+    box.addView(ImageView(this).apply {
+        setImageBitmap(bmp)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        setOnClickListener { dlg.dismiss() }
+    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    box.addView(TextView(this).apply {
+        text = name
+        textSize = 12f
+        setTextColor(Color.WHITE)
+        setPadding(p(12), p(10), p(12), p(10))
+    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.START
+    })
+    // 右上角给个明确的关闭：只看图时不一定想到按返回键
+    box.addView(TextView(this).apply {
+        text = "关闭"
+        textSize = 13f
+        setTextColor(Color.WHITE)
+        setPadding(p(14), p(10), p(14), p(10))
+        setOnClickListener { dlg.dismiss() }
+    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.END
+    })
+
+    dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+    dlg.setContentView(box)
+    dlg.window?.let { w ->
+        w.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+    dlg.show()
+}
+
+internal fun MainActivity.showTextNote(f: File, name: String) {
+    val text = runCatching {
+        val bytes = f.inputStream().use { it.readBytes() }
+        val cut = bytes.size > 400 * 1024
+        val slice = if (cut) bytes.copyOf(400 * 1024) else bytes
+        String(slice, Charsets.UTF_8) + if (cut) "\n\n…（文件较大，这里只显示前 400KB）" else ""
+    }.getOrDefault("读不出这个文件的内容")
+    val sv = ScrollView(this)
+    val tv = TextView(this).apply {
+        this.text = text
+        textSize = 12.5f
+        typeface = Typeface.MONOSPACE
+        setTextColor(col(R.color.text))
+        setTextIsSelectable(true)
+        setPadding(p(14), p(12), p(14), p(20))
+    }
+    sv.addView(tv)
+    AlertDialog.Builder(this)
+        .setTitle(name)
+        .setView(sv)
+        .setPositiveButton("关闭", null)
+        .show()
+}
+
+internal fun MainActivity.showOtherNote(f: File, nf: NoteFile) {
+    val info = "类型：${nf.mime.ifBlank { "未知" }}\n大小：${fmtSize(f.length())}\n\n这类文件 App 里不能直接预览，可以交给系统里能打开它的应用。"
+    AlertDialog.Builder(this)
+        .setTitle(nf.name)
+        .setMessage(info)
+        .setPositiveButton("用其他应用打开") { _, _ -> openNoteExternally(f, nf.mime) }
+        .setNegativeButton("关闭", null)
+        .show()
+}
+
+internal fun MainActivity.openNoteExternally(f: File, mime: String) {
+    runCatching {
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+        val it = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime.ifBlank { "*/*" })
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(it)
+    }.onFailure {
+        Toast.makeText(this, "没有能打开这种文件的应用", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** 从 content:// 里取原始文件名 */
+internal fun MainActivity.queryDisplayName(uri: Uri): String? = runCatching {
+    var name: String? = null
+    contentResolver.query(uri, null, null, null, null)?.use { c ->
+        val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (i >= 0 && c.moveToFirst()) name = c.getString(i)
+    }
+    name
+}.getOrNull()

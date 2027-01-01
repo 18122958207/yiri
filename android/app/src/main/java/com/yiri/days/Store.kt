@@ -26,7 +26,7 @@ class Store private constructor(appCtx: Context) {
 
     /** 老数据补 uuid，保证跨设备能对上同一条 */
     private fun backfillUuids() {
-        listOf("tasks", "sessions", "records").forEach { t ->
+        listOf("tasks", "sessions", "records", "notes", "note_files").forEach { t ->
             val ids = ArrayList<Long>()
             read.rawQuery("SELECT _id FROM $t WHERE uuid IS NULL OR uuid = ''", null).use { c ->
                 while (c.moveToNext()) ids.add(c.getLong(0))
@@ -349,6 +349,212 @@ class Store private constructor(appCtx: Context) {
         }
         // 由它生成的任务不动（任务已经是独立的一条），只是以后点不到原备忘
         addRecord("memo", 0, title, System.currentTimeMillis(), "删除备忘录")
+    }
+
+    // ---------------- 笔记 ----------------
+
+    /** 附件二进制目录：filesDir/notes/<uuid>，文件名就是附件 uuid，扩展名看 mime */
+    fun noteDir(): java.io.File = java.io.File(ctx.filesDir, "notes").apply { runCatching { if (!exists()) mkdirs() } }
+
+    fun noteFileOf(uuid: String): java.io.File = java.io.File(noteDir(), uuid)
+
+    fun hasNoteFile(uuid: String): Boolean =
+        uuid.isNotBlank() && runCatching { noteFileOf(uuid).let { it.exists() && it.length() > 0 } }.getOrDefault(false)
+
+    fun notes(): List<Note> {
+        val counts = HashMap<String, Int>()
+        runCatching {
+            read.rawQuery("SELECT note_uuid, COUNT(*) FROM note_files GROUP BY note_uuid", null).use { c ->
+                while (c.moveToNext()) counts[c.getString(0) ?: ""] = c.getInt(1)
+            }
+        }
+        val list = ArrayList<Note>()
+        read.rawQuery("SELECT * FROM notes ORDER BY updated_ms DESC, _id DESC", null).use { c ->
+            while (c.moveToNext()) {
+                val u = c.getString(c.getColumnIndexOrThrow("uuid")) ?: ""
+                list.add(noteOf(c, counts[u] ?: 0))
+            }
+        }
+        return list
+    }
+
+    fun noteById(id: Long): Note? {
+        if (id <= 0) return null
+        read.rawQuery("SELECT * FROM notes WHERE _id = ?", arrayOf(id.toString())).use { c ->
+            if (c.moveToFirst()) return noteOf(c, noteFiles(c.getString(c.getColumnIndexOrThrow("uuid")) ?: "").size)
+        }
+        return null
+    }
+
+    fun noteByUuid(uuid: String): Note? {
+        if (uuid.isBlank()) return null
+        read.rawQuery("SELECT * FROM notes WHERE uuid = ?", arrayOf(uuid)).use { c ->
+            if (c.moveToFirst()) return noteOf(c, noteFiles(uuid).size)
+        }
+        return null
+    }
+
+    private fun noteOf(c: Cursor, fileCount: Int = 0) = Note(
+        id = c.getLong(c.getColumnIndexOrThrow("_id")),
+        title = c.getString(c.getColumnIndexOrThrow("title")) ?: "",
+        body = c.getString(c.getColumnIndexOrThrow("body")) ?: "",
+        createdMs = c.getLong(c.getColumnIndexOrThrow("created_ms")),
+        updatedMs = c.getLong(c.getColumnIndexOrThrow("updated_ms")),
+        uuid = c.getString(c.getColumnIndexOrThrow("uuid")),
+        fileCount = fileCount
+    )
+
+    /** 新建（id=0）或修改一条笔记，返回 id */
+    fun saveNote(id: Long, title: String, body: String): Long {
+        val now = System.currentTimeMillis()
+        return if (id <= 0) {
+            val cv = ContentValues().apply {
+                put("title", title)
+                put("body", body)
+                put("created_ms", now)
+                put("updated_ms", now)
+                put("uuid", T.uuid())
+            }
+            write.insert("notes", null, seeded(cv))
+        } else {
+            val cv = ContentValues().apply {
+                put("title", title)
+                put("body", body)
+                put("updated_ms", now)
+            }
+            upd("notes", cv, "_id = ?", arrayOf(id.toString()))
+            id
+        }
+    }
+
+    /** 只挪时间戳：改附件时让这条笔记的 updated_ms 变新，同步顺序才对得上 */
+    fun touchNote(noteId: Long) {
+        runCatching {
+            val cv = ContentValues().apply { put("updated_ms", System.currentTimeMillis()) }
+            upd("notes", cv, "_id = ?", arrayOf(noteId.toString()))
+        }
+    }
+
+    fun noteFiles(noteUuid: String): List<NoteFile> {
+        val list = ArrayList<NoteFile>()
+        if (noteUuid.isBlank()) return list
+        runCatching {
+            read.rawQuery("SELECT * FROM note_files WHERE note_uuid = ? ORDER BY _id ASC", arrayOf(noteUuid)).use { c ->
+                while (c.moveToNext()) list.add(noteFileOf(c))
+            }
+        }
+        return list
+    }
+
+    private fun noteFileOf(c: Cursor) = NoteFile(
+        id = c.getLong(c.getColumnIndexOrThrow("_id")),
+        uuid = c.getString(c.getColumnIndexOrThrow("uuid")) ?: "",
+        noteUuid = c.getString(c.getColumnIndexOrThrow("note_uuid")) ?: "",
+        name = c.getString(c.getColumnIndexOrThrow("name")) ?: "",
+        mime = c.getString(c.getColumnIndexOrThrow("mime")) ?: "",
+        size = c.getLong(c.getColumnIndexOrThrow("size")),
+        createdMs = c.getLong(c.getColumnIndexOrThrow("created_ms")),
+        updatedMs = c.getLong(c.getColumnIndexOrThrow("updated_ms"))
+    )
+
+    /**
+     * 给笔记挂一个附件：二进制落到 filesDir/notes/<uuid>，表里只记元信息。
+     * 返回附件 uuid，写失败返回 null。
+     */
+    fun addNoteFile(noteId: Long, name: String, mime: String, bytes: ByteArray): String? {
+        val note = noteById(noteId) ?: return null
+        val uuid = T.uuid()
+        return runCatching {
+            noteFileOf(uuid).outputStream().use { it.write(bytes) }
+            val now = System.currentTimeMillis()
+            val cv = ContentValues().apply {
+                put("uuid", uuid)
+                put("note_uuid", note.uuid ?: "")
+                put("name", name)
+                put("mime", mime)
+                put("size", bytes.size.toLong())
+                put("created_ms", now)
+                put("updated_ms", now)
+            }
+            val rowId = write.insert("note_files", null, seeded(cv))
+            touchNote(noteId)
+            if (rowId > 0) uuid else null
+        }.getOrNull()
+    }
+
+    fun deleteNoteFile(fileId: Long) {
+        var uuid = ""
+        var noteUuid = ""
+        read.rawQuery("SELECT uuid, note_uuid FROM note_files WHERE _id = ?", arrayOf(fileId.toString())).use { c ->
+            if (c.moveToFirst()) {
+                uuid = c.getString(0) ?: ""
+                noteUuid = c.getString(1) ?: ""
+            }
+        }
+        if (uuid.isBlank()) return
+        write.delete("note_files", "_id = ?", arrayOf(fileId.toString()))
+        runCatching { noteFileOf(uuid).delete() }
+        val cv = ContentValues().apply {
+            put("uuid", uuid)
+            put("kind", "note_file")
+            put("deleted_ms", System.currentTimeMillis())
+        }
+        write.insertWithOnConflict("tombstones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        runCatching {
+            noteByUuid(noteUuid)?.let { touchNote(it.id) }
+        }
+    }
+
+    /** 删笔记：进垃圾桶，附件行与文件一起清掉（会在确认框里说明） */
+    fun deleteNote(id: Long, title: String) {
+        val note = noteById(id) ?: return
+        trashAdd("note", "notes", "_id = ?", arrayOf(id.toString()))
+        val files = noteFiles(note.uuid ?: "")
+        files.forEach { f ->
+            runCatching { noteFileOf(f.uuid).delete() }
+            val cv = ContentValues().apply {
+                put("uuid", f.uuid)
+                put("kind", "note_file")
+                put("deleted_ms", System.currentTimeMillis())
+            }
+            write.insertWithOnConflict("tombstones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            write.delete("note_files", "_id = ?", arrayOf(f.id.toString()))
+        }
+        write.delete("notes", "_id = ?", arrayOf(id.toString()))
+        val u = note.uuid ?: ""
+        if (u.isNotBlank()) {
+            val cv = ContentValues().apply {
+                put("uuid", u)
+                put("kind", "note")
+                put("deleted_ms", System.currentTimeMillis())
+            }
+            write.insertWithOnConflict("tombstones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+
+    /** 同步用：附件行在、但本机没有这份二进制 → 需要向对方要 */
+    fun missingNoteFiles(): List<String> {
+        val list = ArrayList<String>()
+        runCatching {
+            read.rawQuery("SELECT uuid FROM note_files", null).use { c ->
+                while (c.moveToNext()) {
+                    val u = c.getString(0) ?: ""
+                    if (u.isNotBlank() && !hasNoteFile(u)) list.add(u)
+                }
+            }
+        }
+        return list
+    }
+
+    /** 同步收到附件二进制后落盘并更新大小 */
+    fun saveIncomingNoteFile(uuid: String, bytes: ByteArray): Boolean {
+        if (uuid.isBlank()) return false
+        return runCatching {
+            noteFileOf(uuid).outputStream().use { it.write(bytes) }
+            val cv = ContentValues().apply { put("size", bytes.size.toLong()) }
+            write.update("note_files", cv, "uuid = ?", arrayOf(uuid))
+            true
+        }.getOrDefault(false)
     }
 
     /**
@@ -935,6 +1141,11 @@ class Store private constructor(appCtx: Context) {
                 val body = o.optString("body", "").replace("\n", " ").trim()
                 if (body.isNotBlank()) parts.add(if (body.length > 40) body.take(40) + "…" else body)
             }
+            "note" -> {
+                val body = o.optString("body", "").replace("\n", " ").trim()
+                if (body.isNotBlank()) parts.add(if (body.length > 40) body.take(40) + "…" else body)
+                parts.add("笔记")
+            }
             "session" -> {
                 val st = o.optLong("start_ms", 0L)
                 val en = o.optLong("end_ms", 0L)
@@ -1006,6 +1217,7 @@ class Store private constructor(appCtx: Context) {
         val o = JSONObject(jsonText)
         val table = when (kind) {
             "memo" -> "memos"
+            "note" -> "notes"
             "session" -> "sessions"
             "record" -> "records"
             else -> "tasks"
@@ -1269,6 +1481,17 @@ class Store private constructor(appCtx: Context) {
                 if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
             }
         }
+        // 笔记与附件（附件的增删也算数据变化，得让它进指纹）
+        runCatching {
+            read.rawQuery("SELECT IFNULL(MAX(updated_ms),0), COUNT(*) FROM notes", null).use { c ->
+                if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
+            }
+        }
+        runCatching {
+            read.rawQuery("SELECT IFNULL(MAX(updated_ms),0), COUNT(*) FROM note_files", null).use { c ->
+                if (c.moveToFirst()) { s = s * 131 + c.getLong(0); s = s * 131 + c.getLong(1) }
+            }
+        }
         return s
     }
 
@@ -1291,6 +1514,7 @@ class Store private constructor(appCtx: Context) {
         val wSess = wTask
         val wRec = wTask
         val wMemo = wTask
+        val wNote = wTask
         val wTomb = if (since > 0L) " WHERE IFNULL(deleted_ms,0) > $since" else ""
 
         val uuidMap = HashMap<Long, String>()
@@ -1399,6 +1623,42 @@ class Store private constructor(appCtx: Context) {
         }
         root.put("memos", memos)
 
+        // 笔记：正文与附件元信息。附件二进制不进 JSON（可能几 MB），
+        // 另一台收到行之后按缺失清单走 /file 端点单独拉，见 WifiSync.pullNoteFiles。
+        val notes = JSONArray()
+        read.rawQuery("SELECT * FROM notes$wNote ORDER BY _id ASC", null).use { c ->
+            while (c.moveToNext()) {
+                notes.put(JSONObject().apply {
+                    putCol(c, "uuid")
+                    putCol(c, "title")
+                    putCol(c, "body")
+                    putCol(c, "created_ms")
+                    putCol(c, "updated_ms")
+                    putCol(c, "rev")
+                    putCol(c, "rev_dev")
+                })
+            }
+        }
+        root.put("notes", notes)
+
+        val noteFiles = JSONArray()
+        read.rawQuery("SELECT * FROM note_files$wNote ORDER BY _id ASC", null).use { c ->
+            while (c.moveToNext()) {
+                noteFiles.put(JSONObject().apply {
+                    putCol(c, "uuid")
+                    putCol(c, "note_uuid")
+                    putCol(c, "name")
+                    putCol(c, "mime")
+                    putCol(c, "size")
+                    putCol(c, "created_ms")
+                    putCol(c, "updated_ms")
+                    putCol(c, "rev")
+                    putCol(c, "rev_dev")
+                })
+            }
+        }
+        root.put("note_files", noteFiles)
+
         // 删除墓碑：告诉另一台「这条是被删了」，而不是「它没有」
         val tombs = JSONArray()
         read.rawQuery("SELECT uuid, kind, deleted_ms FROM tombstones$wTomb", null).use { c ->
@@ -1446,7 +1706,9 @@ class Store private constructor(appCtx: Context) {
             "SELECT IFNULL(MAX(updated_ms),0) FROM tasks",
             "SELECT IFNULL(MAX(updated_ms),0) FROM sessions",
             "SELECT IFNULL(MAX(updated_ms),0) FROM records",
-            "SELECT IFNULL(MAX(updated_ms),0) FROM memos"
+            "SELECT IFNULL(MAX(updated_ms),0) FROM memos",
+            "SELECT IFNULL(MAX(updated_ms),0) FROM notes",
+            "SELECT IFNULL(MAX(updated_ms),0) FROM note_files"
         )) {
             runCatching {
                 read.rawQuery(q, null).use { c -> if (c.moveToFirst()) m = maxOf(m, c.getLong(0)) }
@@ -1510,6 +1772,21 @@ class Store private constructor(appCtx: Context) {
                 if (u.isNotBlank()) recByUuid[u] = c.getLong(1)
             }
         }
+        // 笔记 / 附件也按 uuid 建索引，墓碑一到就一起删（附件还要删磁盘上的二进制）
+        val noteByUuid = HashMap<String, LongArray>()   // uuid -> [_id, updated_ms]
+        read.rawQuery("SELECT _id, uuid, IFNULL(updated_ms,0) FROM notes", null).use { c ->
+            while (c.moveToNext()) {
+                val u = c.getString(1) ?: ""
+                if (u.isNotBlank()) noteByUuid[u] = longArrayOf(c.getLong(0), c.getLong(2))
+            }
+        }
+        val noteFileByUuid = HashMap<String, LongArray>()
+        read.rawQuery("SELECT _id, uuid, IFNULL(updated_ms,0) FROM note_files", null).use { c ->
+            while (c.moveToNext()) {
+                val u = c.getString(1) ?: ""
+                if (u.isNotBlank()) noteFileByUuid[u] = longArrayOf(c.getLong(0), c.getLong(2))
+            }
+        }
 
         var added = 0
         var updated = 0
@@ -1558,6 +1835,27 @@ class Store private constructor(appCtx: Context) {
                     if (rUpd != null && del >= rUpd) {
                         write.delete("records", "uuid = ?", arrayOf(uuid))
                         recByUuid.remove(uuid)
+                        removed++
+                    }
+
+                    // 笔记：对方删了这条笔记，本机跟着删（附件行与文件也清掉）
+                    val nRow = noteByUuid[uuid]
+                    if (nRow != null && del >= nRow[1]) {
+                        noteFiles(uuid).forEach { f ->
+                            runCatching { noteFileOf(f.uuid).delete() }
+                            write.delete("note_files", "uuid = ?", arrayOf(f.uuid))
+                            noteFileByUuid.remove(f.uuid)
+                        }
+                        write.delete("notes", "_id = ?", arrayOf(nRow[0].toString()))
+                        noteByUuid.remove(uuid)
+                        removed++
+                    }
+                    // 笔记附件单独删除
+                    val nfRow = noteFileByUuid[uuid]
+                    if (nfRow != null && del >= nfRow[1]) {
+                        write.delete("note_files", "_id = ?", arrayOf(nfRow[0].toString()))
+                        runCatching { noteFileOf(uuid).delete() }
+                        noteFileByUuid.remove(uuid)
                         removed++
                     }
                     val localNewer = localId != null && del < (localUpd[localId] ?: 0L)
@@ -1705,6 +2003,96 @@ class Store private constructor(appCtx: Context) {
                     added++
                 } else if (isNewer(inRev, inDev, local.rev, local.dev, incUpd, local.upd)) {
                     write.update("memos", cv, "_id = ?", arrayOf(local.id.toString()))
+                    updated++
+                }
+            }
+
+            // 笔记：同 uuid 取更新；对方删掉的按墓碑删
+            val noteLocal = HashMap<String, LocalRow>()
+            read.rawQuery(
+                "SELECT _id, uuid, IFNULL(updated_ms,0), IFNULL(rev,0), IFNULL(rev_dev,'') FROM notes", null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val u = c.getString(1) ?: ""
+                    if (u.isNotBlank()) noteLocal[u] =
+                        LocalRow(c.getLong(0), c.getLong(2), c.getLong(3), c.getString(4) ?: "")
+                }
+            }
+            val notesIn = root.optJSONArray("notes") ?: JSONArray()
+            for (i in 0 until notesIn.length()) {
+                val o = notesIn.getJSONObject(i)
+                val uuid = o.optString("uuid", "")
+                if (uuid.isBlank()) continue
+                val incUpd = o.optLong("updated_ms", o.optLong("created_ms", 0))
+                val tomb = tombMap[uuid] ?: 0L
+                if (tomb > 0 && incUpd <= tomb) continue
+                if (tomb > 0) {
+                    write.delete("tombstones", "uuid = ?", arrayOf(uuid))
+                    tombMap.remove(uuid)
+                }
+                val local = noteLocal[uuid]
+                val inRev = o.optLong("rev", 0L)
+                val inDev = o.optString("rev_dev", "")
+                val cv = ContentValues().apply {
+                    put("title", o.optString("title", ""))
+                    put("body", o.optString("body", ""))
+                    put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
+                    put("updated_ms", incUpd)
+                    put("uuid", uuid)
+                    put("rev", inRev)
+                    put("rev_dev", inDev)
+                }
+                if (local == null) {
+                    write.insert("notes", null, cv)
+                    added++
+                } else if (isNewer(inRev, inDev, local.rev, local.dev, incUpd, local.upd)) {
+                    write.update("notes", cv, "_id = ?", arrayOf(local.id.toString()))
+                    updated++
+                }
+            }
+
+            // 笔记附件：只有元信息，二进制缺了之后再由 WifiSync 按清单来拉
+            val nfLocal = HashMap<String, LocalRow>()
+            read.rawQuery(
+                "SELECT _id, uuid, IFNULL(updated_ms,0), IFNULL(rev,0), IFNULL(rev_dev,'') FROM note_files", null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val u = c.getString(1) ?: ""
+                    if (u.isNotBlank()) nfLocal[u] =
+                        LocalRow(c.getLong(0), c.getLong(2), c.getLong(3), c.getString(4) ?: "")
+                }
+            }
+            val nfIn = root.optJSONArray("note_files") ?: JSONArray()
+            for (i in 0 until nfIn.length()) {
+                val o = nfIn.getJSONObject(i)
+                val uuid = o.optString("uuid", "")
+                if (uuid.isBlank()) continue
+                val incUpd = o.optLong("updated_ms", o.optLong("created_ms", 0))
+                val tomb = tombMap[uuid] ?: 0L
+                if (tomb > 0 && incUpd <= tomb) continue
+                if (tomb > 0) {
+                    write.delete("tombstones", "uuid = ?", arrayOf(uuid))
+                    tombMap.remove(uuid)
+                }
+                val local = nfLocal[uuid]
+                val inRev = o.optLong("rev", 0L)
+                val inDev = o.optString("rev_dev", "")
+                val cv = ContentValues().apply {
+                    put("uuid", uuid)
+                    put("note_uuid", o.optString("note_uuid", ""))
+                    put("name", o.optString("name", ""))
+                    put("mime", o.optString("mime", ""))
+                    put("size", o.optLong("size", 0L))
+                    put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
+                    put("updated_ms", incUpd)
+                    put("rev", inRev)
+                    put("rev_dev", inDev)
+                }
+                if (local == null) {
+                    write.insert("note_files", null, cv)
+                    added++
+                } else if (isNewer(inRev, inDev, local.rev, local.dev, incUpd, local.upd)) {
+                    write.update("note_files", cv, "_id = ?", arrayOf(local.id.toString()))
                     updated++
                 }
             }
@@ -1865,6 +2253,8 @@ class Store private constructor(appCtx: Context) {
             db.delete("sessions", null, null)
             db.delete("records", null, null)
             db.delete("memos", null, null)
+            db.delete("notes", null, null)
+            db.delete("note_files", null, null)
 
             val tasks = root.optJSONArray("tasks") ?: JSONArray()
             for (i in 0 until tasks.length()) {
@@ -1889,6 +2279,33 @@ class Store private constructor(appCtx: Context) {
                     put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
                 }
                 db.insert("memos", null, cv)
+            }
+
+            val notesIn = root.optJSONArray("notes") ?: JSONArray()
+            for (i in 0 until notesIn.length()) {
+                val o = notesIn.getJSONObject(i)
+                val cv = ContentValues().apply {
+                    put("title", o.optString("title", ""))
+                    put("body", o.optString("body", ""))
+                    put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
+                    put("updated_ms", o.optLong("updated_ms", System.currentTimeMillis()))
+                    put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
+                }
+                db.insert("notes", null, cv)
+            }
+            val nfIn = root.optJSONArray("note_files") ?: JSONArray()
+            for (i in 0 until nfIn.length()) {
+                val o = nfIn.getJSONObject(i)
+                val cv = ContentValues().apply {
+                    put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
+                    put("note_uuid", o.optString("note_uuid", ""))
+                    put("name", o.optString("name", ""))
+                    put("mime", o.optString("mime", ""))
+                    put("size", o.optLong("size", 0L))
+                    put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
+                    put("updated_ms", o.optLong("updated_ms", System.currentTimeMillis()))
+                }
+                db.insert("note_files", null, cv)
             }
 
             val sessions = root.optJSONArray("sessions") ?: JSONArray()
@@ -1928,7 +2345,7 @@ class Store private constructor(appCtx: Context) {
                 db.insert("records", null, cv)
             }
             db.setTransactionSuccessful()
-            return "导入完成：${tasks.length()} 个任务、${sessions.length()} 条计时、${records.length()} 条记录"
+            return "导入完成：${tasks.length()} 个任务、${sessions.length()} 条计时、${records.length()} 条记录、${notesIn.length()} 条笔记"
         } finally {
             db.endTransaction()
         }

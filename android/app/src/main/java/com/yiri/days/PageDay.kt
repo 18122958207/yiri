@@ -570,8 +570,8 @@ internal fun MainActivity.blockInfo(b: TimelineView.Block) {
         if (!task.note.isNullOrBlank()) msg.append("\n备注：").append(task.note)
         val fromMemo = if (task.memoId > 0) store.memoById(task.memoId) else null
         if (fromMemo != null) {
-            msg.append("\n📝 来自备忘：").append(fromMemo.title.ifBlank { "（无标题）" })
-            msg.append("\n（点这段文字可以跳回备忘）")
+            msg.append("\n📝 来自分组任务：").append(fromMemo.title.ifBlank { "（无标题）" })
+            msg.append("\n（点这段文字可以跳回分组任务）")
         }
         val dp = { v: Float -> Ui.dp(this, v).toInt() }
         val box = LinearLayout(this).apply {

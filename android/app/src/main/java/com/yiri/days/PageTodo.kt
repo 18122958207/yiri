@@ -432,7 +432,7 @@ internal fun MainActivity.applyTagToSel(tag: String) {
 
 internal fun MainActivity.todoMenu(t: Task) {
         val items = ArrayList(listOf("修改", "删除"))
-        if (t.memoId > 0) items.add("定位到备忘")
+        if (t.memoId > 0) items.add("定位到分组任务")
         AlertDialog.Builder(this)
             .setTitle(t.title)
             .setItems(items.toTypedArray()) { _, which ->

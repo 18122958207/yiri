@@ -411,7 +411,7 @@ internal fun MainActivity.buildSettings() {
 
         addSection("数据")
         addCard().also { c ->
-            addRow(c, "垃圾桶", "删掉的任务 / 备忘 / 计时可找回 · 留 30 天", "trash") { showTrash() }
+            addRow(c, "垃圾桶", "删掉的任务 / 分组任务 / 笔记 / 计时可找回 · 留 30 天", "trash") { showTrash() }
             addRow(c, "本机自动备份", "每天一份 · 留 7 天", "auto_bak") { showBackups() }
             addRow(c, "立刻备份一份", "", "bak_now") {
                 Thread {
@@ -432,7 +432,7 @@ internal fun MainActivity.buildSettings() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.15.4", "ver") { about() }
+            addRow(c, "版本", "3.15.5", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -516,7 +516,7 @@ internal fun MainActivity.showTrash() {
         if (list.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle("垃圾桶")
-                .setMessage("垃圾桶是空的。\n删掉的任务、备忘、计时和一日记录会先放到这里，可以在 30 天内找回。")
+                .setMessage("垃圾桶是空的。\n删掉的任务、分组任务、笔记、计时和一日记录会先放到这里，可以在 30 天内找回。")
                 .setPositiveButton("知道了", null)
                 .show()
             return
@@ -532,7 +532,8 @@ internal fun MainActivity.showTrash() {
                 isClickable = true
             }
             val kindText = when (item.kind) {
-                "memo" -> "备忘"
+                "memo" -> "分组任务"
+                "note" -> "笔记"
                 "session" -> "计时"
                 "record" -> "记录"
                 else -> "任务"

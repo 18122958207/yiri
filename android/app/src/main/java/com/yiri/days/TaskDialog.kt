@@ -89,12 +89,12 @@ object TaskDialog {
         }
         renderTagChips()
 
-        // 这条任务是从某条备忘拖出来的：给一个跳回去的入口
+        // 这条任务是从某个分组任务拖出来的：给一个跳回去的入口
         if (src != null && src.memoId > 0 && onLocateMemo != null) {
             val memo = runCatching { store.memoById(src.memoId) }.getOrNull()
             if (memo != null) {
                 tvMemoLink.visibility = android.view.View.VISIBLE
-                tvMemoLink.text = "📝 来自备忘「${memo.title.ifBlank { "（无标题）" }}」 · 点这里跳过去"
+                tvMemoLink.text = "📝 来自分组任务「${memo.title.ifBlank { "（无标题）" }}」 · 点这里跳过去"
                 tvMemoLink.setOnClickListener {
                     dlgRef?.dismiss()
                     onLocateMemo.invoke(src.memoId)
