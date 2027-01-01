@@ -11,8 +11,8 @@ android {
         applicationId "com.yiri.days"
         minSdk 26
         targetSdk 34
-        versionCode 102
-        versionName "3.38.0"
+        versionCode 103
+        versionName "3.39.0"
     }
 
     buildTypes {

@@ -38,6 +38,7 @@ class DiaryActivity : AppCompatActivity() {
         private const val STATE_SETUP = 0
         private const val STATE_LOCK = 1
         private const val STATE_LIST = 2
+        private const val STATE_COMPOSE = 3
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -268,7 +269,7 @@ class DiaryActivity : AppCompatActivity() {
     private fun showList() {
         state = STATE_LIST
         unlocked = true
-        setTop("日记", { openEditor(null) }, { showChangePassword() })
+        setTop("日记", { openCompose(null) }, { showChangePassword() })
         content.removeAllViews()
         val list = store.list()
         if (list.isEmpty()) {
@@ -280,17 +281,55 @@ class DiaryActivity : AppCompatActivity() {
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             return
         }
+        val accent = Prefs.accentColor(this)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(4), dp(12), dp(24))
+            setPadding(dp(12), dp(10), dp(14), dp(24))
         }
         for (e in list) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            // 左侧：日期 + 时间
+            val date = T.dateOf(e.createdMs)
+            val dateCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.END
+                setPadding(0, dp(2), dp(8), 0)
+            }
+            dateCol.addView(TextView(this).apply {
+                text = String.format(java.util.Locale.US, "%02d-%02d", date.monthValue, date.dayOfMonth)
+                textSize = 12f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(col(R.color.textDim))
+            })
+            dateCol.addView(TextView(this).apply {
+                text = T.fmtTime(e.createdMs)
+                textSize = 11f
+                setTextColor(col(R.color.textDim))
+                setPadding(0, dp(1), 0, 0)
+            })
+            row.addView(dateCol, LinearLayout.LayoutParams(dp(50), ViewGroup.LayoutParams.WRAP_CONTENT))
+
+            // 中间：时间轴线 + 圆点
+            val axis = FrameLayout(this)
+            axis.addView(View(this).apply {
+                setBackgroundColor(col(R.color.line))
+            }, FrameLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL))
+            axis.addView(View(this).apply {
+                background = round(accent, 100f)
+            }, FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(4)
+            })
+            row.addView(axis, LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.MATCH_PARENT))
+
+            // 右侧：日记内容卡片
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = ContextCompat.getDrawable(this@DiaryActivity, R.drawable.bg_card)
-                setPadding(dp(14), dp(12), dp(14), dp(12))
+                setPadding(dp(13), dp(11), dp(13), dp(11))
                 isClickable = true
-                setOnClickListener { openEditor(e) }
+                setOnClickListener { openCompose(e) }
             }
             if (!e.readable) {
                 card.addView(TextView(this).apply {
@@ -298,100 +337,159 @@ class DiaryActivity : AppCompatActivity() {
                     textSize = 14f
                     setTextColor(col(R.color.textDim))
                 })
+            } else {
+                if (e.title.isNotBlank()) {
+                    card.addView(TextView(this).apply {
+                        text = e.title
+                        textSize = 15.5f
+                        setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(col(R.color.text))
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                }
+                if (e.content.isNotBlank()) {
+                    card.addView(TextView(this).apply {
+                        text = e.content
+                        textSize = 14.5f
+                        setTextColor(col(R.color.text))
+                        maxLines = 5
+                        ellipsize = TextUtils.TruncateAt.END
+                        setLineSpacing(0f, 1.25f)
+                        setPadding(0, if (e.title.isNotBlank()) dp(4) else 0, 0, 0)
+                    })
+                }
             }
-            if (e.title.isNotBlank()) {
-                card.addView(TextView(this).apply {
-                    text = e.title
-                    textSize = 16f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(col(R.color.text))
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                })
-            }
-            card.addView(TextView(this).apply {
-                text = T.fmtDateOnly(e.createdMs) + " " + T.fmtTime(e.createdMs)
-                textSize = 11.5f
-                setTextColor(col(R.color.textDim))
-                setPadding(0, dp(2), 0, dp(4))
+            row.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
             })
-            if (e.content.isNotBlank()) {
-                card.addView(TextView(this).apply {
-                    text = e.content
-                    textSize = 14f
-                    setTextColor(col(R.color.text))
-                    maxLines = 6
-                    ellipsize = TextUtils.TruncateAt.END
-                    setLineSpacing(0f, 1.2f)
-                })
-            }
-            box.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
         }
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         sv.addView(box)
         content.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    private fun openEditor(entry: DiaryEntry?) {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-        }
+    /** 发表页：类似朋友圈，顶部「取消 / 发表」，大块文字输入，标题可选 */
+    internal fun openCompose(entry: DiaryEntry?) {
+        state = STATE_COMPOSE
+        unlocked = true
         val titleEt = EditText(this).apply {
-            hint = "标题"
-            textSize = 16f
+            hint = "标题（可选）"
+            textSize = 18f
             setSingleLine(true)
+            background = null
+            setPadding(0, 0, 0, 0)
             setText(entry?.title ?: "")
             setTextColor(col(R.color.text))
             setHintTextColor(col(R.color.textDim))
+            setTypeface(typeface, Typeface.BOLD)
         }
         val bodyEt = EditText(this).apply {
-            hint = "正文"
-            textSize = 15f
-            minLines = 6
-            maxLines = 12
+            hint = "这一刻的想法…"
+            textSize = 16f
+            minLines = 8
+            maxLines = 30
             gravity = Gravity.TOP
+            background = null
+            setPadding(0, 0, 0, 0)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             setText(entry?.content ?: "")
             setTextColor(col(R.color.text))
             setHintTextColor(col(R.color.textDim))
+            setLineSpacing(0f, 1.35f)
         }
-        box.addView(titleEt)
-        box.addView(bodyEt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        val builder = AlertDialog.Builder(this)
-            .setTitle(if (entry == null) "写日记" else "编辑日记")
-            .setView(box)
-            .setPositiveButton("保存", null)
-            .setNegativeButton("取消", null)
-        if (entry != null) builder.setNeutralButton("删除", null)
-        val dlg = builder.create()
-        dlg.show()
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        fun publish() {
             val t = titleEt.text.toString().trim()
             val c = bodyEt.text.toString().trim()
             if (t.isEmpty() && c.isEmpty()) {
-                Toast.makeText(this, "内容为空", Toast.LENGTH_SHORT).show()
-            } else {
-                if (entry == null) store.add(t, c) else store.update(entry.id, t, c)
-                SyncRouter.request(this, Store.of(this))
-                dlg.dismiss()
-                showList()
+                Toast.makeText(this, "写点什么吧", Toast.LENGTH_SHORT).show()
+                return
             }
+            if (entry == null) store.add(t, c) else store.update(entry.id, t, c)
+            SyncRouter.request(this, Store.of(this))
+            showList()
         }
+        topBar.removeAllViews()
+        topBar.addView(TextView(this).apply {
+            text = "取消"
+            textSize = 15f
+            setTextColor(col(R.color.textDim))
+            setPadding(dp(2), dp(6), dp(14), dp(6))
+            isClickable = true
+            setOnClickListener { showList() }
+        })
+        topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        topBar.addView(TextView(this).apply {
+            text = "发表"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+            background = round(Prefs.accentColor(this@DiaryActivity), dp(8).toFloat())
+            setPadding(dp(16), dp(6), dp(16), dp(6))
+            isClickable = true
+            setOnClickListener { publish() }
+        })
+        content.removeAllViews()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(24))
+        }
+        box.addView(titleEt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        box.addView(bodyEt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(14)
+        })
         if (entry != null) {
-            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                AlertDialog.Builder(this)
-                    .setTitle("删除这篇日记？")
-                    .setPositiveButton("删除") { _, _ ->
-                        store.delete(entry.id)
-                        SyncRouter.request(this, Store.of(this))
-                        dlg.dismiss()
-                        showList()
-                    }
-                    .setNegativeButton("取消", null)
-                    .show()
+            val foot = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(20), 0, 0)
             }
+            foot.addView(TextView(this).apply {
+                text = T.fmtDateOnly(entry.createdMs) + " " + T.fmtTime(entry.createdMs)
+                textSize = 12f
+                setTextColor(col(R.color.textDim))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            foot.addView(TextView(this).apply {
+                text = "删除"
+                textSize = 13.5f
+                setTextColor(col(R.color.warn))
+                setPadding(dp(8), dp(4), dp(2), dp(4))
+                isClickable = true
+                setOnClickListener {
+                    AlertDialog.Builder(this@DiaryActivity)
+                        .setTitle("删除这篇日记？")
+                        .setPositiveButton("删除") { _, _ ->
+                            store.delete(entry.id)
+                            SyncRouter.request(this@DiaryActivity, Store.of(this@DiaryActivity))
+                            showList()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                }
+            })
+            box.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        sv.addView(box)
+        content.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    /** 测试用：跳过锁屏直接进列表 */
+    internal fun previewUnlockedForTest() {
+        unlocked = true
+        afterUnlock()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (state == STATE_COMPOSE) {
+            showList()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     private fun showChangePassword() {
