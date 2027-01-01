@@ -24,7 +24,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.18.0")
+    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.19.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -184,32 +184,126 @@ class ShotTest {
         idle(1)
         shotScreen(act.window.decorView, "3-一日页-周视图")
 
-        // ---- 任务页两列 ----
+        // ---- 任务页：两列 + 新任务条 ----
         act.reviewWeek = false
         act.switchPage(MainActivity.Page.TREE)
         idle(2)
         val rows = taskRowViews
         println("TASK rows=${rows.size} rowChildren=${rows.values.firstOrNull()?.let { (it as LinearLayout).childCount }}")
-        // 找两个列的列宽
         runCatching {
-            val wrap = (rows.values.first().parent as LinearLayout)
-            val cols = (wrap.parent as LinearLayout)
-            println("COLS ${cols.childCount} w0=${cols.getChildAt(0).width} w1=${cols.getChildAt(1).width} rows0=${(cols.getChildAt(0) as LinearLayout).childCount} rows1=${(cols.getChildAt(1) as LinearLayout).childCount}")
+            val group = rows.values.first().parent as LinearLayout
+            val colsWrap = group.parent.parent as LinearLayout
+            println("COLS ${colsWrap.childCount} w0=${colsWrap.getChildAt(0).width} w1=${colsWrap.getChildAt(1).width} groups0=${(colsWrap.getChildAt(0) as LinearLayout).childCount} groups1=${(colsWrap.getChildAt(1) as LinearLayout).childCount}")
         }.onFailure { println("COLS FAIL $it") }
-        shotScreen(act.window.decorView, "4-任务页-两列")
+        shotScreen(act.window.decorView, "4-任务页-两列新任务条")
 
-        // 点第一行的「+」：应弹出新建子任务
+        // 任务条里：箭头 28×36dp 的可点区域、右侧顺序是 待 / +、没有那行状态小字
         runCatching {
-            val row = rows.values.first() as LinearLayout
-            val plus = row.getChildAt(3)
-            val id = rows.keys.first()
+            val r0 = rows.values.first() as LinearLayout
+            val arrow = r0.findViewWithTag<View>("arrow")
+            val tags = (0 until r0.childCount).map { r0.getChildAt(it).tag?.toString() ?: "" }
+            println("ROW arrowW=${arrow?.width} arrowH=${arrow?.height} childTags=$tags")
+        }.onFailure { println("ROW FAIL $it") }
+
+        // ---- 右滑完成 / 再右滑取消 ----
+        runCatching {
+            fun swipeRow(title: String) {
+                val tk = taskRowTasks.values.first { it.title.contains(title) }
+                val v = taskRowViews[tk.id]!!
+                val loc = IntArray(2)
+                v.getLocationOnScreen(loc)
+                val x0 = loc[0] + v.width / 4f
+                val y0 = loc[1] + v.height / 2f
+                val t0 = android.os.SystemClock.uptimeMillis()
+                act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x0, y0, 0))
+                act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 30, android.view.MotionEvent.ACTION_MOVE, x0 + 140, y0, 0))
+                println("SWIPE mid translationX=${v.translationX}")
+                act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_MOVE, x0 + 280, y0, 0))
+                act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 90, android.view.MotionEvent.ACTION_UP, x0 + 280, y0, 0))
+                idle(1)
+            }
+            val target = taskRowTasks.values.first { it.title.contains("高数") }
+            val before = Store.of(ctx).getTask(target.id)?.done
+            swipeRow("高数")
+            val mid = Store.of(ctx).getTask(target.id)?.done
+            println("SWIPE done before=$before afterFirst=$mid")
+        }.onFailure { println("SWIPE FAIL $it") }
+        idle(1)
+        shotScreen(act.window.decorView, "5-任务页-右滑完成与绿色进度")
+        runCatching {
+            val target = taskRowTasks.values.first { it.title.contains("高数") }
+            val v = taskRowViews[target.id]!!
+            val loc = IntArray(2); v.getLocationOnScreen(loc)
+            val x0 = loc[0] + v.width / 4f; val y0 = loc[1] + v.height / 2f
+            val t0 = android.os.SystemClock.uptimeMillis()
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x0, y0, 0))
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 40, android.view.MotionEvent.ACTION_MOVE, x0 + 280, y0, 0))
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 80, android.view.MotionEvent.ACTION_UP, x0 + 280, y0, 0))
+            idle(1)
+            println("SWIPE2 undo done=${Store.of(ctx).getTask(target.id)?.done}")
+        }.onFailure { println("SWIPE2 FAIL $it") }
+
+        // ---- 长按拖动：拖进另一条任务里 = 变成它的子任务 ----
+        runCatching {
+            val src = taskRowTasks.values.first { it.title.startsWith("信号与系统") }
+            val dst = taskRowTasks.values.first { it.title.startsWith("专业课") }
+            val sv = taskRowViews[src.id]!!
+            val dv = taskRowViews[dst.id]!!
+            val ls = IntArray(2); sv.getLocationOnScreen(ls)
+            val ld = IntArray(2); dv.getLocationOnScreen(ld)
+            println("LOC src=$ls..${sv.width}x${sv.height} dst=$ld..${dv.width}x${dv.height}")
+            val t0 = android.os.SystemClock.uptimeMillis()
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, ls[0] + sv.width / 2f, ls[1] + sv.height / 2f, 0))
+            idle(1)
+            println("DRAG started=${taskDrag?.title} ghost=${taskDragGhost?.visibility} hint=${taskDragHint?.text}")
+            val mx = ld[0] + dv.width / 2f
+            val my = ld[1] + dv.height / 2f
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 400, android.view.MotionEvent.ACTION_MOVE, mx, my, 0))
+            idle(1)
+            println("DRAG kind=$taskDragKind target=$taskDragTargetId hint=${taskDragHint?.text} line=${taskDragLine?.visibility}")
+            shotScreen(act.window.decorView, "6-任务页-长按拖动变成子任务")
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 500, android.view.MotionEvent.ACTION_UP, mx, my, 0))
+            idle(1)
+            println("DRAG child parent=${Store.of(ctx).getTask(src.id)?.parentId} expected=${dst.id}")
+        }.onFailure { println("DRAG FAIL $it") }
+        idle(1)
+        shotScreen(act.window.decorView, "7-任务页-拖成子任务后同框")
+
+        // ---- 长按拖动：拖到两任务之间 = 调顺序 ----
+        runCatching {
+            val src = taskRowTasks.values.first { it.title.startsWith("错题") }
+            val dst = taskRowTasks.values.first { it.title.startsWith("英语 · 二轮") }
+            val sv = taskRowViews[src.id]!!
+            val dv = taskRowViews[dst.id]!!
+            val ls = IntArray(2); sv.getLocationOnScreen(ls)
+            val ld = IntArray(2); dv.getLocationOnScreen(ld)
+            val t0 = android.os.SystemClock.uptimeMillis()
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, ls[0] + sv.width / 2f, ls[1] + sv.height / 2f, 0))
+            idle(1)
+            // 放到 dst 上边缘外 2dp：两行之间
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 400, android.view.MotionEvent.ACTION_MOVE, ld[0] + dv.width / 2f, ld[1] - 6f, 0))
+            idle(1)
+            println("DRAG2 kind=$taskDragKind hint=${taskDragHint?.text} line=${taskDragLine?.visibility}")
+            shotScreen(act.window.decorView, "8-任务页-长按拖动调顺序")
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 500, android.view.MotionEvent.ACTION_UP, ld[0] + dv.width / 2f, ld[1] - 6f, 0))
+            idle(1)
+            val flat = Store.of(ctx).flattenBodies(Store.of(ctx).bodiesOrdered()).map { it.first.title }
+            println("DRAG2 order=${flat.take(6)} srcBeforeDst=${flat.indexOf(src.title) < flat.indexOf(dst.title)} parent=${Store.of(ctx).getTask(src.id)?.parentId}")
+        }.onFailure { println("DRAG2 FAIL $it") }
+
+        // ---- 点「+」：新建子任务并保存 ----
+        runCatching {
+            val rows2 = taskRowViews
+            val row = rows2.values.first() as LinearLayout
+            val plus = row.findViewWithTag<View>("plus")
+            val id = rows2.keys.first()
             plus.performClick()
             idle(1)
             val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog()
             println("PLUS click taskId=$id dialogShowing=${dlg?.isShowing}")
             if (dlg != null && dlg.isShowing) {
-                shotDialogCenter(act.window.decorView, dlg.window!!.decorView, "5-任务页-点加号添加子任务")
-                        val edits = ArrayList<android.widget.EditText>()
+                shotDialogCenter(act.window.decorView, dlg.window!!.decorView, "9-任务页-点加号添加子任务")
+                val edits = ArrayList<android.widget.EditText>()
                 fun collect(v: View) {
                     if (v is android.widget.EditText) edits.add(v)
                     if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))

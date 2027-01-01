@@ -1494,10 +1494,13 @@ class MainActivity : AppCompatActivity() {
             }
             return true
         }
-        // 任务页长按（自己计时，不依赖 View 的 long click）
+        // 任务页：长按拖动（自己计时，不依赖 View 的 long click）+ 从左到右滑任务条完成/取消完成
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 pendingBody = null
+                taskSwipe = null
+                taskSwipeView = null
+                taskSwipeActive = false
                 handler.removeCallbacks(bodyLp)
                 if (page == Page.TREE) {
                     val hit = taskRowAt(ev.rawX, ev.rawY)
@@ -1506,10 +1509,18 @@ class MainActivity : AppCompatActivity() {
                         bodyDownX = ev.rawX
                         bodyDownY = ev.rawY
                         handler.postDelayed(bodyLp, 320)
+                        taskSwipeStart(hit, ev.rawX, ev.rawY)
                     }
                 }
             }
             android.view.MotionEvent.ACTION_MOVE -> {
+                if (taskDrag == null && taskSwipe != null) {
+                    if (taskSwipeMove(ev.rawX, ev.rawY)) {
+                        pendingBody = null
+                        handler.removeCallbacks(bodyLp)
+                        return true
+                    }
+                }
                 val p = pendingBody
                 if (p != null && taskDrag == null) {
                     val d = Math.hypot((ev.rawX - bodyDownX).toDouble(), (ev.rawY - bodyDownY).toDouble())
@@ -1519,9 +1530,19 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+            android.view.MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(bodyLp)
                 pendingBody = null
+                if (taskSwipe != null) {
+                    val wasActive = taskSwipeActive
+                    taskSwipeEnd(true)
+                    if (wasActive) return true
+                }
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(bodyLp)
+                pendingBody = null
+                if (taskSwipe != null) taskSwipeEnd(false)
             }
         }
 

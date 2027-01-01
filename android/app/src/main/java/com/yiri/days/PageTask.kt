@@ -1,5 +1,6 @@
 package com.yiri.days
 
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -28,17 +29,65 @@ internal val taskCollapsed = HashSet<Long>()
 internal val taskRowViews = LinkedHashMap<Long, View>()
 internal val taskRowTasks = HashMap<Long, Task>()
 internal val taskRowLevels = HashMap<Long, Int>()
+internal val taskGroupViews = HashMap<Long, View>()
 
+// 长按拖动：→ 指到哪里 — 任务之间 = 调顺序，任务里面 = 变成它的子任务
 internal var taskDrag: Task? = null
-internal var taskDragStartLevel = 0
-internal var taskDragLevel = 0
-internal var taskDragPrevId: Long = -1
 internal var taskDragDownX = 0f
 internal var taskDragDownY = 0f
-internal var taskDragStartColLeft = Float.NaN
-internal var taskDragGhost: TextView? = null
-internal var taskDragHi: View? = null
 internal var taskDragMoved = false
+internal var taskDragGhost: TextView? = null
+internal var taskDragHint: TextView? = null
+internal var taskDragLine: View? = null
+internal var taskDragHi: View? = null
+internal var taskDragKind = 0          // 0 无 / 1 调顺序 / 2 变子任务 / 3 不可放
+internal var taskDragTargetId = -1L
+internal var taskDragInsertIndex = -1
+internal var taskDragLevel = 0
+
+// 从左到右滑任务条 = 完成 / 取消完成
+internal var taskSwipe: Task? = null
+internal var taskSwipeView: View? = null
+internal var taskSwipeStartX = 0f
+internal var taskSwipeStartY = 0f
+internal var taskSwipeDx = 0f
+internal var taskSwipeActive = false
+
+/** 任务条：卡片白底由外层分组提供；这里只负责按子任务完成比例从左到右铺一层淡绿 */
+internal class TaskRowView(ctx: Context) : LinearLayout(ctx) {
+    var progress = 0f
+        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+    /** 分组卡片的第一行 / 最后一行：绿色填充要跟着卡片圆角裁掉两个角 */
+    var roundTop = false
+    var roundBottom = false
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x6622A06B }
+    private val clip = android.graphics.Path()
+    private val rr = 14f * resources.displayMetrics.density
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setWillNotDraw(false)
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        if (progress > 0f && width > 0 && height > 0) {
+            val radii = floatArrayOf(
+                if (roundTop) rr else 0f, if (roundTop) rr else 0f,
+                if (roundTop) rr else 0f, if (roundTop) rr else 0f,
+                if (roundBottom) rr else 0f, if (roundBottom) rr else 0f,
+                if (roundBottom) rr else 0f, if (roundBottom) rr else 0f
+            )
+            clip.reset()
+            clip.addRoundRect(android.graphics.RectF(0f, 0f, width * progress, height.toFloat()), radii, android.graphics.Path.Direction.CW)
+            val save = canvas.save()
+            canvas.clipPath(clip)
+            canvas.drawPaint(fill)
+            canvas.restoreToCount(save)
+        }
+    }
+}
 
 // ---------------------------------------------------------------- 列表
 
@@ -48,14 +97,14 @@ internal fun MainActivity.refreshTaskPage() {
     taskRowViews.clear()
     taskRowTasks.clear()
     taskRowLevels.clear()
+    taskGroupViews.clear()
 
     val bodies = store.bodiesOrdered()
     val byParent = bodies.groupBy { it.parentId }
     val order = compareBy<Task>({ it.done }, { it.ord }, { it.createdMs })
 
-    // 两列：按每支子树的可见行数尽量分得一样高
     val cols = Array(2) { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
-    val wrap = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    val wrap = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
     wrap.addView(cols[0], LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = p(4) })
     wrap.addView(cols[1], LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = p(4) })
     box.addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -65,15 +114,43 @@ internal fun MainActivity.refreshTaskPage() {
         return 1 + (byParent[id] ?: emptyList()).sumOf { countRows(it.id) }
     }
 
-    fun addRows(t: Task, level: Int, target: LinearLayout) {
+    // 一棵树（根任务 + 展开的子任务）放在同一张卡片框里
+    fun addRows(t: Task, level: Int, group: LinearLayout) {
         val kids = byParent[t.id] ?: emptyList()
+        if (group.childCount > 0) {
+            group.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { marginStart = p(10) }
+                setBackgroundColor(ContextCompat.getColor(this@refreshTaskPage, R.color.line))
+            })
+        }
         val row = taskRow(t, level, kids.isNotEmpty())
-        target.addView(row)
+        group.addView(row)
         taskRowViews[t.id] = row
         taskRowTasks[t.id] = t
         taskRowLevels[t.id] = level
         if (kids.isNotEmpty() && !taskCollapsed.contains(t.id)) {
-            kids.sortedWith(order).forEach { addRows(it, level + 1, target) }
+            kids.sortedWith(order).forEach { addRows(it, level + 1, group) }
+        }
+    }
+
+    fun addGroup(root: Task, col: LinearLayout) {
+        val group = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@refreshTaskPage, R.drawable.bg_card)
+            clipToOutline = true
+        }
+        val glp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        glp.topMargin = p(3)
+        glp.bottomMargin = p(3)
+        group.layoutParams = glp
+        col.addView(group)
+        taskGroupViews[root.id] = group
+        addRows(root, 0, group)
+        // 第一行 / 最后一行标上圆角，绿色进度填充好跟着卡片圆角裁切
+        val rowKids = (0 until group.childCount).map { group.getChildAt(it) }.filterIsInstance<TaskRowView>()
+        if (rowKids.isNotEmpty()) {
+            rowKids.first().roundTop = true
+            rowKids.last().roundBottom = true
         }
     }
 
@@ -86,22 +163,37 @@ internal fun MainActivity.refreshTaskPage() {
     var prefix = 0
     for (i in 0 until roots.size) {
         prefix += sizes[i]
-        val restCount = totalRows - prefix
-        val m = maxOf(prefix, restCount)
+        val m = maxOf(prefix, totalRows - prefix)
         if (m < bestMax) {
             bestMax = m
             split = i + 1
         }
     }
-    roots.forEachIndexed { i, root ->
-        addRows(root, 0, cols[if (i < split) 0 else 1])
-    }
+    roots.forEachIndexed { i, root -> addGroup(root, cols[if (i < split) 0 else 1]) }
 
     findViewById<TextView>(R.id.tvTaskEmpty).visibility =
         if (bodies.isEmpty()) View.VISIBLE else View.GONE
     findViewById<TextView>(R.id.tvTreeSub).text =
-        if (bodies.isEmpty()) "点右下角 ＋ 新建；任务卡右侧 ＋ 加子任务"
-        else "${bodies.count { !it.done }} 项未完成 · 共 ${bodies.size} 项 · 长按可拖动"
+        if (bodies.isEmpty()) "点右下角 ＋ 新建；任务条右侧 ＋ 加子任务"
+        else "${bodies.count { !it.done }} 项未完成 · 共 ${bodies.size} 项 · 长按拖动 · 右滑完成"
+}
+
+/** 子任务完成比例：有子任务按叶子算（完成的叶子 / 全部叶子），叶子任务自己完成算 1 */
+internal fun MainActivity.taskProgress(t: Task): Float {
+    if (t.done) return 1f
+    val kids = store.childrenOf(t.id)
+    if (kids.isEmpty()) return 0f
+    fun stat(x: Task): IntArray {
+        val c = store.childrenOf(x.id)
+        if (c.isEmpty()) return intArrayOf(if (x.done) 1 else 0, 1)
+        val out = intArrayOf(0, 0)
+        c.forEach { s -> val q = stat(s); out[0] += q[0]; out[1] += q[1] }
+        return out
+    }
+    var d = 0
+    var n = 0
+    kids.forEach { val q = stat(it); d += q[0]; n += q[1] }
+    return if (n <= 0) 0f else d.toFloat() / n
 }
 
 private fun MainActivity.taskRow(t: Task, level: Int, hasKids: Boolean): View {
@@ -109,99 +201,62 @@ private fun MainActivity.taskRow(t: Task, level: Int, hasKids: Boolean): View {
     val dim = ContextCompat.getColor(this, R.color.textDim)
     val text = ContextCompat.getColor(this, R.color.text)
 
-    val row = LinearLayout(this)
-    row.orientation = LinearLayout.HORIZONTAL
-    row.gravity = Gravity.CENTER_VERTICAL
-    // 两列布局每列只有半屏宽，缩进收紧一点
-    row.setPadding(p(4) + p(6) * level.coerceAtMost(4), p(6), p(4), p(6))
-    row.background = ContextCompat.getDrawable(this, R.drawable.bg_card)
-    val lp = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-    )
-    lp.topMargin = p(3)
-    lp.bottomMargin = p(3)
-    row.layoutParams = lp
+    val row = TaskRowView(this)
+    row.progress = taskProgress(t)
+    row.setPadding(p(2) + p(8) * level.coerceAtMost(5), p(6), p(5), p(6))
 
-    // 折叠箭头（没有子任务也占位，标题对齐）
+    // 左侧折叠箭头：符号和可点区域都加大（28 × 36dp）
     val arrow = TextView(this)
-    arrow.textSize = 10f
+    arrow.tag = "arrow"
+    arrow.textSize = 15f
     arrow.gravity = Gravity.CENTER
-    arrow.setTextColor(dim)
-    arrow.text = if (!hasKids) "" else if (taskCollapsed.contains(t.id)) "▸" else "▾"
-    arrow.layoutParams = LinearLayout.LayoutParams(p(12), p(20))
+    arrow.setTextColor(if (hasKids) accent else dim)
+    arrow.text = if (!hasKids) "" else if (taskCollapsed.contains(t.id)) "▶" else "▼"
+    arrow.layoutParams = LinearLayout.LayoutParams(p(28), p(36))
     if (hasKids) arrow.setOnClickListener {
         if (taskCollapsed.contains(t.id)) taskCollapsed.remove(t.id) else taskCollapsed.add(t.id)
         refreshTaskPage()
     }
     row.addView(arrow)
 
-    // 左侧色条：优先级
-    val bar = View(this)
-    val blp = LinearLayout.LayoutParams(p(3), p(18))
-    blp.marginEnd = p(4)
-    bar.layoutParams = blp
-    bar.setBackgroundColor(if (t.done) dim else Ui.prioColor(this, t.prio))
-    row.addView(bar)
-
-    // 标题 + 说明
-    val col = LinearLayout(this)
-    col.orientation = LinearLayout.VERTICAL
-    col.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    // 标题（不再显示安排状态 / 子任务进度那行小字）
     val title = TextView(this)
     title.text = t.title
-    title.textSize = 12.5f
+    title.textSize = 13f
     title.setTextColor(if (t.done) dim else text)
     title.typeface = Typeface.DEFAULT_BOLD
     if (t.done) title.paintFlags = title.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-    title.maxLines = 2
+    title.maxLines = 3
     title.ellipsize = android.text.TextUtils.TruncateAt.END
-    col.addView(title)
-    val sub = TextView(this)
-    sub.text = bodySubText(t)
-    sub.textSize = 9.5f
-    sub.setTextColor(if (t.done) dim else accent)
-    sub.isSingleLine = true
-    sub.ellipsize = android.text.TextUtils.TruncateAt.END
-    col.addView(sub)
-    row.addView(col)
+    title.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    row.addView(title)
 
-    fun sideBtn(label: String, size: Float, color: Int): TextView {
+    fun sideBtn(label: String, size: Float, color: Int, tagName: String): TextView {
         val tv = TextView(this)
         tv.text = label
+        tv.tag = tagName
         tv.textSize = size
         tv.gravity = Gravity.CENTER
         tv.setTextColor(color)
         tv.background = ContextCompat.getDrawable(this, R.drawable.bg_chip)
-        val blp2 = LinearLayout.LayoutParams(p(18), p(21))
-        blp2.marginStart = p(1)
-        tv.layoutParams = blp2
+        val lp = LinearLayout.LayoutParams(p(26), p(26))
+        lp.marginStart = p(3)
+        tv.layoutParams = lp
         return tv
     }
 
-    // ＋：给这条任务加子任务
-    val btnAddSub = sideBtn("+", 12.5f, accent)
+    // 右侧只剩「待」和「+」（完成/取消完成改为从左到右滑任务条）
+    val btnTodo = sideBtn("待", 11f, ContextCompat.getColor(this, R.color.primary), "todo")
+    btnTodo.setOnClickListener { pushBodyToToday(t) }
+    row.addView(btnTodo)
+
+    val btnAddSub = sideBtn("+", 16f, accent, "plus")
     btnAddSub.typeface = Typeface.DEFAULT_BOLD
     btnAddSub.setOnClickListener {
         taskCollapsed.remove(t.id)
         showTaskEditor(null, t.id)
     }
     row.addView(btnAddSub)
-
-    // 待
-    val btnTodo = sideBtn("待", 10f, ContextCompat.getColor(this, R.color.primary))
-    btnTodo.setOnClickListener { pushBodyToToday(t) }
-    row.addView(btnTodo)
-
-    // ✓
-    val btnDone = sideBtn(
-        "✓", 11f,
-        if (t.done) Color.WHITE else ContextCompat.getColor(this, R.color.doneGreen)
-    )
-    btnDone.background = ContextCompat.getDrawable(
-        this, if (t.done) R.drawable.bg_chip_sel else R.drawable.bg_chip
-    )
-    btnDone.setOnClickListener { toggleBodyDone(t) }
-    row.addView(btnDone)
 
     row.setOnClickListener { taskRowMenu(t) }
     return row
@@ -380,156 +435,277 @@ internal fun MainActivity.deleteBodyAsk(t: Task) {
         .show()
 }
 
-// ---------------------------------------------------------------- 拖动排序 / 改层级
+// ---------------------------------------------------------------- 长按拖动（→ 指落点）
 
-internal fun MainActivity.taskRowAt(rawX: Float, rawY: Float): Task? {
+private data class TaskRowHit(
+    val id: Long, val task: Task, val view: View,
+    val l: Int, val t: Int, val r: Int, val b: Int
+)
+
+private fun MainActivity.taskRowHits(): List<TaskRowHit> {
+    val out = ArrayList<TaskRowHit>()
     val loc = IntArray(2)
     for ((id, v) in taskRowViews) {
         if (v.width <= 0 || v.height <= 0 || v.visibility != View.VISIBLE) continue
         v.getLocationOnScreen(loc)
-        if (rawX >= loc[0] && rawX <= loc[0] + v.width && rawY >= loc[1] && rawY <= loc[1] + v.height) {
-            return taskRowTasks[id]
-        }
+        val tk = taskRowTasks[id] ?: continue
+        out.add(TaskRowHit(id, tk, v, loc[0], loc[1], loc[0] + v.width, loc[1] + v.height))
+    }
+    return out
+}
+
+internal fun MainActivity.taskRowAt(rawX: Float, rawY: Float): Task? {
+    for (h in taskRowHits()) {
+        if (rawX >= h.l && rawX <= h.r && rawY >= h.t && rawY <= h.b) return h.task
     }
     return null
 }
 
-internal fun MainActivity.beginTaskDrag(t: Task, x: Float, y: Float) {
-    taskDrag = t
-    taskDragStartLevel = taskRowLevels[t.id] ?: 0
-    taskDragLevel = taskDragStartLevel
-    taskDragDownX = x
-    taskDragDownY = y
-    taskDragPrevId = -1
-    taskDragMoved = false
-    taskDragStartColLeft = Float.NaN
-    taskRowViews[t.id]?.let { v ->
-        val l = IntArray(2)
-        v.getLocationOnScreen(l)
-        taskDragStartColLeft = l[0].toFloat()
-    }
-    val g = ensureTaskGhost()
-    g.visibility = View.VISIBLE
-    g.text = t.title
-    g.translationX = x - g.width / 2f
-    g.translationY = y - g.height / 2f
-    runCatching { findViewById<ViewGroup>(R.id.svTask).requestDisallowInterceptTouchEvent(true) }
+private fun MainActivity.rootOffset(): IntArray {
+    val l = IntArray(2)
+    findViewById<View>(R.id.root).getLocationOnScreen(l)
+    return l
 }
 
-internal fun MainActivity.ensureTaskGhost(): TextView {
-    taskDragGhost?.let { return it }
-    val v = TextView(this)
-    v.textSize = 12f
-    v.typeface = Typeface.DEFAULT_BOLD
-    v.setTextColor(ContextCompat.getColor(this, R.color.primary))
-    v.setBackgroundResource(R.drawable.bg_float)
-    v.setPadding(p(14), p(8), p(14), p(8))
-    v.elevation = p(8).toFloat()
-    findViewById<ViewGroup>(R.id.root).addView(
-        v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+internal fun MainActivity.ensureTaskDragViews() {
+    val root = findViewById<ViewGroup>(R.id.root)
+    if (taskDragGhost == null) {
+        val g = TextView(this).apply {
+            text = "→"
+            textSize = 24f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Prefs.accentColor(this@ensureTaskDragViews))
+            setPadding(p(10), p(2), p(10), p(4))
+            background = ContextCompat.getDrawable(this@ensureTaskDragViews, R.drawable.bg_card)
+            elevation = p(10).toFloat()
+            visibility = View.GONE
+        }
+        root.addView(g, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        taskDragGhost = g
+    }
+    if (taskDragHint == null) {
+        val h = TextView(this).apply {
+            textSize = 10.5f
+            setTextColor(ContextCompat.getColor(this@ensureTaskDragViews, R.color.floatText))
+            setPadding(p(10), p(5), p(10), p(5))
+            background = ContextCompat.getDrawable(this@ensureTaskDragViews, R.drawable.bg_float)
+            elevation = p(12).toFloat()
+            visibility = View.GONE
+        }
+        root.addView(h, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        taskDragHint = h
+    }
+    if (taskDragLine == null) {
+        val ln = View(this).apply {
+            setBackgroundColor(Prefs.accentColor(this@ensureTaskDragViews))
+            elevation = p(8).toFloat()
+            visibility = View.GONE
+        }
+        root.addView(ln, ViewGroup.LayoutParams(p(100), p(3)))
+        taskDragLine = ln
+    }
+}
+
+private fun MainActivity.measureOnce(v: View) {
+    v.measure(
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
     )
-    taskDragGhost = v
-    return v
+}
+
+private fun MainActivity.placeDragHint(x: Float, y: Float, o: IntArray) {
+    val hint = taskDragHint ?: return
+    measureOnce(hint)
+    val hw = hint.measuredWidth
+    val rootW = findViewById<View>(R.id.root).width
+    val maxTx = (rootW - hw - p(6)).toFloat().coerceAtLeast(p(6).toFloat())
+    hint.translationX = (x - o[0] - hw / 2f).coerceIn(p(6).toFloat(), maxTx)
+    hint.translationY = y - o[1] + p(26).toFloat()
+}
+
+internal fun MainActivity.beginTaskDrag(t: Task, x: Float, y: Float) {
+    taskDrag = t
+    taskDragDownX = x
+    taskDragDownY = y
+    taskDragMoved = false
+    taskDragKind = 0
+    taskDragTargetId = -1L
+    taskDragInsertIndex = -1
+    taskDragLevel = 0
+    // 一旦开始长按拖动，取消滑动勾选的候选
+    taskSwipe = null
+    taskSwipeView = null
+    taskSwipeActive = false
+
+    ensureTaskDragViews()
+    val o = rootOffset()
+    taskDragGhost?.let { g ->
+        g.visibility = View.VISIBLE
+        measureOnce(g)
+        g.translationX = x - o[0] - g.measuredWidth / 2f
+        g.translationY = y - o[1] - g.measuredHeight / 2f
+    }
+    taskDragHint?.let { h ->
+        h.text = "拖到任务之间排序 · 拖进任务内变子任务"
+        h.visibility = View.VISIBLE
+        placeDragHint(x, y, o)
+    }
+    taskDragLine?.visibility = View.GONE
+    taskDragHi?.background = null
+    taskDragHi = null
+    runCatching { findViewById<ViewGroup>(R.id.svTask).requestDisallowInterceptTouchEvent(true) }
 }
 
 internal fun MainActivity.moveTaskDrag(x: Float, y: Float) {
     val t = taskDrag ?: return
-    if (abs(x - taskDragDownX) > p(6) || abs(y - taskDragDownY) > p(6)) taskDragMoved = true
-    taskDragGhost?.let {
-        it.translationX = x - it.width / 2f
-        it.translationY = y - it.height / 2f
+    if (abs(x - taskDragDownX) > p(4) || abs(y - taskDragDownY) > p(4)) taskDragMoved = true
+    val o = rootOffset()
+    taskDragGhost?.let { g ->
+        g.translationX = x - o[0] - g.measuredWidth / 2f
+        g.translationY = y - o[1] - g.measuredHeight / 2f
     }
     // 靠边自动滚
-    val sv = findViewById<ScrollView>(R.id.svTask) ?: return
-    val loc = IntArray(2)
-    sv.getLocationOnScreen(loc)
-    val edge = p(56)
-    when {
-        y < loc[1] + edge -> sv.scrollBy(0, -p(8))
-        y > loc[1] + sv.height - edge -> sv.scrollBy(0, p(8))
-    }
-
-    // 目标位置：两列布局，先看手指落在哪一列，再在这一列里找「第一行中心在手指下方的那一行」
-    // 用扁平顺序里的前一棵根任务来落位（插入到那一支后面）
-    val rowsNow = ArrayList<Pair<Long, View>>()
-    for ((id, v) in taskRowViews) {
-        if (v.width <= 0 || v.height <= 0 || v.visibility != View.VISIBLE) continue
-        rowsNow.add(id to v)
-    }
-    // 指针所在列：离手指水平距离最近的那一行的左边界
-    var colLeft = 0f
-    var bestDx = Float.MAX_VALUE
-    for ((_, v) in rowsNow) {
-        val l = IntArray(2)
-        v.getLocationOnScreen(l)
-        val dx = abs(x - (l[0] + v.width / 2f))
-        if (dx < bestDx) {
-            bestDx = dx
-            colLeft = l[0].toFloat()
+    val sv = findViewById<ScrollView>(R.id.svTask)
+    if (sv != null) {
+        val loc = IntArray(2)
+        sv.getLocationOnScreen(loc)
+        val edge = p(56)
+        when {
+            y < loc[1] + edge -> sv.scrollBy(0, -p(8))
+            y > loc[1] + sv.height - edge -> sv.scrollBy(0, p(8))
         }
     }
-    // 目标层级：同一列里左右拖动改层级（每 24dp 一级）；拖到另一列时跟随落点那一行所在层级
-    val step = p(12).toFloat().coerceAtLeast(1f) * 2f
-    val sameCol = taskDragStartColLeft.isNaN() || abs(colLeft - taskDragStartColLeft) <= p(8)
-    var crossColLevel = taskDragStartLevel
-    // 这一列里的行，按从上到下排
-    val colRows = rowsNow.map { (id, v) ->
-        val l = IntArray(2)
-        v.getLocationOnScreen(l)
-        Triple(id, v, l)
-    }.filter { abs(it.third[0] - colLeft) < p(4) }
-        .sortedBy { it.third[1] }
 
-    // 扁平顺序（去掉被拖动的那一支）
-    val flatIds = store.flattenBodies(store.bodiesOrdered()).map { it.first.id }
-        .filter { it != t.id && !isInSubtree(t.id, it) }
-    // 某一行的最上层祖先（根任务）
-    fun rootOf(id: Long): Long {
-        var cur = id
-        var guard = 0
-        while (guard++ < 64) {
-            val c = store.getTask(cur) ?: return cur
-            if (c.parentId == 0L) return c.id
-            cur = c.parentId
+    val hits = taskRowHits()
+    val all = store.bodiesOrdered()
+    val flat = store.flattenBodies(all)
+    val subIds = subtreeIdsOf(t.id, all)
+    val rest = flat.filter { it.first.id !in subIds }
+
+    // 手指在哪一列
+    val colLefts = hits.map { it.l }.distinct().sorted()
+    var chosen: List<TaskRowHit> = emptyList()
+    if (hits.isNotEmpty()) {
+        var bestCol = colLefts.first()
+        var bestD = Float.MAX_VALUE
+        for (cl in colLefts) {
+            val inCol = hits.filter { it.l == cl }
+            val x0 = inCol.minOf { it.l }.toFloat()
+            val x1 = inCol.maxOf { it.r }.toFloat()
+            val d = when {
+                x < x0 -> x0 - x
+                x > x1 -> x - x1
+                else -> 0f
+            }
+            if (d < bestD) {
+                bestD = d
+                bestCol = cl
+            }
         }
-        return cur
+        chosen = hits.filter { it.l == bestCol }.sortedBy { it.t }
     }
 
-    var hi: View? = null
-    var beforeRoot: Long = -1
-    var lastRoot: Long = -1
-    var hitId: Long = -1
-    for ((id, v, l) in colRows) {
-        if (id == t.id || isInSubtree(t.id, id)) continue
-        if (y < l[1] + v.height / 2) {
-            hi = v
-            hitId = id
-            beforeRoot = rootOf(id)
-            break
+    var kind = 3
+    var targetId = -1L
+    var insertIdx = -1
+    var newLevel = 0
+    var hintText = "拖到任务之间排序 · 拖进任务内变子任务"
+    var gapY = -1f
+    var gapX0 = 0
+    var gapX1 = 0
+    var hiView: View? = null
+
+    // → 落在某一行范围内 = 变成该任务的子任务（自己或自己的子孙不能放）
+    val inside = chosen.firstOrNull { y >= it.t + p(1) && y <= it.b - p(1) }
+    if (inside != null) {
+        if (inside.id == t.id || subIds.contains(inside.id)) {
+            kind = 3
+            hintText = "不能放到自己或子任务里面"
+        } else {
+            val lv = taskRowLevels[inside.id] ?: 0
+            val i = rest.indexOfFirst { it.first.id == inside.id }
+            if (i >= 0) {
+                var j = i + 1
+                while (j < rest.size && rest[j].second > lv) j++
+                kind = 2
+                targetId = inside.id
+                insertIdx = j
+                newLevel = lv + 1
+                hintText = "松手：成为「${inside.task.title}」的子任务"
+                hiView = inside.view
+            }
         }
-        lastRoot = rootOf(id)
+    } else if (chosen.isNotEmpty()) {
+        // 在两个任务之间 / 最上面 / 最下面 = 调整顺序
+        var before: TaskRowHit? = null
+        var aboveLast: TaskRowHit? = null
+        for (h in chosen) {
+            if (y < h.t) {
+                before = h
+                break
+            }
+            aboveLast = h
+        }
+        if (before != null) {
+            val lv = taskRowLevels[before.id] ?: 0
+            val i = rest.indexOfFirst { it.first.id == before.id }
+            if (i >= 0) {
+                kind = 1
+                targetId = before.id
+                insertIdx = i
+                newLevel = lv
+                hintText = "松手：排到「${before.task.title}」前面"
+                gapY = before.t - p(2).toFloat()
+                gapX0 = before.l
+                gapX1 = before.r
+            }
+        } else if (aboveLast != null) {
+            val rootId = rootOfTask(aboveLast.id)
+            val lv = taskRowLevels[rootId] ?: 0
+            val i = rest.indexOfFirst { it.first.id == rootId }
+            if (i >= 0) {
+                var j = i + 1
+                while (j < rest.size && rest[j].second > lv) j++
+                kind = 1
+                targetId = rootId
+                insertIdx = j
+                newLevel = lv
+                hintText = "松手：放到「${aboveLast.task.title}」后面"
+                gapY = aboveLast.b + p(1).toFloat()
+                gapX0 = aboveLast.l
+                gapX1 = aboveLast.r
+            }
+        }
     }
-    var prev: Long = -1
-    if (hi != null) {
-        val i = flatIds.indexOf(beforeRoot)
-        prev = if (i > 0) flatIds[i - 1] else -1L
-    } else {
-        prev = lastRoot
+
+    taskDragKind = kind
+    taskDragTargetId = targetId
+    taskDragInsertIndex = insertIdx
+    taskDragLevel = newLevel
+
+    // 高亮（变子任务时框住目标行）/ 插入线（调顺序时画在两行之间）
+    if (taskDragHi !== hiView) {
+        taskDragHi?.background = null
+        taskDragHi = hiView
+        hiView?.background = ContextCompat.getDrawable(this, R.drawable.bg_chip_sel)
     }
-    if (!sameCol) {
-        crossColLevel = if (hitId > 0) (taskRowLevels[hitId] ?: 0) else 0
+    val line = taskDragLine
+    if (line != null) {
+        if (kind == 1 && gapY >= 0f) {
+            line.visibility = View.VISIBLE
+            val lp = line.layoutParams
+            lp.width = (gapX1 - gapX0).coerceAtLeast(p(40))
+            lp.height = p(3)
+            line.layoutParams = lp
+            line.translationX = (gapX0 - o[0]).toFloat()
+            line.translationY = gapY - o[1]
+        } else {
+            line.visibility = View.GONE
+        }
     }
-    taskDragLevel = if (sameCol) {
-        (taskDragStartLevel + ((x - taskDragDownX) / step)).toInt().coerceIn(0, taskDragStartLevel + 3)
-    } else {
-        crossColLevel.coerceIn(0, 6)
-    }
-    taskDragPrevId = prev
-    if (taskDragHi !== hi) {
-        taskDragHi?.setBackgroundResource(R.drawable.bg_card)
-        hi?.setBackgroundColor(0x33FFFFFF or (Prefs.accentColor(this) and 0x00FFFFFF))
-        taskDragHi = hi
-    }
+    taskDragHint?.text = hintText
+    placeDragHint(x, y, o)
 }
 
 internal fun MainActivity.endTaskDrag(x: Float, y: Float) {
@@ -538,60 +714,61 @@ internal fun MainActivity.endTaskDrag(x: Float, y: Float) {
         clearTaskDrag()
         return
     }
-    val prevId = taskDragPrevId
-    val level = taskDragLevel
+    val kind = taskDragKind
+    val idx = taskDragInsertIndex
+    val lv = taskDragLevel
     clearTaskDrag()
-    applyTaskDrop(t, prevId, level)
+    if ((kind == 1 || kind == 2) && idx >= 0) applyTaskMove(t, idx, lv)
 }
 
 internal fun MainActivity.cancelTaskDrag() = clearTaskDrag()
 
 private fun MainActivity.clearTaskDrag() {
     taskDrag = null
+    taskDragKind = 0
+    taskDragTargetId = -1L
+    taskDragInsertIndex = -1
+    taskDragLevel = 0
     taskDragGhost?.visibility = View.GONE
-    taskDragHi?.setBackgroundResource(R.drawable.bg_card)
+    taskDragHint?.visibility = View.GONE
+    taskDragLine?.visibility = View.GONE
+    taskDragHi?.background = null
     taskDragHi = null
     runCatching { findViewById<ViewGroup>(R.id.svTask).requestDisallowInterceptTouchEvent(false) }
 }
 
-private fun MainActivity.isInSubtree(rootId: Long, id: Long): Boolean {
+private fun MainActivity.rootOfTask(id: Long): Long {
     var cur = id
     var guard = 0
-    while (cur > 0 && guard++ < 64) {
-        val c = store.getTask(cur) ?: return false
-        if (c.parentId == rootId) return true
+    while (guard++ < 64) {
+        val c = store.getTask(cur) ?: return cur
+        if (c.parentId == 0L) return c.id
         cur = c.parentId
     }
-    return false
+    return cur
 }
 
-/** 落点：把拖动的那一支插到 prevId 那一支后面，层级按 level 算 */
-private fun MainActivity.applyTaskDrop(t: Task, prevId: Long, level: Int) {
+private fun subtreeIdsOf(rootId: Long, all: List<Task>): HashSet<Long> {
+    val out = HashSet<Long>()
+    fun rec(id: Long) {
+        if (!out.add(id)) return
+        all.filter { it.parentId == id }.forEach { rec(it.id) }
+    }
+    rec(rootId)
+    return out
+}
+
+/** 把拖动的那一支插到 rest 扁平表里的 insertIndex 处，整体平移到 level 层，再整棵树写回 */
+private fun MainActivity.applyTaskMove(t: Task, insertIndex: Int, level: Int) {
     val all = store.bodiesOrdered()
     val flat = store.flattenBodies(all)
-    val subtreeIds = HashSet<Long>()
-    fun collect(id: Long) {
-        subtreeIds.add(id)
-        all.filter { it.parentId == id }.forEach { collect(it.id) }
-    }
-    collect(t.id)
-    val rest = flat.filter { it.first.id !in subtreeIds }
-    val moving = flat.filter { it.first.id in subtreeIds }
+    val subIds = subtreeIdsOf(t.id, all)
+    val rest = flat.filter { it.first.id !in subIds }
+    val moving = flat.filter { it.first.id in subIds }
     if (moving.isEmpty()) return
     val rootLevel = moving.first().second
     val shift = level - rootLevel
-
-    var insertAt = 0
-    if (prevId > 0) {
-        val i = rest.indexOfFirst { it.first.id == prevId }
-        if (i >= 0) {
-            val lv = rest[i].second
-            var j = i + 1
-            while (j < rest.size && rest[j].second > lv) j++
-            insertAt = j
-        }
-    }
-    val at = insertAt.coerceIn(0, rest.size)
+    val at = insertIndex.coerceIn(0, rest.size)
     val newFlat = ArrayList<Pair<Task, Int>>()
     newFlat.addAll(rest.subList(0, at))
     moving.forEach { newFlat.add(it.first to (it.second + shift).coerceAtLeast(0)) }
@@ -601,8 +778,8 @@ private fun MainActivity.applyTaskDrop(t: Task, prevId: Long, level: Int) {
     val stack = ArrayList<Pair<Int, Long>>()
     val ordCount = HashMap<Long, Int>()
     val pairs = ArrayList<Triple<Long, Long, Int>>()
-    newFlat.forEach { (task, lv) ->
-        val l = if (lv < 0) 0 else lv
+    newFlat.forEach { (task, lv0) ->
+        val l = if (lv0 < 0) 0 else lv0
         while (stack.isNotEmpty() && stack.last().first >= l) stack.removeAt(stack.size - 1)
         val parent = if (l == 0) 0L else stack.lastOrNull()?.second ?: 0L
         stack.add(l to task.id)
@@ -626,6 +803,56 @@ internal fun Store.flattenBodies(all: List<Task>): List<Pair<Task, Int>> {
     }
     rec(0L, 0)
     return out
+}
+
+// ---------------------------------------------------------------- 滑动勾选（从左到右滑任务条）
+
+internal fun MainActivity.taskSwipeStart(t: Task, x: Float, y: Float) {
+    taskSwipe = t
+    taskSwipeView = taskRowViews[t.id]
+    taskSwipeStartX = x
+    taskSwipeStartY = y
+    taskSwipeDx = 0f
+    taskSwipeActive = false
+}
+
+/** 返回 true = 这一下手势归滑动勾选，不再传给下面的列表/点击 */
+internal fun MainActivity.taskSwipeMove(x: Float, y: Float): Boolean {
+    val t = taskSwipe ?: return false
+    val dx = x - taskSwipeStartX
+    val dy = y - taskSwipeStartY
+    if (!taskSwipeActive) {
+        if (dx > p(10) && abs(dx) > abs(dy) * 1.2f) {
+            taskSwipeActive = true
+            pendingBody = null
+            handler.removeCallbacks(bodyLp)
+        } else {
+            return false
+        }
+    }
+    taskSwipeDx = dx
+    val v = taskSwipeView
+    if (v != null) {
+        val max = (v.width * 0.42f).coerceAtLeast(p(60).toFloat())
+        v.translationX = dx.coerceIn(0f, max)
+        v.alpha = 1f - 0.12f * (v.translationX / max)
+    }
+    return true
+}
+
+internal fun MainActivity.taskSwipeEnd(commit: Boolean) {
+    val t = taskSwipe ?: return
+    val dx = taskSwipeDx
+    taskSwipeView?.let {
+        it.translationX = 0f
+        it.alpha = 1f
+    }
+    val active = taskSwipeActive && commit && dx > p(64)
+    taskSwipe = null
+    taskSwipeView = null
+    taskSwipeActive = false
+    taskSwipeDx = 0f
+    if (active) toggleBodyDone(t)
 }
 
 // ---------------------------------------------------------------- 新建 / 修改弹窗
