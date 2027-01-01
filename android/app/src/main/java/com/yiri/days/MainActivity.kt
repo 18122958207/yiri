@@ -948,9 +948,9 @@ class MainActivity : AppCompatActivity() {
             return c
         }
         val endClock = if (u.endMin >= 1440) clock(0) else clock(u.endMin)
-        val msg = "应用：${u.label}\n设备：${u.deviceName.ifBlank { "未知设备" }}\n时间：${clock(u.startMin)}–$endClock\n时长：${T.fmtMinutes(u.durMin)}"
+        val msg = "时间：${clock(u.startMin)}–$endClock\n时长：${T.fmtMinutes(u.durMin)}"
         androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(u.label)
+            .setTitle(u.displayLabel)
             .setMessage(msg)
             .setPositiveButton("好", null)
             .show()

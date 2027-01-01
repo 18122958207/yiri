@@ -53,7 +53,11 @@ class TimelineView @JvmOverloads constructor(
         val device: String,
         val deviceName: String = "",
         val durMin: Int = 0
-    )
+    ) {
+        /** 时间轴上统一显示为「app·设备」，用设备名区分两台设备上的同一应用 */
+        val displayLabel: String
+            get() = label + "·" + deviceName.ifBlank { "未知设备" }
+    }
 
     var usage: List<UsageBar> = emptyList()
         set(v) {
@@ -662,7 +666,7 @@ class TimelineView @JvmOverloads constructor(
             val old = subPaint.textSize
             if (rect.width() < dp(76f)) subPaint.textSize = dp(9.5f)
             val avail = (rect.width() - dp(9f)).coerceAtLeast(dp(8f))
-            val txt = TextUtils.ellipsize(u.label, subPaint, avail, TextUtils.TruncateAt.END).toString()
+            val txt = TextUtils.ellipsize(u.displayLabel, subPaint, avail, TextUtils.TruncateAt.END).toString()
             canvas.save()
             canvas.clipRect(rect.left + dp(4f), rect.top, rect.right - dp(2f), rect.bottom + dp(2f))
             subPaint.color = inkOf(u.color)

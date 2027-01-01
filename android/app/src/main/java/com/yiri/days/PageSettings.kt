@@ -550,8 +550,8 @@ internal fun MainActivity.buildSettings() {
         addSection("关于")
         addCard().also { c ->
             val ver = runCatching {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "3.28.0"
-            }.getOrDefault("3.28.0")
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "3.28.1"
+            }.getOrDefault("3.28.1")
             addRow(c, "版本", ver, "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }

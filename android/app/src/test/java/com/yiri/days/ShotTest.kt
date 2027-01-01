@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.28.0")
+    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.28.1")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -201,7 +201,10 @@ class ShotTest {
         idle(1)
 
         val bars = act.usageBarsForDay(day)
-        println("BARS for day: " + bars.joinToString { "${it.label}[${it.startMin}-${it.endMin}](${it.durMin}m) dev=${it.deviceName}" })
+        println("BARS for day: " + bars.joinToString { "${it.displayLabel}[${it.startMin}-${it.endMin}](${it.durMin}m) dev=${it.deviceName}" })
+        val usageLabelOk = bars.isNotEmpty() && bars.all { it.displayLabel == it.label + "·" + it.deviceName } &&
+            bars.any { it.displayLabel == "微信·$dn" } && bars.any { it.displayLabel == "一日·$dn" }
+        println("CHECK 时间轴应用使用显示为app·设备 = $usageLabelOk")
         val barsNext = act.usageBarsForDay(day + T.DAY)
         println("BARS next day: " + barsNext.joinToString { "${it.label}[${it.startMin}-${it.endMin}]" })
         val ok = bars.any { it.label == "微信" && it.startMin == 18 * 60 + 30 && it.endMin == 19 * 60 + 12 } &&
@@ -839,7 +842,7 @@ class ShotTest {
             }
         }.onFailure { println("FLOAT FAIL $it") }
 
-        println("SUMMARY collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk keepUi=$keepUiOk")
+        println("SUMMARY collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk keepUi=$keepUiOk usageLabel=$usageLabelOk")
         org.junit.Assert.assertTrue("任务页默认收起", collapseOk)
         org.junit.Assert.assertTrue("信息框里完成 + 周期信息", menuDoneOk && cycleInfoOk)
         org.junit.Assert.assertTrue("已完成子任务折成一行", doneGroupOk)
