@@ -31,6 +31,11 @@ import kotlin.math.max
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        /** 从悬浮窗点进来时带上：进门就定位到「现在该做什么」 */
+        const val EXTRA_FOCUS_NOW = "focus_now"
+    }
+
     private enum class Page { TODO, TREE, MEMO, REVIEW, SETTINGS }
 
     private lateinit var store: Store
@@ -369,6 +374,47 @@ class MainActivity : AppCompatActivity() {
 
         val focus = intent.getLongExtra("focus_task", 0L)
         if (focus > 0) handler.postDelayed({ focusTask(focus) }, 300)
+        if (intent?.getBooleanExtra(EXTRA_FOCUS_NOW, false) == true) {
+            handler.postDelayed({ jumpToNow() }, 450)
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent?) {
+        super.onNewIntent(intent)
+        if (intent == null) return
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_FOCUS_NOW, false)) {
+            handler.postDelayed({ jumpToNow() }, 160)
+        }
+    }
+
+    /** 从悬浮窗点进来：回到今天、切到待办页，并对准「现在应该做什么」 */
+    private fun jumpToNow() {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val todayStart = T.dayStart(now)
+            if (day != todayStart) {
+                day = todayStart
+                refresh()
+            }
+            switchPage(Page.TODO)
+            val today = runCatching { store.tasksOfDay(day) }.getOrDefault(emptyList())
+            val cur = today.firstOrNull { t ->
+                val s = t.startMs
+                s != null && !t.done && now >= s && now < s + t.durMin * 60000L
+            }
+            val nxt = today.asSequence()
+                .filter { !it.done }
+                .filter { (it.startMs ?: 0L) > now }
+                .minByOrNull { it.startMs ?: Long.MAX_VALUE }
+            val target = cur ?: nxt
+            if (target?.startMs != null) {
+                locateTask(target)
+            } else {
+                scrollToNow()
+                Toast.makeText(this, "这一会儿没有安排，先跳到此刻", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun bind() {
@@ -3429,6 +3475,7 @@ class MainActivity : AppCompatActivity() {
                         FloatNow.sync(this, store)
                         syncTimerFloat()
                         safeBuildSettings()
+                        Toast.makeText(this, "已开启，回到桌面就能看到悬浮窗", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -3672,7 +3719,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.7", "ver") { about() }
+            addRow(c, "版本", "3.8", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -4042,7 +4089,8 @@ class MainActivity : AppCompatActivity() {
         runCatching { NowNotify.update(this, store) }
         runCatching { startAutoSync() }
         runCatching { startLanSync() }
-        // 从「授权悬浮窗」返回时这里会把窗口补上
+        // 从「授权悬浮窗」返回时这里会把窗口补上；App 在前台时浮窗本身就收起
+        FloatNow.appForeground = true
         runCatching { FloatNow.sync(this, store) }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
@@ -4054,6 +4102,9 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(fastTick)
+        // 退到后台，把浮窗放回来
+        FloatNow.appForeground = false
+        runCatching { FloatNow.sync(this, store) }
         runCatching {
             val f = File(filesDir, "auto_backup.json")
             f.outputStream().use { store.exportJson(it) }

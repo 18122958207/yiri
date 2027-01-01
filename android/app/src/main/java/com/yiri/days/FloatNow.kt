@@ -119,9 +119,27 @@ object FloatNow {
 
     fun isShown() = shown
 
+    /** 从浮窗跳进 App 后，先按住几秒别再弹出来，避免刚收起又出现 */
+    private var muteUntil = 0L
+
+    /** App 自己在前台时浮窗没意义：收起；退到后台（onPause 里 sync）再自动回来 */
+    var appForeground = false
+
+    fun mute(ms: Long) {
+        muteUntil = System.currentTimeMillis() + ms
+    }
+
     fun sync(c: Context, s: Store) {
         appCtx = c.applicationContext
         store = s
+        if (appForeground) {
+            hide()
+            return
+        }
+        if (System.currentTimeMillis() < muteUntil) {
+            hide()
+            return
+        }
         if (Prefs.floatOn(c) && canDraw(c)) show(c) else hide()
     }
 
@@ -158,8 +176,11 @@ object FloatNow {
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = if (sx >= 0) sx else dm.widthPixels - (240 * d).toInt()
-            y = if (sy >= 0) sy else (90 * d).toInt()
+            // 存下来的位置可能来自胶囊贴边状态，按卡片尺寸收敛一下，别让卡片露出屏幕
+            val maxX = (dm.widthPixels - 200 * d).toInt().coerceAtLeast(0)
+            val maxY = (dm.heightPixels - 120 * d).toInt().coerceAtLeast(0)
+            x = (if (sx >= 0) sx else dm.widthPixels - (240 * d).toInt()).coerceIn(0, maxX)
+            y = (if (sy >= 0) sy else (90 * d).toInt()).coerceIn(0, maxY)
         }
         anchorX = params!!.x
         anchorY = params!!.y
@@ -251,17 +272,7 @@ object FloatNow {
             setTextColor(ContextCompat.getColor(c, R.color.primary))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
-        val close = TextView(c).apply {
-            text = "×"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            background = roundBg(0xFFEDEFF3.toInt(), 20f * d)
-            layoutParams = LinearLayout.LayoutParams((36 * d).toInt(), (36 * d).toInt())
-            setOnClickListener { toPill() }
-        }
         topRow.addView(tagView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        topRow.addView(close)
         card!!.addView(topRow)
 
         cardTimerBox = LinearLayout(c).apply {
@@ -292,11 +303,11 @@ object FloatNow {
         card!!.addView(subView)
 
         val hint = TextView(c).apply {
-            text = "点一下放大 · 长按可拖动"
+            text = "点一下放大 · 拖到屏幕边缘收成胶囊"
             textSize = 9f
             setTextColor(ContextCompat.getColor(c, R.color.textDim))
             alpha = 0.7f
-            setPadding(0, (3 * d).toInt(), 0, 0)
+            setPadding(0, (4 * d).toInt(), 0, 0)
         }
         card!!.addView(hint)
 
@@ -457,6 +468,16 @@ object FloatNow {
         btns.addView(b3, lp((6 * d).toInt()))
         big!!.addView(btns)
 
+        // 底部小提示：从面板底部往上滑就收起
+        big!!.addView(TextView(c).apply {
+            text = "↑ 从底部上滑收起"
+            textSize = 9.5f
+            gravity = Gravity.CENTER
+            alpha = 0.6f
+            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setPadding(0, (7 * d).toInt(), 0, 0)
+        })
+
         root!!.addView(big, FrameLayout.LayoutParams(
             boxW, FrameLayout.LayoutParams.WRAP_CONTENT
         ))
@@ -616,6 +637,8 @@ object FloatNow {
         var winX = 0
         var winY = 0
         var moved = false
+        var swipeUp = false
+        val dd = root?.resources?.displayMetrics?.density ?: 2f
 
         // 监听挂在三个面板本体上：子按钮（暂停/停止/×/∨）先消费事件，空白处才走拖动/点击
         val listener = View.OnTouchListener lbl@{ _, ev ->
@@ -627,10 +650,17 @@ object FloatNow {
                     winX = p.x
                     winY = p.y
                     moved = false
+                    swipeUp = false
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = ev.rawX - downX
                     val dy = ev.rawY - downY
+                    // 大面板：明显往上滑（竖着走）→ 认作「上滑收起」，别再把窗口往上拖
+                    if (mode == MODE_BIG && !swipeUp && dy < -(26 * dd) && Math.abs(dy) > Math.abs(dx) * 1.4f) {
+                        swipeUp = true
+                        moved = true
+                    }
+                    if (swipeUp) return@lbl true
                     if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true
                     if (moved) {
                         p.x = winX + dx.toInt()
@@ -639,10 +669,27 @@ object FloatNow {
                     }
                 }
                 MotionEvent.ACTION_UP -> {
+                    if (swipeUp) {
+                        swipeUp = false
+                        moved = false
+                        toPill()
+                        return@lbl true
+                    }
                     if (moved) {
-                        if (mode == MODE_CARD) {
-                            anchorX = p.x
-                            anchorY = p.y
+                        if (mode == MODE_CARD || mode == MODE_BIG) {
+                            // 拖到左右边缘就自动收成胶囊
+                            val dm = root?.resources?.displayMetrics
+                            val sw = dm?.widthPixels ?: 0
+                            val edge = (28 * dd).toInt()
+                            val w = root?.width ?: 0
+                            if (sw > 0 && (p.x <= edge || p.x + w >= sw - edge)) {
+                                toPill()
+                                return@lbl true
+                            }
+                            if (mode == MODE_CARD) {
+                                anchorX = p.x
+                                anchorY = p.y
+                            }
                         }
                         if (mode == MODE_PILL) snapPill()
                         runCatching { appCtx?.let { Prefs.setFloatPos(it, p.x, p.y) } }
@@ -656,6 +703,7 @@ object FloatNow {
                     return@lbl true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    swipeUp = false
                     if (moved) runCatching { appCtx?.let { Prefs.setFloatPos(it, p.x, p.y) } }
                 }
             }
@@ -671,8 +719,12 @@ object FloatNow {
         runCatching {
             c.startActivity(Intent(c, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                // 进 App 后直接定位到「现在该做什么」
+                putExtra(MainActivity.EXTRA_FOCUS_NOW, true)
             })
         }
+        // 进 App 就自动收起来，不挡着看
+        hide()
     }
 
     // ---------- 计时 ----------
