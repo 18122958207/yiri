@@ -47,9 +47,7 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var boxRTimeline: View
     internal lateinit var boxRList: View   // 一日页下半：统计卡
     internal lateinit var gapMid: View
-    internal var btStatusView: TextView? = null
     internal var lanStatusView: TextView? = null
-    internal var btPending: (() -> Unit)? = null
     internal var lastSyncBlockMsg: String = ""
     internal var lastSyncBlockAt: Long = 0L
     internal lateinit var adapter: TodoAdapter
@@ -910,8 +908,6 @@ class MainActivity : AppCompatActivity() {
         SyncRouter.onStatus = { msg ->
             runOnUiThread {
                 if (msg.startsWith("版本不兼容")) {
-                    setLanStatus(msg)
-                    setBtStatus(msg)
                     notifySyncBlocked(msg)
                 } else {
                     setLanStatus(msg)
@@ -1689,30 +1685,8 @@ class MainActivity : AppCompatActivity() {
         runCatching { handler.removeCallbacks(dirtyWatcher) }
         runCatching { handler.removeCallbacks(ticker) }
         FloatNow.onTimerChanged = null
-        BtSync.stopAuto()
-        btReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
-        btReceiver = null
         super.onDestroy()
     }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 77) {
-            val ok = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
-            val p = btPending
-            btPending = null
-            if (ok && p != null) p()
-            else Toast.makeText(this, "没有蓝牙权限，无法同步", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /** 局域网同步：详情 / 扫网段 / 手动填对方 IP */
-    internal var btReceiver: android.content.BroadcastReceiver? = null
-    internal val btFound = LinkedHashMap<String, android.bluetooth.BluetoothDevice>()
 
     override fun onResume() {
         super.onResume()
@@ -1724,7 +1698,6 @@ class MainActivity : AppCompatActivity() {
         Remind.scheduleAll(this, store)
         if (!firstLoad) refresh()
         runCatching { NowNotify.update(this, store) }
-        runCatching { startAutoSync() }
         runCatching { startLanSync() }
         // 前台常驻服务：后台保活 + WiFi 同步保活（两个都关掉时自动退出）
         runCatching { SyncService.apply(this) }

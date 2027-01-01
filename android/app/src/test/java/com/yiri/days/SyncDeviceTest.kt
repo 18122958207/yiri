@@ -13,18 +13,23 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33])
 class SyncDeviceTest {
     @Test
-    fun deviceListMergesKindsAndKeepsLatestTime() {
+    fun deviceListKeepsLatestWifiDevicesAndDropsLegacyBluetooth() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         SyncDevices.clear(ctx)
-        val t1 = 1_700_000_000_000L
-        val t2 = t1 + 60_000L
-        SyncDevices.touch(ctx, "dev:111111", "小江的手机", "蓝牙", t1, "已同步")
-        SyncDevices.touch(ctx, "dev:111111", "小江的手机", "WiFi", t2, "已同步")
-        SyncDevices.touch(ctx, "dev:222222", "电脑", "WiFi", t1 + 30_000L, "已同步")
+        val prefs = ctx.getSharedPreferences("yiri_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString(
+            "sync_devices_v1",
+            """[
+              {"id":"dev:old-bt","name":"旧蓝牙设备","kind":"蓝牙","last_at":1700000000000,"last_mode":"蓝牙","detail":"已同步"},
+              {"id":"dev:111111","name":"小江的手机","kind":"蓝牙 / WiFi","last_at":1700000060000,"last_mode":"蓝牙","detail":"已同步"},
+              {"id":"dev:222222","name":"电脑","kind":"WiFi","last_at":1700000030000,"last_mode":"WiFi","detail":"已同步"}
+            ]"""
+        ).commit()
         val list = SyncDevices.list(ctx)
-        check(list.size == 2) { "应该有两台设备: $list" }
-        check(list[0].id == "dev:111111" && list[0].kind == "蓝牙 / WiFi" && list[0].lastAt == t2) { "同设备应合并方式并取最新时间: ${list[0]}" }
-        check(list[1].name == "电脑" && list[1].kind == "WiFi") { "电脑应保留: ${list[1]}" }
+        check(list.size == 2) { "应过滤纯蓝牙旧记录: $list" }
+        check(list.none { it.name == "旧蓝牙设备" }) { "纯蓝牙设备不应再显示: $list" }
+        check(list.all { it.kind == "WiFi" }) { "设备方式应统一显示 WiFi: $list" }
+        check(list[0].id == "dev:111111" && list[0].lastAt == 1700000060000L) { "应按上次连接时间排序: ${list[0]}" }
         check(SyncDevices.timeText(0L) == "还没连接过")
         SyncDevices.remove(ctx, "dev:111111")
         check(SyncDevices.list(ctx).size == 1)
@@ -54,31 +59,20 @@ class SyncDeviceTest {
     }
 
     @Test
-    fun bluetoothInitiatorDoesNotDependOnFakeMacAddress() {
-        // 两端设备标签不同：必须正好只有一端主动连，不能两端都监听或都去连
-        check(!BtSync.shouldInitiateForTags("100001", "200002", true))
-        check(BtSync.shouldInitiateForTags("200002", "100001", false))
-        // 标签未知或相同：随机兜底，但两端常驻监听，谁连上都能同步
-        check(BtSync.shouldInitiateForTags("", "200002", true))
-        check(!BtSync.shouldInitiateForTags("100001", "100001", false))
-        println("BT_INITIATOR tag compare ok")
-    }
-
-    @Test
-    fun unifiedSwitchControlsBothChannelsAndPrefersWifiWithoutBluetooth() {
+    fun syncSwitchControlsWifiOnly() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         SyncRouter.setEnabled(ctx, false)
-        check(!Prefs.autoSync(ctx) && !Prefs.lanSync(ctx))
+        check(!Prefs.lanSync(ctx))
         SyncRouter.setEnabled(ctx, true)
-        check(Prefs.autoSync(ctx) && Prefs.lanSync(ctx)) { "总开关应同时打开蓝牙和 WiFi" }
+        check(Prefs.lanSync(ctx)) { "总开关应打开 WiFi 自动同步" }
         val st = Store.of(ctx)
-        check(SyncRouter.preferWifi(ctx, st)) { "没有配对蓝牙时优先 WiFi" }
-        check(SyncRouter.policyText(ctx, st).contains("WiFi")) { "策略文案应说明当前优先 WiFi" }
+        check(SyncRouter.isEnabled(ctx))
+        check(SyncRouter.policyText(ctx, st).contains("WiFi")) { "策略文案应说明同一 WiFi 自动同步" }
         val m = JSONObject()
         SyncCompat.applyMeta(m, "小江的手机", "123456")
         check(m.optString("device_name") == "小江的手机")
         SyncRouter.setEnabled(ctx, false)
         check(SyncRouter.policyText(ctx, st) == "已关闭")
-        println("SYNC_ROUTER unified switch ok")
+        println("SYNC_ROUTER wifi-only switch ok")
     }
 }

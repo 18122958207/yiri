@@ -292,7 +292,7 @@ internal fun MainActivity.buildSettings() {
             })
         }.let { settingsBox.addView(it) }
 
-        addSection("同步（蓝牙 / WiFi 自动选省电）")
+        addSection("同步（同一 WiFi，自动）")
         addCard().also { c ->
             val enabled = SyncRouter.isEnabled(this)
             addRow(c, "同步", if (enabled) "开" else "关", "sync_master") {
@@ -300,32 +300,19 @@ internal fun MainActivity.buildSettings() {
                 SyncRouter.setEnabled(this, on)
                 if (on) {
                     startLanSync()
-                    startAutoSync()
-                    if (SyncRouter.isEnabled(this)) SyncRouter.request(this, store)
+                    SyncRouter.request(this, store)
                 } else {
-                    BtSync.stopAuto()
                     WifiSync.stop()
                     SyncService.apply(this)
                 }
                 safeBuildSettings()
                 Toast.makeText(
                     this,
-                    if (on) "同步已开：自动选更省电的方式，连不上会自动换另一种" else "同步已关",
+                    if (on) "同步已开：同一 WiFi 下会自动互传" else "同步已关",
                     Toast.LENGTH_SHORT
                 ).show()
             }
-            addRow(c, "当前方式", SyncRouter.policyText(this, store), "sync_policy") {
-                AlertDialog.Builder(this)
-                    .setTitle("同步方式怎么选")
-                    .setMessage(
-                        "小数据、没有附件时优先用蓝牙（耗电更少）；\n" +
-                        "首次整库、数据库较大或带笔记附件时优先用 WiFi（更快，总耗电更低）；\n" +
-                        "当前方式不行时会自动改用另一种；\n" +
-                        "如果两台版本不兼容，会提醒先更新，不会硬同步。"
-                    )
-                    .setPositiveButton("知道了", null)
-                    .show()
-            }
+            addRow(c, "当前方式", SyncRouter.policyText(this, store), "sync_policy") {}
             addRow(c, "上次同步", lastSyncLabel(this), "last") {}
             addRow(c, "本机设备名称", Prefs.deviceName(this), "dev_name") {
                 com.yiri.days.control.ScAsk.text(
@@ -340,65 +327,19 @@ internal fun MainActivity.buildSettings() {
                 }
             }
             addRow(c, "本机配对码", Prefs.pairCode(this), "code") { editPairCode() }
-            addRow(c, "立即同步", "自动选省电方式，失败自动换一种", "sync_now") {
+            addRow(c, "立即同步", "扫描并马上和另一台对齐", "sync_now") {
                 if (!SyncRouter.isEnabled(this)) {
                     Toast.makeText(this, "先打开上面的「同步」开关", Toast.LENGTH_SHORT).show()
                 } else {
                     startLanSync()
                     SyncRouter.syncNow(this, store)
-                    Toast.makeText(this, "正在同步：优先省电方式…", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "正在同步…", Toast.LENGTH_SHORT).show()
                 }
             }
-            addRow(c, "蓝牙（省电通道）", BtSync.stateText(this), "bt") { askEnableBt() }
-            addRow(c, "仅用蓝牙试同步", "不切换到 WiFi，失败会说明原因", "bt_only") {
-                if (!SyncRouter.isEnabled(this)) {
-                    Toast.makeText(this, "先打开上面的「同步」开关", Toast.LENGTH_SHORT).show()
-                } else if (Prefs.peerAddr(this).isBlank()) {
-                    AlertDialog.Builder(this)
-                        .setTitle("还没完成蓝牙配对")
-                        .setMessage("先在其中一台点「首次配对：等待另一台来连」，另一台点「首次配对：搜索附近的蓝牙设备」选中对方，成功一次后这里就能直接同步。")
-                        .setPositiveButton("知道了", null)
-                        .show()
-                } else if (!BtSync.hasPermissions(this)) {
-                    AlertDialog.Builder(this)
-                        .setTitle("需要「附近的设备」权限")
-                        .setMessage("请允许一日使用「附近的设备」（扫描和连接两项都要），否则系统会拦截蓝牙连接。")
-                        .setPositiveButton("去授权") { _, _ -> requestPermissions(BtSync.permissions(), 77) }
-                        .setNegativeButton("取消", null)
-                        .show()
-                } else if (!BtSync.safeEnabled(BtSync.adapter())) {
-                    askEnableBt()
-                } else {
-                    startAutoSync()
-                    Toast.makeText(this, "正在只用蓝牙同步…", Toast.LENGTH_SHORT).show()
-                    BtSync.syncOnce(this, store, { msg -> runOnUiThread { setLanStatus(msg) } }) { ok, msg ->
-                        runOnUiThread {
-                            setLanStatus(msg)
-                            safeBuildSettings()
-                            AlertDialog.Builder(this)
-                                .setTitle(if (ok) "蓝牙同步成功" else "蓝牙同步失败")
-                                .setMessage(msg)
-                                .setPositiveButton("知道了", null)
-                                .show()
-                        }
-                    }
-                }
-            }
-            addRow(c, "WiFi（快速通道）", WifiSync.statusText(this), "lan_state") { lanSyncMenu() }
-            if (Prefs.peerAddr(this).isNotEmpty()) {
-                addRow(c, "忘记已配对的蓝牙设备", "", "forget") {
-                    Prefs.setPeerAddr(this, "")
-                    BtSync.stopAuto()
-                    safeBuildSettings()
-                    Toast.makeText(this, "已忘记蓝牙设备，重新配对一次即可", Toast.LENGTH_SHORT).show()
-                }
-            }
-            addRow(c, "首次配对：等待另一台来连", "", "srv") { startBtServer() }
-            addRow(c, "首次配对：搜索附近的蓝牙设备", "", "cli") { startBtScan() }
+            addRow(c, "局域网状态", WifiSync.statusText(this), "lan_state") { lanSyncMenu() }
             c.addView(TextView(this).apply {
-                text = "手机 / 平板 / 电脑连同一个 WiFi（或手机热点）就能自动同步，不用手动配对；" +
-                    "两台都有蓝牙且配对过时，小改动优先走蓝牙更省电，蓝牙连不上会自动改用 WiFi。" +
-                    "首次整库、带附件或数据较大时优先走 WiFi。两台配对码要一致，不同不会互传。"
+                text = "手机、平板、电脑连同一个 WiFi（或手机开热点、电脑连上）就会自动同步，不用手动配对。" +
+                    "改动后会自动推到对方，也会定期对齐。两台配对码要一致，不同不会互传。"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(act, R.color.textDim))
                 setPadding(dp(14), 0, dp(14), dp(10))
@@ -411,7 +352,6 @@ internal fun MainActivity.buildSettings() {
             setTextColor(ContextCompat.getColor(act, R.color.textDim))
             setPadding(dp(16), dp(2), dp(16), dp(8))
         }
-        btStatusView = st
         lanStatusView = st
         settingsBox.addView(st)
 
@@ -455,7 +395,7 @@ internal fun MainActivity.buildSettings() {
             }
             c.addView(TextView(this).apply {
                 text = "每次同步成功都会自动记下对方设备；点某台设备可以查看上次连接时间或移出列表。" +
-                    "蓝牙设备用系统蓝牙名称，WiFi 设备优先用对方设置的设备名称。"
+                    "设备名称优先用对方设置的设备名称。"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(act, R.color.textDim))
                 setPadding(dp(14), 0, dp(14), dp(10))

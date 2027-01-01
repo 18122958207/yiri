@@ -28,7 +28,7 @@ class Store private constructor(appCtx: Context) {
     )
 
 
-    /** 给蓝牙同步等地方取应用上下文用 */
+    /** 给同步等地方取应用上下文用 */
     val ctx: Context = appCtx.applicationContext
 
     private val helper = Db(ctx.applicationContext)
@@ -2061,7 +2061,7 @@ class Store private constructor(appCtx: Context) {
     }
 
     /**
-     * 与另一台设备的数据合并（蓝牙 / 局域网收到对方 JSON 后调用）。
+     * 与另一台设备的数据合并（局域网收到对方 JSON 后调用）。
      * 规则：同 uuid 的以 updated_ms 新的为准；没有的就插入；
      * 对方删掉的按墓碑删除（除非本地在删除之后又改过）；父子/本体关系按 uuid 重新指。
      */

@@ -205,7 +205,7 @@ object WifiSync {
         startSync(true, true)
     }
 
-    /** 供 SyncRouter 做一次可等待结果的 WiFi 同步；正在同步中则返回 false 让上层切换通道 */
+    /** 做一次可等待结果的 WiFi 同步；正在同步中则返回 false */
     fun syncOnce(forceFull: Boolean = false, cb: (Boolean, String) -> Unit): Boolean {
         if (!running || busy) return false
         onceCb = cb
@@ -342,7 +342,6 @@ object WifiSync {
                                 }
                                 val did = "dev:" + peer.deviceTag.ifBlank { "wifi:" + remoteIp.ifBlank { nm } }
                                 SyncDevices.touch(c, did, nm, "WiFi", lastSync, "已同步")
-                                SyncRouter.lastMode = "WiFi"
                                 main.post { onMerged?.invoke(r) }
                             }
                         }
@@ -526,8 +525,7 @@ object WifiSync {
         if (magic == MAGIC) replyHello(from)
         if (isNew) {
             emit("发现设备 $ip，正在同步…")
-            val st = store
-            if (st != null) SyncRouter.onWifiPeerFound(c, st) else nudge()
+            nudge()
         }
     }
 
@@ -557,12 +555,8 @@ object WifiSync {
                     val gone = peers.filterValues { now - it > PEER_TTL }.keys
                     gone.forEach { peers.remove(it) }
                 }
-                // 只有「当前应该优先 WiFi」时才在心跳里对拉；蓝牙优先时不再用 WiFi 白耗电
-                val c0 = ctx
-                val st0 = store
-                if (now - lastSync > HEARTBEAT_GAP && c0 != null && st0 != null && SyncRouter.preferWifi(c0, st0)) {
-                    nudge(false)
-                }
+                // 已经在线时按心跳对拉一次，保证没有改动也能最终一致
+                if (now - lastSync > HEARTBEAT_GAP) nudge(false)
                 try {
                     Thread.sleep(4000)
                 } catch (e: InterruptedException) {
@@ -838,7 +832,6 @@ object WifiSync {
                         val nm = peer.deviceName.trim().ifBlank { "局域网设备（$ip）" }
                         val did = "dev:" + peer.deviceTag.ifBlank { "wifi:" + ip }
                         SyncDevices.touch(c, did, nm, "WiFi", lastSync, "已同步")
-                        SyncRouter.lastMode = "WiFi"
                         main.post { onMerged?.invoke(r) }
                     }
                 } else if (code == 409 || code == 426) {

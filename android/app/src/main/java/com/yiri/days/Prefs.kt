@@ -141,7 +141,7 @@ object Prefs {
         sp(c).edit().putBoolean("now_bar", on).apply()
     }
 
-    /** 蓝牙同步配对码（4 位数字）；两台设备一致才会同步 */
+    /** 局域网同步配对码（4 位数字）；两台设备一致才会同步 */
     fun pairCode(c: Context): String {
         val v = sp(c).getString("pair_code", null)
         if (!v.isNullOrBlank()) return v
@@ -152,20 +152,6 @@ object Prefs {
 
     fun setPairCode(c: Context, code: String) {
         sp(c).edit().putString("pair_code", code).apply()
-    }
-
-    /** 自动同步：开着就自动找对端并合并，不需要人工点 */
-    fun autoSync(c: Context): Boolean = sp(c).getBoolean("auto_sync", false)
-
-    fun setAutoSync(c: Context, on: Boolean) {
-        sp(c).edit().putBoolean("auto_sync", on).apply()
-    }
-
-    /** 记住上次同步成功的设备地址，方便自动连 */
-    fun peerAddr(c: Context): String = sp(c).getString("peer_addr", "") ?: ""
-
-    fun setPeerAddr(c: Context, addr: String) {
-        sp(c).edit().putString("peer_addr", addr).apply()
     }
 
     /** 局域网同步开关（手机与平板连同一个 WiFi 就自动互传） */
@@ -306,10 +292,5 @@ object Prefs {
                 else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
             }
         )
-    }
-
-    fun btPeerTag(c: Context): String = sp(c).getString("bt_peer_tag", "") ?: ""
-    fun setBtPeerTag(c: Context, v: String) {
-        sp(c).edit().putString("bt_peer_tag", v.trim()).apply()
     }
 }

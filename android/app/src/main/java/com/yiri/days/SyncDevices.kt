@@ -8,7 +8,7 @@ import org.json.JSONObject
 data class SyncDevice(
     val id: String,
     val name: String,
-    val kind: String,       // 蓝牙 / WiFi
+    val kind: String,       // WiFi
     val lastAt: Long,       // 上次同步成功时间
     val lastMode: String = "",
     val detail: String = ""
@@ -29,13 +29,16 @@ object SyncDevices {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id", "")
             if (id.isBlank()) continue
+            val rawKind = o.optString("kind", "WiFi").ifBlank { "WiFi" }
+            // 蓝牙同步已移除：过滤掉纯蓝牙旧记录；同时连过 WiFi 的设备统一显示为 WiFi
+            if (!rawKind.contains("WiFi")) continue
             out.add(
                 SyncDevice(
                     id = id,
                     name = o.optString("name", "未知设备").ifBlank { "未知设备" },
-                    kind = o.optString("kind", "蓝牙").ifBlank { "蓝牙" },
+                    kind = "WiFi",
                     lastAt = o.optLong("last_at", 0L),
-                    lastMode = o.optString("last_mode", ""),
+                    lastMode = "WiFi",
                     detail = o.optString("detail", "")
                 )
             )
@@ -46,26 +49,22 @@ object SyncDevices {
     /** 同步成功 / 连接成功后记录设备；同 id 更新名字和上次连接时间 */
     fun touch(c: Context, id: String, name: String, kind: String, at: Long = System.currentTimeMillis(), detail: String = "") {
         if (id.isBlank()) return
-        val cleanName = name.trim().ifBlank { if (kind == "WiFi") "局域网设备" else "蓝牙设备" }.take(32)
+        val cleanName = name.trim().ifBlank { "局域网设备" }.take(32)
         val all = list(c).toMutableList()
         val old = all.firstOrNull { it.id == id }
         all.removeAll { it.id == id }
-        val kinds = LinkedHashSet<String>()
-        old?.kind?.split(" / ")?.forEach { if (it.isNotBlank()) kinds.add(it.trim()) }
-        kinds.add(kind)
-        val mergedKind = kinds.joinToString(" / ")
         val mergedName = when {
             old == null -> cleanName
-            cleanName == "蓝牙设备" || cleanName.startsWith("局域网设备") -> old.name
+            cleanName.startsWith("局域网设备") -> old.name
             else -> cleanName
         }
         all.add(
             SyncDevice(
                 id = id,
                 name = mergedName,
-                kind = mergedKind,
+                kind = "WiFi",
                 lastAt = maxOf(at, old?.lastAt ?: 0L),
-                lastMode = kind,
+                lastMode = "WiFi",
                 detail = detail.ifBlank { old?.detail ?: "" }
             )
         )
