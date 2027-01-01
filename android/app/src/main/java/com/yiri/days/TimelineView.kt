@@ -98,6 +98,12 @@ class TimelineView @JvmOverloads constructor(
 
     /** 拖动时右侧三个投放框（删除 / 复制 / 待办） */
     var dropZones: (() -> List<DropZone>)? = null
+
+    /** 长按起拖时把按下位置告诉外面（用来在手指处浮出环形菜单） */
+    var onDragBegin: ((Float, Float) -> Unit)? = null
+
+    /** 位置 → 投放意图，优先于 dropZones 的矩形判定 */
+    var zoneAtFn: ((Float, Float) -> Int)? = null
     /** 松手落在某个投放框上 */
     var onZoneDrop: ((Block, Int) -> Unit)? = null
     /** 手指当前悬停在哪个投放框上（0 = 没有），用来点亮框 */
@@ -180,6 +186,7 @@ class TimelineView @JvmOverloads constructor(
     private var downX = 0f
     private var downY = 0f
     private var lastRawY = 0f
+    private var lastRawX = 0f
     private var downTime = 0L
     private var touchSlop = 0f
 
@@ -205,6 +212,7 @@ class TimelineView @JvmOverloads constructor(
         parent?.requestDisallowInterceptTouchEvent(true)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         onDragState?.invoke(true)
+        onDragBegin?.invoke(lastRawX, lastRawY)
         invalidate()
     }
 
@@ -465,6 +473,7 @@ class TimelineView @JvmOverloads constructor(
                 downX = e.x
                 downY = e.y
                 lastRawY = e.rawY
+                lastRawX = e.rawX
                 downTime = System.currentTimeMillis()
                 droppingToPending = false
                 val hit = hitAt(e.x, e.y)
@@ -499,6 +508,7 @@ class TimelineView @JvmOverloads constructor(
 
             MotionEvent.ACTION_MOVE -> {
                 lastRawY = e.rawY
+                lastRawX = e.rawX
                 if (mode != 0) {
                     val z = if (mode == 1) zoneAt(e.rawX, e.rawY) else DropKind.NONE
                     droppingToPending = z == DropKind.PENDING
@@ -617,6 +627,7 @@ class TimelineView @JvmOverloads constructor(
 
     /** 手指落在哪个投放框上（屏幕绝对坐标） */
     private fun zoneAt(rawX: Float, rawY: Float): Int {
+        zoneAtFn?.let { return it(rawX, rawY) }
         var kind = DropKind.NONE
         dropZones?.invoke()?.forEach {
             if (it.rect.contains(rawX.toInt(), rawY.toInt())) kind = it.kind

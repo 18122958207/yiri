@@ -103,6 +103,13 @@ class MainActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
 
+    private lateinit var rootView: android.view.ViewGroup
+
+    // 拖动时按住位置的一圈菜单
+    private var ring: RingMenu? = null
+    private var ringCx = 0f
+    private var ringCy = 0f
+
     // 任务页：自己判长按（View 的长按会被 ScrollView 抢走手势，模拟器和真机都不稳）
     private val bodyRows = HashMap<View, Task>()
     private var pendingBody: Task? = null
@@ -202,7 +209,8 @@ class MainActivity : AppCompatActivity() {
             zones = { dropZones() },
             onZone = { t, kind -> handleZone(t, kind) },
             onZoneHover = { kind -> setHover(kind) },
-            onDragState = { on -> showDropUi(on) }
+            onDragState = { on -> showDropUi(on) },
+            zoneAtFn = { x, y -> dropZoneAt(x, y) }
         )
 
         adapter = TodoAdapter(
@@ -211,7 +219,11 @@ class MainActivity : AppCompatActivity() {
             onTimer = { t -> startTimerFor(t) },
             onDone = { t -> completeTask(t) },
             dragHandler = object : DragHandler {
-                override fun onDown(v: View, t: Task, rawX: Float, rawY: Float) = todoDrag.begin(t, rawX, rawY)
+                override fun onDown(v: View, t: Task, rawX: Float, rawY: Float) {
+                    showDropUi(true)
+                    showRing(rawX, rawY)
+                    todoDrag.begin(t, rawX, rawY)
+                }
                 override fun onMove(rawX: Float, rawY: Float) = todoDrag.move(rawX, rawY)
                 override fun onUp(rawX: Float, rawY: Float) = todoDrag.end(rawX, rawY)
                 override fun onCancel() = todoDrag.cancel()
@@ -232,6 +244,8 @@ class MainActivity : AppCompatActivity() {
         timeline.onBlockClick = { blockActions(it) }
         timeline.onEmptyLongPress = { minute -> quickCreate(minute) }
         timeline.scrollHost = scroll
+        timeline.onDragBegin = { x, y -> showRing(x, y) }
+        timeline.zoneAtFn = { x, y -> dropZoneAt(x, y) }
         timeline.onBlockMove = { b, startMin -> moveBlock(b, startMin) }
         timeline.onBlockResize = { b, s, e -> resizeBlock(b, s, e) }
         timeline.onBlockToPending = { b -> dropBackToPending(b) }
@@ -393,7 +407,8 @@ class MainActivity : AppCompatActivity() {
     // ---------------- 布局比例 ----------------
 
     private fun fixSystemBarOverlap() {
-        val root = findViewById<View>(R.id.root)
+        val root = findViewById<android.widget.FrameLayout>(R.id.root)
+        rootView = root
         val loc = IntArray(2)
         root.getLocationOnScreen(loc)
         val rootBottom = loc[1] + root.height
@@ -1024,8 +1039,7 @@ class MainActivity : AppCompatActivity() {
         zoneMode = 1
         applyZoneLabels()
         showDropUi(true)
-        boxDrops.bringToFront()
-        boxDrops.translationY = 0f
+        showRing(lastTouchX, lastTouchY)
         val g = ensureTreeGhost()
         g.visibility = View.VISIBLE
         g.text = "拖到「待办」放进待办区"
@@ -1303,14 +1317,8 @@ class MainActivity : AppCompatActivity() {
     /** 拖动开始：右侧三框 + 待办页左侧复制框；待办区临时收起，时间轴铺满 */
     private fun showDropUi(on: Boolean) {
         if (on) {
-            if (boxDrops.visibility != View.VISIBLE) {
-                applyZoneLabels()
-                boxDrops.visibility = View.VISIBLE
-                boxDrops.alpha = 1f
-                boxCopyLeft.visibility = if (page == Page.TODO) View.VISIBLE else View.GONE
-                boxDrops.bringToFront()
-                boxCopyLeft.bringToFront()
-            }
+            // 三框与左侧复制框已被「按住位置的一圈菜单」取代，这里只负责时间轴铺满
+
             if (page == Page.TODO &&
                 (boxTimeline.layoutParams as LinearLayout.LayoutParams).weight != 1f
             ) {
@@ -1319,8 +1327,7 @@ class MainActivity : AppCompatActivity() {
                 splitBox.requestLayout()
             }
         } else {
-            boxDrops.visibility = View.GONE
-            boxCopyLeft.visibility = View.GONE
+            hideRing()
             setHover(DropKind.NONE)
             if (boxBottom.visibility == View.GONE) {
                 boxBottom.visibility = View.VISIBLE
@@ -1329,13 +1336,72 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 手指现在压在哪个框上 */
+    /** 手指现在落在环菜单的哪个相位；圈外 = NONE（交回排程逻辑） */
     private fun dropZoneAt(rawX: Float, rawY: Float): Int {
-        var kind = DropKind.NONE
-        dropZones().forEach {
-            if (it.rect.contains(rawX.toInt(), rawY.toInt())) kind = it.kind
+        val r = ring ?: return DropKind.NONE
+        if (r.visibility != View.VISIBLE) return DropKind.NONE
+        val dx = rawX - ringCx
+        val dy = rawY - ringCy
+        val dist = Math.hypot(dx.toDouble(), dy.toDouble())
+        // 正中间：什么都不做
+        if (dist < r.innerPx) return DropKind.CANCEL
+        if (dist > r.outerPx) return DropKind.NONE
+        val ang = Math.toDegrees(Math.atan2(dy.toDouble(), dx.toDouble()))
+        return when {
+            ang >= -45 && ang < 45 -> DropKind.COPY        // 右：复制
+            ang >= 45 && ang < 135 -> DropKind.PENDING     // 下：进待办
+            ang >= 135 || ang < -135 -> DropKind.CANCEL    // 左：取消
+            else -> DropKind.DELETE                        // 上：删除
         }
-        return kind
+    }
+
+    /** 在手指位置浮出环形菜单（不出屏）；判定用屏幕坐标，摆放用 rootView 内坐标 */
+    private fun showRing(rawX: Float, rawY: Float) {
+        val r = ensureRing()
+        val half = r.outerPx
+        val loc = IntArray(2)
+        rootView.getLocationOnScreen(loc)
+        val margin = Ui.dp(this, 4f)
+        val localX = rawX - loc[0]
+        val localY = rawY - loc[1]
+        val cx = localX.coerceIn(half + margin, (rootView.width - half - margin).coerceAtLeast(half + margin))
+        val cy = localY.coerceIn(half + margin, (rootView.height - half - margin).coerceAtLeast(half + margin))
+        val lp = r.layoutParams as android.widget.FrameLayout.LayoutParams
+        lp.width = (half * 2).toInt()
+        lp.height = (half * 2).toInt()
+        lp.leftMargin = (cx - half).toInt()
+        lp.topMargin = (cy - half).toInt()
+        r.layoutParams = lp
+        // 判定用屏幕绝对坐标
+        ringCx = cx + loc[0]
+        ringCy = cy + loc[1]
+        r.hover = DropKind.NONE
+        r.visibility = View.VISIBLE
+        r.alpha = 0f
+        r.scaleX = 0.86f
+        r.scaleY = 0.86f
+        r.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(110).start()
+    }
+
+    private fun hideRing() {
+        val r = ring ?: return
+        r.hover = DropKind.NONE
+        r.animate().cancel()
+        r.visibility = View.GONE
+    }
+
+    private fun ensureRing(): RingMenu {
+        ring?.let { return it }
+        val v = RingMenu(this)
+        v.visibility = View.GONE
+        rootView.addView(
+            v,
+            android.widget.FrameLayout.LayoutParams(
+                (v.outerPx * 2).toInt(), (v.outerPx * 2).toInt()
+            )
+        )
+        ring = v
+        return v
     }
 
     private fun dropZones(): List<DropZone> {
@@ -1411,6 +1477,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 手指悬停在哪个框上，就把哪个框点亮 */
     private fun setHover(kind: Int) {
+        ring?.hover = kind
         if (kind == hoverZone) return
         hoverZone = kind
         dropDelete.setBackgroundResource(
@@ -1521,9 +1588,22 @@ class MainActivity : AppCompatActivity() {
         handleZone(t, kind)
     }
 
-    /** 复制一条同样的任务进「自由」区 */
+    /** 复制一条同样的任务：普通任务进「自由」区，本体任务复制成同一个象限的新本体 */
     private fun copyTask(t: Task) {
         val title = if (Prefs.copySuffix(this) && !t.title.endsWith("（副本）")) t.title + "（副本）" else t.title
+        if (t.isBody == 1) {
+            val newId = store.addTask(
+                title, t.note, t.prio, null, t.durMin,
+                parentId = t.parentId, inTodo = 0, isBody = 1,
+                quad = t.quad, cycle = t.cycle, cycleDays = t.cycleDays,
+                cycleN = t.cycleN, bodyTime = t.bodyTime
+            )
+            pushUndo("已复制一条") { store.deleteBody(store.getTask(newId) ?: t) }
+            refreshTree()
+            BtSync.nudge()
+            Toast.makeText(this, "已复制「${t.title}」", Toast.LENGTH_SHORT).show()
+            return
+        }
         val newId = store.addTask(title, t.note, t.prio, null, t.durMin)
         pushUndo("已复制一条") { store.deleteTask(newId, title) }
         refresh()
@@ -2224,7 +2304,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "2.0", "ver") { about() }
+            addRow(c, "版本", "2.1", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 

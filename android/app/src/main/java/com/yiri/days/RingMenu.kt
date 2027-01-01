@@ -1,0 +1,88 @@
+package com.yiri.days
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.view.View
+
+/**
+ * 按住任务时，在手指位置浮出的一圈菜单：上删除 / 右复制 / 下待办 / 左取消。
+ * 手指拖进某一相位区域 → 高亮并执行；拖出整圈 → 交回原来的拖拽逻辑（排到时间轴等）。
+ */
+class RingMenu(c: Context) : View(c) {
+
+    private val d = resources.displayMetrics.density
+    val innerPx = 34f * d
+    val outerPx = 76f * d
+
+    var hover = DropKind.NONE
+        set(v) {
+            if (field != v) {
+                field = v
+                invalidate()
+            }
+        }
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+        textSize = 13f * d
+        color = Color.WHITE
+    }
+
+    /** 上、右、下、左，顺时针 */
+    val segs = listOf(
+        Triple(DropKind.DELETE, -135f, 90f),
+        Triple(DropKind.COPY, -45f, 90f),
+        Triple(DropKind.PENDING, 45f, 90f),
+        Triple(DropKind.CANCEL, 135f, 90f)
+    )
+
+    private fun colorOf(k: Int) = when (k) {
+        DropKind.DELETE -> 0xFFE15B4C.toInt()
+        DropKind.COPY -> 0xFF3D7BFF.toInt()
+        DropKind.PENDING -> 0xFF28A06A.toInt()
+        else -> 0xFF7C838F.toInt()
+    }
+
+    private fun labelOf(k: Int) = when (k) {
+        DropKind.DELETE -> "删除"
+        DropKind.COPY -> "复制"
+        DropKind.PENDING -> "待办"
+        else -> "取消"
+    }
+
+    override fun onDraw(c: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val mid = (innerPx + outerPx) / 2f
+        val band = outerPx - innerPx
+        val rect = RectF(cx - mid, cy - mid, cx + mid, cy + mid)
+
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = band
+        for ((k, st, sw) in segs) {
+            val on = k == hover
+            fill.color = colorOf(k)
+            fill.alpha = if (on) 240 else 115
+            c.drawArc(rect, st, sw - 4f, false, fill)
+        }
+
+        for ((k, st, sw) in segs) {
+            val a = Math.toRadians((st + sw / 2).toDouble())
+            val tx = cx + (mid * Math.cos(a)).toFloat()
+            val ty = cy + (mid * Math.sin(a)).toFloat() + text.textSize / 3f
+            c.drawText(labelOf(k), tx, ty, text)
+        }
+
+        // 中心留空：回到这里 = 放弃这次拖动
+        fill.style = Paint.Style.FILL
+        fill.color = 0xFF20242B.toInt()
+        fill.alpha = 70
+        c.drawCircle(cx, cy, innerPx * 0.74f, fill)
+    }
+}

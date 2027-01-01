@@ -31,7 +31,9 @@ class TodoDrag(
     /** 手指悬停在哪个框上（0 = 没有），用来点亮框 */
     private val onZoneHover: (Int) -> Unit = {},
     /** 拖动开始 / 结束时通知外面把待办区收起、时间轴展开 */
-    private val onDragState: (Boolean) -> Unit = {}
+    private val onDragState: (Boolean) -> Unit = {},
+    /** 位置 → 投放意图（环形菜单用，优先于 zones 的矩形） */
+    private val zoneAtFn: ((Float, Float) -> Int)? = null
 ) {
 
     private var ghost: TextView? = null
@@ -118,6 +120,7 @@ class TodoDrag(
     }
 
     private fun zoneAt(rawX: Float, rawY: Float): Int {
+        zoneAtFn?.let { return it(rawX, rawY) }
         var kind = DropKind.NONE
         zones().forEach { if (it.rect.contains(rawX.toInt(), rawY.toInt())) kind = it.kind }
         return kind
