@@ -47,7 +47,10 @@ object FloatNow {
     /** 胶囊：两行小条 —— 第一行是现在做什么（或计时），第二行是屏幕控制（没有屏幕控制内容时只显示第一行） */
     private var pill: LinearLayout? = null
     private var pillMain: TextView? = null
+    /** 计时任务和当前任务不同时多出来的第二行：「现在/接下来 · xxx」 */
+    private var pillNow: TextView? = null
     private var pillSc: TextView? = null
+    private var pillNowBase = ""
     private var big: LinearLayout? = null
 
     private var tagView: TextView? = null
@@ -269,6 +272,7 @@ object FloatNow {
         card = null
         pill = null
         pillMain = null
+        pillNow = null
         pillSc = null
         big = null
         tagView = null
@@ -278,6 +282,7 @@ object FloatNow {
         bigSc = null
         closeScPanel()
         pillBase = ""
+        pillNowBase = ""
         lastPillSc = ""
         lastPillMain = ""
         bigTag = null
@@ -392,6 +397,14 @@ object FloatNow {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(c, R.color.primary))
         }
+        pillNow = TextView(c).apply {
+            textSize = 10f
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(ContextCompat.getColor(c, R.color.text))
+            setPadding(0, (2 * d).toInt(), 0, 0)
+            visibility = View.GONE
+        }
         pillSc = TextView(c).apply {
             textSize = 10f
             isSingleLine = true
@@ -407,6 +420,10 @@ object FloatNow {
             setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
             visibility = View.GONE
             addView(pillMain, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            addView(pillNow, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
@@ -431,8 +448,10 @@ object FloatNow {
         val pad = (12 * d * scale).toInt()
         val maxW = ((Prefs.floatPillW(c) * d * scale).toInt() - pad * 2).coerceAtLeast((40 * d).toInt())
         pillMain?.maxWidth = maxW
+        pillNow?.maxWidth = maxW
         pillSc?.maxWidth = maxW
         pillMain?.requestLayout()
+        pillNow?.requestLayout()
         pillSc?.requestLayout()
     }
 
@@ -1057,13 +1076,22 @@ object FloatNow {
         tagView?.text = tag
         titleView?.text = title
         subView?.text = sub
-        val timerPrefix = if (TimerMan.isAnyRunning(c)) "⏱ " else ""
-        pillBase = timerPrefix + "$tag · ${if (title.length > 10) title.take(10) + "…" else title}"
-        pillMain?.text = pillBase
-        if (lastPillMain != pillBase) {
-            lastPillMain = pillBase
-            snapPillAfterContentChange()
+        // 胶囊：计时任务 == 当前任务（或没在计时）→ 保持原来那一行；
+        // 计时的是别的任务 → 第一行显示「⏰ 计时任务」，第二行再显示「现在/接下来 · 当前任务」
+        val timers = runCatching { TimerMan.list(c) }.getOrDefault(emptyList())
+        val timer = timers.firstOrNull()
+        val shortTitle = if (title.length > 10) title.take(10) + "…" else title
+        if (timer != null && timer.taskId != curTaskId) {
+            val tt = timer.title.ifBlank { "计时" }
+            val tShort = if (tt.length > 10) tt.take(10) + "…" else tt
+            pillBase = "⏰ $tShort"
+            pillNowBase = "$tag · $shortTitle"
+        } else {
+            val timerPrefix = if (timer != null) "⏱ " else ""
+            pillBase = timerPrefix + "$tag · $shortTitle"
+            pillNowBase = ""
         }
+        syncPillText()
 
         bigTag?.text = tag
         bigTitle?.text = title
@@ -1082,6 +1110,24 @@ object FloatNow {
     }
 
     // ---------- 屏幕控制（原自律锁悬浮窗）并进来 ----------
+
+    /** 把 pillBase / pillNowBase 同步到胶囊的三行文字上，内容变化时重新贴边 */
+    private fun syncPillText() {
+        pillMain?.text = pillBase
+        pillNow?.let {
+            if (pillNowBase.isEmpty()) {
+                it.visibility = View.GONE
+            } else {
+                it.visibility = View.VISIBLE
+                it.text = pillNowBase
+            }
+        }
+        val key = pillBase + "\u0001" + pillNowBase
+        if (lastPillMain != key) {
+            lastPillMain = key
+            snapPillAfterContentChange()
+        }
+    }
 
     /** 每秒刷新一次：剩余额度 / 锁定倒计时 / 睡眠时段 / 今日已用，显示在卡片、大面板和胶囊上 */
     private fun renderSc() {
@@ -1108,7 +1154,7 @@ object FloatNow {
                 it.setTextColor(color)
             }
         }
-        pillMain?.text = pillBase
+        syncPillText()
         pillSc?.let {
             if (line == null) {
                 it.visibility = View.GONE
@@ -1274,6 +1320,8 @@ object FloatNow {
         scView?.textSize = 11f * scale
         bigSc?.textSize = 12f * scale
         pillMain?.textSize = 11f * scale
+        pillNow?.textSize = 10f * scale
+        pillNow?.setPadding(0, (2 * d * scale).toInt(), 0, 0)
         pillSc?.textSize = 10f * scale
         pillSc?.setPadding(0, (2 * d * scale).toInt(), 0, 0)
         pill?.setPadding(
