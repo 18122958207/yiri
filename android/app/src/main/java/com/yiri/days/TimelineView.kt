@@ -235,6 +235,39 @@ class TimelineView @JvmOverloads constructor(
         return m.toInt().coerceIn(0, 1440)
     }
 
+    /** 上下边缘的「改时间」热区。短块的高只有 22dp 左右，块内判定会把整块吃掉，
+     *  所以短块改成判块外 14dp：块上方=拖开始，块下方=拖结束，块内部仍可长按拖动。 */
+    private fun handleAt(x: Float, y: Float): Pair<Block, Int>? {
+        if (!editMode || !editable) return null
+        var best: Pair<Block, Int>? = null
+        var bestD = Float.MAX_VALUE
+        val outBand = dp(14f)
+        for ((rect, b) in hits) {
+            if (b.done) continue
+            if (x < rect.left || x > rect.right) continue
+            if (rect.height() >= dp(30f)) {
+                if (y >= rect.top && y <= rect.top + handleBand) {
+                    val d = y - rect.top
+                    if (d < bestD) { bestD = d; best = b to 2 }
+                }
+                if (y <= rect.bottom && y >= rect.bottom - handleBand) {
+                    val d = rect.bottom - y
+                    if (d < bestD) { bestD = d; best = b to 3 }
+                }
+            } else {
+                if (y <= rect.top && y >= rect.top - outBand) {
+                    val d = rect.top - y
+                    if (d < bestD) { bestD = d; best = b to 2 }
+                }
+                if (y >= rect.bottom && y <= rect.bottom + outBand) {
+                    val d = y - rect.bottom
+                    if (d < bestD) { bestD = d; best = b to 3 }
+                }
+            }
+        }
+        return best
+    }
+
     private fun snap5(min: Int): Int = ((min + 2.5f) / 5).toInt() * 5
 
     fun minuteAt(y: Float): Int {
@@ -420,18 +453,31 @@ class TimelineView @JvmOverloads constructor(
             canvas.drawLine(textLeft, ly, min(rect.right - dp(6f), textLeft + titlePaint.measureText(text)), ly, p)
         }
 
-        if (editMode && editable && !b.done && rect.height() > dp(30f) && rect.width() > dp(64f)) {
+        if (editMode && editable && !b.done && rect.width() > dp(64f)) {
             handlePaint.color = darker(blockPaint.color, 0.72f)
-            handlePaint.alpha = 150
+            handlePaint.alpha = 170
             val inset = dp(18f)
-            canvas.drawRoundRect(
-                RectF(rect.centerX() - inset / 2, rect.top + dp(2f), rect.centerX() + inset / 2, rect.top + dp(4f)),
-                dp(1f), dp(1f), handlePaint
-            )
-            canvas.drawRoundRect(
-                RectF(rect.centerX() - inset / 2, rect.bottom - dp(4f), rect.centerX() + inset / 2, rect.bottom - dp(2f)),
-                dp(1f), dp(1f), handlePaint
-            )
+            val cx = rect.centerX()
+            if (rect.height() > dp(30f)) {
+                canvas.drawRoundRect(
+                    RectF(cx - inset / 2, rect.top + dp(2f), cx + inset / 2, rect.top + dp(4f)),
+                    dp(1f), dp(1f), handlePaint
+                )
+                canvas.drawRoundRect(
+                    RectF(cx - inset / 2, rect.bottom - dp(4f), cx + inset / 2, rect.bottom - dp(2f)),
+                    dp(1f), dp(1f), handlePaint
+                )
+            } else {
+                // 太矮：把手挪到块外上下，别压住文字
+                canvas.drawRoundRect(
+                    RectF(cx - inset / 2, rect.top - dp(7f), cx + inset / 2, rect.top - dp(4.5f)),
+                    dp(1.5f), dp(1.5f), handlePaint
+                )
+                canvas.drawRoundRect(
+                    RectF(cx - inset / 2, rect.bottom + dp(4.5f), cx + inset / 2, rect.bottom + dp(7f)),
+                    dp(1.5f), dp(1.5f), handlePaint
+                )
+            }
         }
     }
 
@@ -483,22 +529,21 @@ class TimelineView @JvmOverloads constructor(
                 mode = 0
                 pendingResize = 0
                 active = null
+                // 编辑模式：先看是不是按在上下手柄上（短块的手柄在块外）
+                val hh = handleAt(e.x, e.y)
+                if (hh != null) {
+                    pressed = hh.first
+                    pendingResize = hh.second
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
                 // 编辑模式按在块上：先别让外层 ScrollView 把手势抢去当滚动
                 if (hit != null && editMode && editable) {
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 if (hit != null && editable && !hit.second.done) {
                     if (editMode) {
-                        val (rect, _) = hit
-                        val topDist = e.y - rect.top
-                        val botDist = rect.bottom - e.y
-                        if (rect.height() > dp(30f) && topDist <= handleBand) {
-                            pendingResize = 2
-                        } else if (rect.height() > dp(30f) && botDist <= handleBand) {
-                            pendingResize = 3
-                        } else {
-                            handler.postDelayed(longPress, 380)
-                        }
+                        handler.postDelayed(longPress, 380)
                     } else {
                         // 正常模式也能拖：只长按拖动，不启用上下手柄；手指一滑就交给滚动
                         handler.postDelayed(longPress, 380)
