@@ -134,7 +134,6 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "created_ms INTEGER," +
                 "updated_ms INTEGER," +
                 "uuid TEXT," +
-                "private INTEGER DEFAULT 0," +
                 "rev INTEGER DEFAULT 0," +
                 "rev_dev TEXT)"
         )
@@ -252,7 +251,6 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_uuid ON sessions(uuid)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_task ON records(task_id)")
         createNotes(db)
-        ensure(db, "notes", mapOf("private" to "INTEGER DEFAULT 0"))
         createUsage(db)
     }
 

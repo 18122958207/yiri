@@ -76,9 +76,7 @@ data class Note(
     val updatedMs: Long,
     val uuid: String? = null,
     /** 附件条数，列表里显示用 */
-    val fileCount: Int = 0,
-    /** 私密笔记：列表里默认锁住，输入密码才显示 */
-    val isPrivate: Boolean = false
+    val fileCount: Int = 0
 )
 
 /** 笔记的一个附件：二进制在 filesDir/notes/<uuid>，这里只有元信息 */

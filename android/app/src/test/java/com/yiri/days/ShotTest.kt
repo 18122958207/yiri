@@ -24,7 +24,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.24.0")
+    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.25.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -447,150 +447,30 @@ class ShotTest {
         idle(1)
         shotScreen(act.window.decorView, "15-任务页-新建任务不进待办")
 
-        // ---- 笔记：私密笔记（上锁 / 设密码解锁 / 编辑开关 / 离开自动上锁 / 同步字段） ----
+        // ---- 笔记（回退私密笔记后的普通回归：列表 / 搜索 / 编辑界面无锁） ----
         runCatching {
-            noteUnlocked = false
             noteQuery = ""
             act.switchPage(MainActivity.Page.NOTE)
             idle(1)
             val st = Store.of(ctx)
             st.saveNote(0L, "考研政治 · 肖四背诵要点", "先把马原部分的四套卷做一遍，错题按考点归档。")
-            val privId = st.saveNote(0L, "日记 · 今天有点累", "只给自己看的一段话：晚上早点睡。")
-            st.setNotePrivate(privId, true)
-            act.refreshNotes()
-            idle(1)
-            val lockedTexts = allTexts(act.notesBox)
-            println("PRIV locked rec=${st.noteById(privId)?.isPrivate} hidden=${!lockedTexts.contains("今天有点累") && !lockedTexts.contains("只给自己看")} bar=${lockedTexts.contains("私密笔记 · 1 条")} publicShown=${lockedTexts.contains("肖四背诵要点")} pinSet=${Prefs.notePinSet(ctx)}")
-            shotScreen(act.window.decorView, "16-笔记页-私密笔记已锁定")
-
-            // 点「解锁」→ 没设过密码，先设密码（输两遍）
-            findByText(act.notesBox, "解锁", exact = true)?.performClick()
-            idle(1)
-            val dlgPin = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
-            val pe = ArrayList<android.widget.EditText>()
-            collectEdits(dlgPin.window!!.decorView, pe)
-            println("PRIV setpin dialog=${dlgPin.isShowing} inputs=${pe.size}")
-            pe[0].setText("2468"); pe[1].setText("2468")
-            dlgPin.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
-            idle(2)
-            val unlockedTexts = allTexts(act.notesBox)
-            println("PRIV afterSet pinSet=${Prefs.notePinSet(ctx)} unlocked=$noteUnlocked privTitle=${unlockedTexts.contains("今天有点累")} privBody=${unlockedTexts.contains("只给自己看")} badge=${unlockedTexts.contains("🔒 私密")} plainPin=${st.exportJsonString().contains("2468")}")
-            println("PRIVSYNC exportPrivate=${st.exportJsonString().contains("\"private\":1")}")
-            shotScreen(act.window.decorView, "17-笔记页-私密笔记已解锁")
-
-            // 上锁 → 再解锁：先输错再输对
-            findByText(act.notesBox, "上锁", exact = true)?.performClick()
-            idle(1)
-            println("PRIV relock unlocked=$noteUnlocked hidden=${!allTexts(act.notesBox).contains("今天有点累")}")
-            findByText(act.notesBox, "解锁", exact = true)?.performClick()
-            idle(1)
-            val dlgAsk = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
-            val ae = ArrayList<android.widget.EditText>()
-            collectEdits(dlgAsk.window!!.decorView, ae)
-            ae[0].setText("0000")
-            dlgAsk.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
-            idle(1)
-            println("PRIV wrongPin stillShowing=${dlgAsk.isShowing} unlocked=$noteUnlocked")
-            ae[0].setText("2468")
-            dlgAsk.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
-            idle(2)
-            println("PRIV rightPin unlocked=$noteUnlocked visible=${allTexts(act.notesBox).contains("今天有点累")}")
-        }.onFailure { println("PRIV FAIL $it") }
-
-        // ---- 笔记编辑界面：私密开关 ----
-        runCatching {
-            val st = Store.of(ctx)
-            val privId = st.notes().first { it.title.contains("今天有点累") }.id
-            act.openNoteEditor(privId)
-            idle(2)
+            st.saveNote(0L, "英语作文 · 模板整理", "图表作文开头三句，背熟。")
+            act.refreshNotes(); idle(1)
+            val t = allTexts(act.notesBox)
+            println("NOTES list n=${st.notes().count { it.title.contains("肖四") || it.title.contains("模板") }} both=${t.contains("肖四背诵要点") && t.contains("模板整理")} lockUi=${t.contains("私密") || t.contains("解锁") || t.contains("指纹")}")
+            shotScreen(act.window.decorView, "16-笔记页-普通笔记")
+            val edits = ArrayList<android.widget.EditText>()
+            collectEdits(act.notesBox, edits)
+            edits.firstOrNull()?.setText("肖四"); idle(1)
+            val ft = allTexts(act.notesBox)
+            println("NOTES search hit=${ft.contains("肖四背诵要点")} filtered=${!ft.contains("模板整理")} countHint=${ft.contains("找到 1 条匹配")}")
+            edits.firstOrNull()?.setText(""); idle(1)
+            act.openNoteEditor(0L); idle(1)
             val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog()
-            println("PRIVEDIT open=${dlg?.isShowing} chip=${dlg?.window?.decorView?.let { findByText(it, "🔒 私密", exact = true) != null }}")
-            if (dlg != null && dlg.isShowing) shotDialogCenter(act.window.decorView, dlg.window!!.decorView, "18-笔记-编辑页-私密开关")
-            act.dismissNoteEditor()
-            idle(1)
-
-            // 新建一条：输入内容 → 点「🔓 公开」切成私密 → 保存
-            act.openNoteEditor(0L)
-            idle(1)
-            val dlg2 = org.robolectric.shadows.ShadowDialog.getLatestDialog()
-            if (dlg2 != null && dlg2.isShowing) {
-                val edits = ArrayList<android.widget.EditText>()
-                collectEdits(dlg2.window!!.decorView, edits)
-                edits[0].setText("私密新笔记 · 测试")
-                edits[1].setText("切到私密后保存，列表里要输密码才看得到。")
-                findByText(dlg2.window!!.decorView, "🔓 公开", exact = true)?.performClick()
-                idle(1)
-                println("PRIVEDIT new chipOn=${findByText(dlg2.window!!.decorView, "🔒 私密", exact = true) != null} hint=${allTexts(dlg2.window!!.decorView).contains("私密笔记：列表里只显示锁卡片")}")
-                shotDialogCenter(act.window.decorView, dlg2.window!!.decorView, "19-笔记-新建笔记切到私密")
-                findByText(dlg2.window!!.decorView, "保存", exact = true)?.performClick()
-                idle(1)
-                val nn = st.notes().firstOrNull { it.title == "私密新笔记 · 测试" }
-                println("PRIVEDIT saved private=${nn?.isPrivate} count=${st.notes().count { it.isPrivate }}")
-                act.dismissNoteEditor()
-                idle(1)
-            }
-
-            // 离开笔记页再回来：自动上锁，两条私密都不露
-            act.switchPage(MainActivity.Page.TODO)
-            idle(1)
-            act.switchPage(MainActivity.Page.NOTE)
-            idle(1)
-            val backTexts = allTexts(act.notesBox)
-            println("PRIV leaveLock unlocked=$noteUnlocked hidden=${!backTexts.contains("今天有点累") && !backTexts.contains("私密新笔记") && !backTexts.contains("只给自己看")} bar=${backTexts.contains("私密笔记 · 2 条")}")
-            shotScreen(act.window.decorView, "20-笔记页-回来后重新上锁")
-        }.onFailure { println("PRIVEDIT FAIL $it") }
-
-        // ---- 私密笔记：指纹解锁（系统无指纹时只用密码；有指纹时自动弹验证、失败可退回密码） ----
-        runCatching {
-            val app = RuntimeEnvironment.getApplication()
-            println("BIO before available=${NoteBio.available(app)}")
-            shadowOf(app.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT, true)
-            val km = app.getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
-            shadowOf(km).setIsDeviceSecure(true)
-            println("BIO feature available=${NoteBio.available(app)} hardware=${NoteBio.hasHardware(app)} enrolled=${NoteBio.hasEnrolled(app)}")
-            var bioCalls = 0
-            var capOk: (() -> Unit)? = null
-            var capFail: (() -> Unit)? = null
-            NoteBio.overrideAuth = { _, ok, fail -> bioCalls++; capOk = ok; capFail = fail }
-            noteUnlocked = false
-            act.switchPage(MainActivity.Page.TODO); idle(1)
-            act.switchPage(MainActivity.Page.NOTE); idle(1)
-            val lockedTexts = allTexts(act.notesBox)
-            println("BIO lockBar hint=${lockedTexts.contains("可用指纹或密码查看")} hidden=${!lockedTexts.contains("今天有点累")}")
-            findByText(act.notesBox, "解锁", exact = true)?.performClick()
-            idle(2)
-            val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
-            val dv = dlg.window!!.decorView
-            println("BIO dialog showing=${dlg.isShowing} title=${allTexts(dv).contains("私密笔记 · 指纹或密码")} autoCalls=$bioCalls bioBtn=${findByText(dv, "用指纹解锁", exact = false) != null} hint=${allTexts(dv).contains("等待指纹")}")
-            shotDialogCenter(act.window.decorView, dv, "22-笔记-指纹解锁弹框")
-            // 指纹没通过 → 弹框不关、未解锁，提示可重试或输密码
-            capFail?.invoke(); idle(1)
-            println("BIO fail showing=${dlg.isShowing} unlocked=$noteUnlocked failHint=${allTexts(dv).contains("指纹没通过")}")
-            // 点「用指纹解锁」重试 → 再次拉起指纹验证
-            findByText(dv, "👆 用指纹解锁", exact = true)?.performClick()
-            idle(1)
-            println("BIO retry calls=$bioCalls")
-            // 模拟指纹验证通过 → 自动解锁并关闭弹框
-            capOk?.invoke(); idle(2)
-            val unlockedTexts = allTexts(act.notesBox)
-            println("BIO success dialogShowing=${dlg.isShowing} unlocked=$noteUnlocked privTitle=${unlockedTexts.contains("今天有点累")} privBody=${unlockedTexts.contains("只给自己看")}")
-            shotScreen(act.window.decorView, "23-笔记-指纹解锁成功")
-            // 上锁后再来：指纹失败时仍可用数字密码兜底
-            findByText(act.notesBox, "上锁", exact = true)?.performClick()
-            idle(1)
-            findByText(act.notesBox, "解锁", exact = true)?.performClick()
-            idle(2)
-            val dlg2 = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
-            val dv2 = dlg2.window!!.decorView
-            capFail?.invoke(); idle(1)
-            val pe = ArrayList<android.widget.EditText>()
-            collectEdits(dv2, pe)
-            pe.first().setText("2468")
-            dlg2.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
-            idle(2)
-            println("BIO pinFallback showing=${dlg2.isShowing} unlocked=$noteUnlocked visible=${allTexts(act.notesBox).contains("今天有点累")} totalCalls=$bioCalls")
-        }.onFailure { println("BIO FAIL $it") }
-        NoteBio.overrideAuth = null
+            val dt = dlg?.window?.decorView?.let { allTexts(it) } ?: ""
+            println("NOTES editor open=${dlg?.isShowing} noLockUi=${!dt.contains("私密") && !dt.contains("公开") && !dt.contains("指纹")}")
+            act.dismissNoteEditor(); idle(1)
+        }.onFailure { println("NOTES FAIL $it") }
 
         // ---- 悬浮窗：同一时间多个任务都显示（纯逻辑 + 实渲染卡片） ----
         runCatching {
@@ -654,7 +534,7 @@ class ShotTest {
                     )
                     cv.layout(0, 0, cv.measuredWidth, cv.measuredHeight)
                     idle(1)
-                    save(cv, cv.measuredWidth, cv.measuredHeight, "21-悬浮窗-同时两个任务")
+                    save(cv, cv.measuredWidth, cv.measuredHeight, "17-悬浮窗-同时两个任务")
                 }
                 runCatching { FloatNow.hide() }
                 Prefs.setFloatOn(ctx, false)

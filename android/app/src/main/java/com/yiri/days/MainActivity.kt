@@ -96,8 +96,6 @@ class MainActivity : AppCompatActivity() {
     internal var noteDialog: android.app.Dialog? = null
     internal var onNoteImagesPicked: ((List<Uri>) -> Unit)? = null
     internal var onNoteFilesPicked: ((List<Uri>) -> Unit)? = null
-    /** 笔记里正在挑附件（系统选择器在前台）：这期间 App 会 onPause，但不算真正退后台，不锁私密笔记 */
-    internal var notePickerPending = false
     internal var memoBox: LinearLayout? = null
     internal var tvMemoSub: TextView? = null
     internal var tvMemoEmpty: TextView? = null
@@ -249,14 +247,12 @@ class MainActivity : AppCompatActivity() {
     /** 笔记：一次选多张图 */
     internal val noteImagesLauncher =
         registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
-            notePickerPending = false
             if (uris.isNotEmpty()) onNoteImagesPicked?.invoke(uris)
         }
 
     /** 笔记：一次选多个文件 */
     internal val noteFilesLauncher =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-            notePickerPending = false
             if (uris.isNotEmpty()) onNoteFilesPicked?.invoke(uris)
         }
 
@@ -640,8 +636,6 @@ class MainActivity : AppCompatActivity() {
 
     internal fun switchPage(p: Page) {
         if (page != p) hideUndo()
-        // 离开笔记页就自动上锁，私密笔记下次进来还要密码
-        if (page == Page.NOTE && p != Page.NOTE) noteUnlocked = false
         page = p
         pageTodo.visibility = if (p == Page.TODO) View.VISIBLE else View.GONE
         pageReview.visibility = if (p == Page.REVIEW) View.VISIBLE else View.GONE
@@ -1751,13 +1745,6 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(fastTick)
-        // 退到后台：私密笔记重新上锁；正开着私密编辑界面的话先保存并关掉，免得回来还敞着。
-        // 正在用系统选择器挑笔记附件时不算退后台，保持原样，回来接着加图/加文件。
-        if (!notePickerPending) {
-            if (noteEditingPrivate) runCatching { dismissNoteEditor() }
-            noteUnlocked = false
-            if (page == Page.NOTE) runCatching { refreshNotes() }
-        }
         // 退到后台，把浮窗还原成进 App 前的形态
         runCatching { FloatNow.leaveApp(this, store) }
         runCatching {
