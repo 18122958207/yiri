@@ -838,6 +838,16 @@ class Store private constructor(appCtx: Context) {
         return l.firstOrNull()
     }
 
+    /** 周期本体在 day 这天是否已经生成过实例（即使那张实例后来被挪到自由区、for_day 变成 0，uuid 里仍记着生成日） */
+    fun hasCycleInstanceForDay(bodyId: Long, day: Long): Boolean {
+        val ou = uuidOfTask(bodyId)
+        if (ou.isNullOrBlank()) return false
+        read.rawQuery(
+            "SELECT _id FROM tasks WHERE origin_id = ? AND uuid = ? LIMIT 1",
+            arrayOf(bodyId.toString(), "$ou@$day")
+        ).use { c -> return c.moveToFirst() }
+    }
+
     /** 任务页新列表：所有本体（含子任务），按父 + 排序号 */
     fun bodiesOrdered(): List<Task> =
         query("SELECT * FROM tasks WHERE is_body = 1 AND flag = 0 ORDER BY parent_id ASC, ord ASC, created_ms ASC",

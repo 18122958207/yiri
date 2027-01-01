@@ -24,7 +24,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.21.0")
+    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.22.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -216,6 +216,32 @@ class ShotTest {
         }.onFailure { println("TODODRAG FAIL $it") }
         idle(1)
         shotScreen(act.window.decorView, "12-待办页-移入今日待办后")
+
+        // ---- 待办页：今日待办拖回自由区（用周期实例验一下不会又补生成一张） ----
+        runCatching {
+            val inst = Store.of(ctx).todayTodo(day).first { it.title.contains("英语 · 二轮") }
+            val planCard = act.findViewById<View>(R.id.cardPlan)
+            val freeCard = act.findViewById<View>(R.id.cardFree)
+            val pl = IntArray(2); planCard.getLocationOnScreen(pl)
+            val fl = IntArray(2); freeCard.getLocationOnScreen(fl)
+            val sx = pl[0] + planCard.width / 2f
+            val sy = pl[1] + planCard.height / 3f
+            val tx = fl[0] + freeCard.width / 2f
+            val ty = fl[1] + freeCard.height / 2f
+            act.todoDrag.begin(inst, sx, sy)
+            idle(1)
+            act.todoDrag.move(tx, ty)
+            idle(1)
+            println("FREEDRAG hover=${act.hoverZone} expect=${DropKind.FREE_TODO} title=${act.findViewById<android.widget.TextView>(R.id.tvTodoTitle).text} origin=${inst.originId}")
+            shotScreen(act.window.decorView, "13-待办页-拖到自由区高亮")
+            act.todoDrag.end(tx, ty)
+            idle(2)
+            val nt = Store.of(ctx).getTask(inst.id)
+            val dup = Store.of(ctx).todayTodo(day).count { it.originId == inst.originId }
+            println("FREEDRAG done forDay=${nt?.forDay} inPending=${Store.of(ctx).pendingTasks(day).any { it.id == inst.id }} inToday=${Store.of(ctx).todayTodo(day).any { it.id == inst.id }} cycleRegen=$dup title=${act.findViewById<android.widget.TextView>(R.id.tvTodoTitle).text}")
+        }.onFailure { println("FREEDRAG FAIL $it") }
+        idle(1)
+        shotScreen(act.window.decorView, "14-待办页-移入自由区后")
 
         // ---- 任务页：两列 + 新任务条 ----
         act.reviewWeek = false

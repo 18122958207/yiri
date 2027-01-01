@@ -1148,11 +1148,28 @@ class MainActivity : AppCompatActivity() {
         ) DropKind.TODAY_TODO else DropKind.NONE
     }
 
+    /** 待办页：拖「今日待办」里的待办时，手指落在「自由」卡片范围内 = 挪回自由区 */
+    internal fun freeDropAt(rawX: Float, rawY: Float): Int {
+        if (page != Page.TODO || !todoDrag.isActive()) return DropKind.NONE
+        val dragged = todoDrag.draggingTask ?: return DropKind.NONE
+        if (dragged.forDay != day) return DropKind.NONE // 本来就是自由区的，不用再投
+        val card = findViewById<View>(R.id.cardFree) ?: return DropKind.NONE
+        if (card.visibility != View.VISIBLE || card.width <= 0 || card.height <= 0) return DropKind.NONE
+        val loc = IntArray(2)
+        card.getLocationOnScreen(loc)
+        val pad = Ui.dp(this, 4f).toInt()
+        return if (rawX >= loc[0] - pad && rawX <= loc[0] + card.width + pad &&
+            rawY >= loc[1] - pad && rawY <= loc[1] + card.height + pad
+        ) DropKind.FREE_TODO else DropKind.NONE
+    }
+
     /** 手指现在落在环菜单的哪个相位；圈外 = NONE（交回排程逻辑） */
     internal fun dropZoneAt(rawX: Float, rawY: Float): Int {
-        // 「今日待办」卡片优先：拖进卡片 = 移进今日待办
+        // 两张卡片优先：拖进「今日待办」= 移进今日待办，拖进「自由」= 挪回自由区
         val plan = planDropAt(rawX, rawY)
         if (plan != DropKind.NONE) return plan
+        val free = freeDropAt(rawX, rawY)
+        if (free != DropKind.NONE) return free
         val r = ring ?: return DropKind.NONE
         if (r.visibility != View.VISIBLE) return DropKind.NONE
         val dx = rawX - ringCx
@@ -1301,7 +1318,7 @@ class MainActivity : AppCompatActivity() {
         ring?.hover = kind
         if (kind == hoverZone) return
         hoverZone = kind
-        // 拖到「今日待办」卡片上：卡片描边高亮，标题变成投放提示
+        // 拖到「今日待办」/「自由」卡片上：对应卡片描边高亮，标题变成投放提示
         val planCard = findViewById<View>(R.id.cardPlan)
         if (planCard != null) {
             planCard.background = ContextCompat.getDrawable(
@@ -1311,6 +1328,17 @@ class MainActivity : AppCompatActivity() {
             if (tp != null) {
                 tp.text = if (kind == DropKind.TODAY_TODO) "松手 → 移到今日待办"
                 else if (page == Page.TODO) "今日待办 ${store.todayTodo(day).size}" else tp.text
+            }
+        }
+        val freeCard = findViewById<View>(R.id.cardFree)
+        if (freeCard != null) {
+            freeCard.background = ContextCompat.getDrawable(
+                this, if (kind == DropKind.FREE_TODO) R.drawable.bg_chip_sel else R.drawable.bg_card
+            )
+            val ft = findViewById<TextView>(R.id.tvTodoTitle)
+            if (ft != null) {
+                ft.text = if (kind == DropKind.FREE_TODO) "松手 → 移到自由区"
+                else if (page == Page.TODO) "自由 ${store.pendingTasks(day).size}" else ft.text
             }
         }
         dropDelete.setBackgroundResource(
@@ -1414,7 +1442,26 @@ class MainActivity : AppCompatActivity() {
             DropKind.PENDING -> toPendingUndo(t)
             DropKind.CANCEL -> Toast.makeText(this, "已取消", Toast.LENGTH_SHORT).show()
             DropKind.TODAY_TODO -> moveTodoToToday(t)
+            DropKind.FREE_TODO -> moveTodoToFree(t)
         }
+    }
+
+    /** 待办页：把一条「今日待办」挪回「自由」区（for_day 清零），可撤销 */
+    internal fun moveTodoToFree(t: Task) {
+        if (t.forDay == 0L) {
+            Toast.makeText(this, "「${t.title}」已经在自由区了", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val oldForDay = t.forDay
+        store.setForDay(t.id, 0L, t.title)
+        pushUndo("已移到自由区") {
+            store.setForDay(t.id, oldForDay, t.title)
+            refresh()
+            syncChanged()
+        }
+        refresh()
+        syncChanged()
+        Toast.makeText(this, "「${t.title}」已移到自由区", Toast.LENGTH_SHORT).show()
     }
 
     /** 待办页：把一条自由待办挪进「今日待办」（for_day = 当前这一天），可撤销 */

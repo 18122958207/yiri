@@ -17,4 +17,6 @@ object DropKind {
     const val CANCEL = 4
     /** 待办页：拖到「今日待办」卡片上 → 把这条自由待办挪进今日待办 */
     const val TODAY_TODO = 5
+    /** 待办页：拖到「自由」卡片上 → 把这条今日待办挪回自由区 */
+    const val FREE_TODO = 6
 }

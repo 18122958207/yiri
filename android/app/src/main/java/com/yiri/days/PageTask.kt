@@ -1168,6 +1168,7 @@ internal fun MainActivity.ensureCycles() {
                 val d = today + i * T.DAY
                 if (!store.cycleDue(b, d)) continue
                 if (store.instanceOfDay(b.id, d) != null) continue
+                if (store.hasCycleInstanceForDay(b.id, d)) continue // 当天那张被挪去自由区了，别再补一张
                 // 「完成后 N 天」：还挂着一张没做完的就别再生成
                 if (b.cycle == 4 && store.instancesOf(b.id).any { !it.done }) break
                 val start = if (b.bodyTime >= 0) T.at(d, b.bodyTime) else null
