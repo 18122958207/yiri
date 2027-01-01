@@ -1,0 +1,18 @@
+# Android
+android/local.properties
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+*.iml
+
+# Desktop
+desktop/node_modules/
+desktop/dist/
+desktop/build/stage/
+desktop/npm-install.log
+desktop/shots*/
+
+# System
+.DS_Store
+Thumbs.db
