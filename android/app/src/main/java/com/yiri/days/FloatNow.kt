@@ -1054,7 +1054,7 @@ object FloatNow {
         val now = System.currentTimeMillis()
         val line = runCatching { ScFloat.status(c, now) }.getOrNull()
         val color = ContextCompat.getColor(c, if (line?.alert == true) R.color.warn else R.color.primary)
-        val full = line?.let { "🛡 屏幕控制 · " + it.text }
+        val full = line?.text
         scView?.let {
             if (line == null) {
                 it.visibility = View.GONE
@@ -1079,7 +1079,7 @@ object FloatNow {
                 it.visibility = View.GONE
             } else {
                 it.visibility = View.VISIBLE
-                it.text = "🛡 屏幕控制 · " + line.text
+                it.text = line.text
                 it.setTextColor(color)
             }
         }
