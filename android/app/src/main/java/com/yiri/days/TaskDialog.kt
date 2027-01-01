@@ -94,7 +94,7 @@ object TaskDialog {
             val memo = runCatching { store.memoById(src.memoId) }.getOrNull()
             if (memo != null) {
                 tvMemoLink.visibility = android.view.View.VISIBLE
-                tvMemoLink.text = "📝 来自分组任务「${memo.title.ifBlank { "（无标题）" }}」 · 点这里跳过去"
+                tvMemoLink.text = "来自分组任务：${memo.title.ifBlank { "（无标题）" }}"
                 tvMemoLink.setOnClickListener {
                     dlgRef?.dismiss()
                     onLocateMemo.invoke(src.memoId)
@@ -115,7 +115,7 @@ object TaskDialog {
 
         fun renderTime() {
             val s = selStart
-            tvTime.text = if (s == null) "未安排时间（只在待办区）"
+            tvTime.text = if (s == null) "未安排时间"
             else "${T.fmtDate(s)}  ${T.fmtTime(s)} – ${T.fmtTime(s + dur.toLong() * 60_000L)}"
             btnClear.visibility = if (s == null) android.view.View.GONE else android.view.View.VISIBLE
         }
@@ -164,7 +164,7 @@ object TaskDialog {
         if (src != null) {
             dlg.setButton(DialogInterface.BUTTON_NEUTRAL, "删除") { _, _ ->
                 AlertDialog.Builder(act)
-                    .setMessage("删除「${src.title}」？相关计时记录会保留。")
+                    .setMessage("删除「${src.title}」？")
                     .setPositiveButton("删除") { _, _ ->
                         store.deleteTask(src.id, src.title)
                         onChanged()

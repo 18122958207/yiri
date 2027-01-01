@@ -1164,7 +1164,6 @@ function confirmModal(title, message, okText, onOk, danger) {
   confirmOkHandler = onOk;
   openModal(`
     <h2>${esc(title)}</h2>
-    <div class="m-sub">操作后可以撤销或恢复</div>
     <div class="m-body">${esc(message)}</div>
     <div class="m-actions">
       <button class="btn ghost" onclick="closeModal()">取消</button>
@@ -1431,7 +1430,6 @@ function todoTimelineHtml() {
         ${todoTlView === 0 ? `<button class="btn small ${todoEditMode ? 'primary' : 'ghost'}" data-action="todo-edit">${todoEditMode ? '完成' : '编辑'}</button>` : ''}
       </div>
     </div>
-    ${todoTlView === 0 && todoEditMode ? '<div class="qa-tip" style="margin:-2px 0 4px 2px">编辑模式：拖动任务条改时间，拉上/下边缘改时长；双击空白快速排程</div>' : ''}
     ${body}
   </div>`;
 }
@@ -1587,7 +1585,7 @@ function pageTodoHtml() {
       </div>
       <div class="panel-desc">${isToday ? '今天要做、还没定具体时间的事' : rel + '（' + fmtDate(day) + '）要做、还没定具体时间的事'}</div>
       <div class="dropzone" data-zone="today" id="zoneToday">
-        ${tl.map(t => todoItemHtml(t, 'today')).join('') || '<div class="empty-state"><div class="big">' + (isToday ? '今天还没有待办' : rel + '还没有待办') + '</div>点右上角「快速添加」，或从自由区拖一项过来</div>'}
+        ${tl.map(t => todoItemHtml(t, 'today')).join('') || '<div class="empty-state"><div class="big">' + (isToday ? '今天还没有待办' : rel + '还没有待办') + '</div></div>'}
       </div>
     </div>
     <div class="card panel">
@@ -1597,7 +1595,7 @@ function pageTodoHtml() {
       </div>
       <div class="panel-desc">还没定哪天的待办放这里，可以直接拖到左边「${todayTitle}」</div>
       <div class="dropzone free" data-zone="free" id="zoneFree">
-        ${fl.map(todoItemFreeHtml).join('') || '<div class="empty-state"><div class="big">自由区是空的</div>还没安排时间的事都可以先记在这里</div>'}
+        ${fl.map(todoItemFreeHtml).join('') || '<div class="empty-state"><div class="big">自由区是空的</div></div>'}
       </div>
     </div>
   </div>`;
@@ -1674,7 +1672,7 @@ function pageTaskHtml() {
   const marked = bodies.filter(t => t.marked).length;
   let colsHtml = '';
   if (!bodies.length) {
-    colsHtml = '<div class="card"><div class="empty-state" style="padding:70px 20px"><div class="big">还没有任务</div>点右下角「＋」，建立你的长期任务和子任务</div></div>';
+    colsHtml = '<div class="card"><div class="empty-state" style="padding:70px 20px"><div class="big">还没有任务</div></div></div>';
   } else {
     const [lroots, rroots] = flattenBodiesForColumns();
     const renderGroup = (root) => {
@@ -1706,7 +1704,7 @@ function pageTaskHtml() {
   <div class="page-head">
     <div>
       <h1>任务</h1>
-      <div class="page-sub">${undone} 项未完成 · 已标记 ${marked} 项 · 点任务看详情 · 右滑标记 · 左滑待办 · 长按拖动</div>
+      <div class="page-sub">${undone} 项未完成 · 已标记 ${marked} 项</div>
     </div>
   </div>
   ${colsHtml}
@@ -1741,7 +1739,7 @@ function pageNotesHtml() {
   <div class="page-head">
     <div>
       <h1>笔记</h1>
-      <div class="page-sub">${q ? '找到 ' + list.length + ' 条匹配' : '共 ' + S.notes.length + ' 条笔记 · 支持上传图片和文件'}</div>
+      <div class="page-sub">${q ? '找到 ' + list.length + ' 条匹配' : '共 ' + S.notes.length + ' 条笔记'}</div>
     </div>
     <div class="head-actions">
       <div class="search-box"><span style="color:#9aa4b4">⌕</span><input id="noteSearch" placeholder="搜索笔记标题、正文或附件" value="${esc(noteQuery)}"></div>
@@ -1760,7 +1758,7 @@ function pageNotesHtml() {
       ${files.length ? '<div class="att-chips">' + files.slice(0, 3).map(({ a, idx }) => `<span class="att-chip file-chip" data-action="note-att-open" data-note-id="${n.id}" data-att="${idx}" title="点击打开">${attIcon(a)} <span class="nm">${esc(a.name)}</span></span>`).join('') + (files.length > 3 ? '<span class="att-chip">+' + (files.length - 3) + '</span>' : '') + '</div>' : ''}
       <div class="note-foot"><span>${fmtDate(n.updatedMs || n.createdMs)} ${fmtTime(n.updatedMs || n.createdMs)}</span><span>${(n.attachments || []).length ? (n.attachments.length + ' 个附件') : ''}</span></div>
     </div>`;
-  }).join('') + '</div>' : '<div class="card"><div class="empty-state" style="padding:70px 20px"><div class="big">' + (q ? '没有找到匹配的笔记' : '还没有笔记') + '</div>' + (q ? '换个关键词试试' : '点右上角「新建笔记」记下第一段想法') + '</div></div>'}`;
+  }).join('') + '</div>' : '<div class="card"><div class="empty-state" style="padding:70px 20px"><div class="big">' + (q ? '没有找到匹配的笔记' : '还没有笔记') + '</div></div>'}`;
 }
 
 /* ---------------- 页面：一日（对齐手机端：回看 / 统计） ---------------- */
@@ -2059,7 +2057,7 @@ function reviewStatHtml(days, isWeek) {
       <div class="rv-donut-wrap"><div class="rv-donut" style="background:${gradient}">${mid}</div></div>
       <div class="rv-stat-list">${rows}</div>
     </div>
-    <div class="qa-tip" style="margin-top:8px">当前展示：${metricTxt} · ${catTxt}；标记任务不会进入统计。</div>
+    <div class="qa-tip" style="margin-top:8px">当前展示：${metricTxt} · ${catTxt}</div>
   </div>`;
 }
 function pageDayHtml() {
@@ -2137,13 +2135,13 @@ function openReviewBackfill(preset) {
         const dur = Math.max(5, Number(t.durMin) || 60);
         return `<button class="bf-item" data-task-id="${t.id}" data-time="${fmtTime(t.startMs)}" data-dur="${dur}" data-title="${esc(t.title)}">${esc(t.title)}<small>${fmtTime(t.startMs)} · ${dur} 分钟</small></button>`;
       }).join('')
-    : '<div class="empty-state" style="padding:22px 6px">当天没有已排任务，直接在右侧填写即可</div>';
+    : '<div class="empty-state" style="padding:22px 6px">当天没有已排任务</div>';
   openModal(`<h2>补录 / 添加记录</h2>
-    <div class="m-sub">${fmtDateFull(day)} · 点左边已排任务可快速回填，也可以直接记一条独立计时</div>
+    <div class="m-sub">${fmtDateFull(day)}</div>
     <div class="bf-grid">
       <div class="bf-list">${listHtml}</div>
       <div>
-        <div class="field" style="margin-bottom:10px"><label>任务名</label><input type="text" id="bfTitle" maxlength="60" placeholder="这段时间做了什么" value="${esc(pTitle || (target ? target.title : ''))}"></div>
+        <div class="field" style="margin-bottom:10px"><label>任务名</label><input type="text" id="bfTitle" maxlength="60" placeholder="任务名" value="${esc(pTitle || (target ? target.title : ''))}"></div>
         <div class="form-row">
           <div class="field"><label>开始时间</label><input type="time" id="bfStart" value="${startVal}"></div>
           <div class="field"><label>时长（分钟）</label><input type="number" id="bfDur" min="1" max="1440" value="${durVal}"></div>
@@ -2446,7 +2444,7 @@ function bindTodoTimelineEdit() {
 function syncDevicesHtml(devices) {
   const list = Array.isArray(devices) ? devices : [];
   if (!list.length) {
-    return `<div class="set-row"><div><div class="lbl">连接过的设备</div><div class="desc">还没有记录；和手机同步成功后会自动显示在这里，并写明上次连接时间</div></div><div class="set-ctrl"><span class="ts-state" style="display:inline-block;padding:4px 10px;border-radius:99px;font-size:11.5px;font-weight:700;background:#eef2f7;color:#7b8798">暂无</span></div></div>`;
+    return `<div class="set-row"><div><div class="lbl">连接过的设备</div><div class="desc">暂无</div></div></div>`;
   }
   return list.map((d) => `<div class="set-row">
       <div><div class="lbl">${esc(d.name || '局域网设备')} · ${esc(d.kind || 'WiFi')}</div><div class="desc">上次连接：${esc(d.timeText || '还没连接过')}</div></div>
@@ -2456,25 +2454,25 @@ function syncDevicesHtml(devices) {
 function syncCardHtml() {
   const sc = (S.settings && S.settings.sync) || {};
   const st = syncStatusCache || {
-    enabled: !!sc.enabled, statusText: sc.enabled ? '正在启动…' : '未开启', message: '', detailText: '打开开关后，两端配对码设置成相同的 4 位数字即可互传。', devices: []
+    enabled: !!sc.enabled, statusText: sc.enabled ? '正在启动…' : '未开启', message: '', detailText: '', devices: []
   };
   return `<div class="card set-card">
-      <h3>同步（电脑 ↔ 手机）</h3>
+      <h3>同步</h3>
       <div class="set-row">
-        <div><div class="lbl">开启同步</div><div class="desc">电脑通过 WiFi 和手机互传任务、待办、笔记、附件和完成记录；手机端会自动在蓝牙（更省电）和 WiFi（更快）之间选择，连不上会换另一种，电脑端始终用 WiFi 同步</div></div>
+        <div><div class="lbl">开启同步</div></div>
         <div class="set-ctrl"><label class="switch"><input type="checkbox" id="syncEnabled" ${sc.enabled ? 'checked' : ''}><span class="slider"></span></label></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">配对码（4 位数字）</div><div class="desc">要和手机「设置 → 同步」里的「本机配对码」完全一样，不一致不会互传</div></div>
+        <div><div class="lbl">配对码（4 位数字）</div></div>
         <div class="set-ctrl"><input class="sync-input" id="syncPairCode" style="width:86px;text-align:center;letter-spacing:3px;font-weight:700" maxlength="4" inputmode="numeric" value="${esc(sc.pairCode || '')}"></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">设备名称</div><div class="desc">显示在同步状态里的本机名字</div></div>
+        <div><div class="lbl">设备名称</div></div>
         <div class="set-ctrl"><input class="sync-input" id="syncDeviceName" style="width:148px" maxlength="20" value="${esc(sc.deviceName || '电脑')}"></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">手动对方地址（可选）</div><div class="desc">一般不用填；自动扫描不到时，填手机或另一台电脑在 WiFi 里的 IP，如 192.168.43.1</div></div>
-        <div class="set-ctrl"><input class="sync-input" id="syncManualPeer" style="width:172px" placeholder="自动发现，不用填" value="${esc(sc.manualPeer || '')}"></div>
+        <div><div class="lbl">对方地址</div></div>
+        <div class="set-ctrl"><input class="sync-input" id="syncManualPeer" style="width:172px" placeholder="可选" value="${esc(sc.manualPeer || '')}"></div>
       </div>
       <div class="set-row">
         <div style="flex:1;min-width:0">
@@ -2489,7 +2487,6 @@ function syncCardHtml() {
         <div class="lbl" style="margin-bottom:4px">我的设备</div>
         <div id="syncDevicesList">${syncDevicesHtml(st.devices)}</div>
       </div>
-      <div class="hint-note" style="margin-top:2px">手机端：设置 → 打开「同步」，并把「本机配对码」改成和这里相同的 4 位数字。手机端小数据优先蓝牙（省电），首次整库、带附件或数据较大时优先 WiFi，当前方式不行会自动改用另一种；电脑端只支持 WiFi 通道。两端数据双向合并，删除也会互相同步，首次同步会把两端各自已有的数据合并在一起。手机「屏幕控制」里的监督/锁机配置和旧备忘录不同步，但手机和平板的应用使用记录会同步过来，显示在一日时间轴的「使用」列（app·设备）。</div>
     </div>`;
 }
 function updateSyncStatusDom() {
@@ -2519,17 +2516,17 @@ function pageSettingsHtml() {
     <div class="card set-card">
       <h3>一日</h3>
       <div class="set-row">
-        <div><div class="lbl">一天起始时间</div><div class="desc">时间轴和「今天」从几点开始算起</div></div>
+        <div><div class="lbl">一天起始时间</div></div>
         <div class="set-ctrl"><select data-setting="dayStartHour">
           ${[0, 4, 6, 8, 9].map(x => `<option value="${x}" ${Number(s.dayStartHour) === x ? 'selected' : ''}>${pad2(x)}:00</option>`).join('')}
         </select></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">强调色</div><div class="desc">按钮、选中状态和任务条进度颜色</div></div>
+        <div><div class="lbl">强调色</div></div>
         <div class="set-ctrl"><input type="color" data-setting="accent" value="${esc(s.accent || '#1f6fff')}" style="width:38px;height:28px;border:none;background:none;cursor:pointer"></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">逾期自动进待办（仅紧急任务）</div><div class="desc">开启后，只有紧急任务（高优先级，或象限为「紧急」）超过计划时段仍未完成，才会在自由区生成红色同名待办</div></div>
+        <div><div class="lbl">逾期自动进待办（仅紧急任务）</div></div>
         <div class="set-ctrl"><label class="switch"><input type="checkbox" id="overdueAuto" ${s.overdueAuto === false ? '' : 'checked'}><span class="slider"></span></label></div>
       </div>
     </div>
@@ -2537,15 +2534,15 @@ function pageSettingsHtml() {
     <div class="card set-card">
       <h3>悬浮窗</h3>
       <div class="set-row">
-        <div><div class="lbl">显示悬浮窗</div><div class="desc">置顶小窗显示正在计时的任务、同一时间进行的所有任务，以及接下来要开始的任务</div></div>
+        <div><div class="lbl">显示悬浮窗</div></div>
         <div class="set-ctrl"><label class="switch"><input type="checkbox" id="floatEnabled" ${s.floatEnabled ? 'checked' : ''}><span class="slider"></span></label></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">悬浮窗宽度</div><div class="desc">宽度会自动贴合内容，最长不超过这里设置的值</div></div>
+        <div><div class="lbl">悬浮窗宽度</div></div>
         <div class="set-ctrl"><input type="range" id="floatWidth" min="300" max="560" step="10" value="${Number(s.floatWidth) || 380}" style="width:140px;accent-color:var(--accent)"><span class="range-val" id="floatWidthVal">${Number(s.floatWidth) || 380}px</span></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">悬浮窗透明度</div><div class="desc">调低可以更透，方便不挡工作</div></div>
+        <div><div class="lbl">悬浮窗透明度</div></div>
         <div class="set-ctrl"><input type="range" id="floatOpacity" min="0.4" max="1" step="0.02" value="${Number(s.floatOpacity) || 0.96}" style="width:140px;accent-color:var(--accent)"><span class="range-val" id="floatOpacityVal">${Math.round((Number(s.floatOpacity) || 0.96) * 100)}%</span></div>
       </div>
     </div>
@@ -2553,18 +2550,17 @@ function pageSettingsHtml() {
     <div class="card set-card">
       <h3>自启动与保活</h3>
       <div class="set-row">
-        <div><div class="lbl">后台保活</div><div class="desc">关闭主窗口时最小化到系统托盘继续运行，悬浮窗、计时、到点提醒和 WiFi 同步保持工作</div></div>
+        <div><div class="lbl">后台保活</div></div>
         <div class="set-ctrl"><label class="switch"><input type="checkbox" id="keepAlive" ${s.keepAlive !== false ? 'checked' : ''}><span class="slider"></span></label></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">开机自启动</div><div class="desc">登录 Windows 后自动在托盘启动，不弹主窗口；可在托盘右键菜单随时开关</div></div>
+        <div><div class="lbl">开机自启动</div></div>
         <div class="set-ctrl"><label class="switch"><input type="checkbox" id="autoStart" ${s.autoStart !== false ? 'checked' : ''}><span class="slider"></span></label></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">常驻状态</div><div class="desc" id="keepAliveStatusText">${s.keepAlive !== false ? '主窗口关闭后仍在托盘运行；托盘右键菜单可以打开主窗口或真正退出' : '关闭主窗口时会直接退出程序'}</div></div>
+        <div><div class="lbl">常驻状态</div></div>
         <div class="set-ctrl"><span class="ts-state done" id="keepAliveTag" style="display:inline-block;padding:4px 10px;border-radius:99px;font-size:11.5px;font-weight:700;background:#e7f7ef;color:#16935f">${s.keepAlive !== false ? '常驻运行中' : '未常驻'}</span></div>
       </div>
-      <div class="hint-note" style="margin-top:2px">开机自启动会登记到 Windows 的「启动应用」里；如果被安全软件拦截，请在系统启动管理里允许「一日」。托盘图标右键可以「打开一日 / 显示或隐藏悬浮窗 / 开机自启动 / 退出」。</div>
     </div>
 
     ${syncCardHtml()}
@@ -2572,15 +2568,15 @@ function pageSettingsHtml() {
     <div class="card set-card">
       <h3>数据与备份</h3>
       <div class="set-row">
-        <div><div class="lbl">数据保存在本机</div><div class="desc">导出 JSON 备份后可以随时导入恢复，也可以拷到另一台电脑</div><div class="data-path">${esc(info.dataDir || '')}</div></div>
+        <div><div class="lbl">数据位置</div><div class="data-path">${esc(info.dataDir || '')}</div></div>
         <div class="set-ctrl"><button class="btn small ghost" data-action="open-data-dir">打开数据文件夹</button></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">导出 / 导入备份</div><div class="desc">完整保留任务、待办、笔记、完成记录和设置</div></div>
+        <div><div class="lbl">导出 / 导入备份</div></div>
         <div class="set-ctrl"><button class="btn small" data-action="export-data">导出备份</button><button class="btn small" data-action="import-data">导入备份</button></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">示例数据</div><div class="desc">载入一套演示任务，先逛逛各个页面</div></div>
+        <div><div class="lbl">示例数据</div></div>
         <div class="set-ctrl"><button class="btn small ghost" data-action="load-demo">载入示例数据</button><button class="btn small danger" data-action="clear-data">清空数据</button></div>
       </div>
     </div>
@@ -2588,7 +2584,7 @@ function pageSettingsHtml() {
     <div class="card set-card">
       <h3>关于一日 · 电脑版</h3>
       <div class="set-row">
-        <div><div class="lbl">一日 v${esc(info.version)}</div><div class="desc">与手机端 v3.28.1 对齐：任务（默认收起 · 已完成子任务折叠 · 同款信息框与周期信息 · 长按拖动箭头提示 · 标记/待办/完成）、待办（今日待办 / 自由区 / 时间轴四视图与编辑）、一日（回看 · 三栏时间轴 · 应用使用 app·设备 · 专注同名统计 · 周视图 · 补录计时）、笔记、悬浮窗、WiFi 局域网同步、开机自启动与托盘保活。</div></div>
+        <div><div class="lbl">一日 v${esc(info.version)}</div></div>
       </div>
     </div>
   </div>`;
@@ -2985,7 +2981,7 @@ function openTaskMenu(t) {
   document.getElementById('tsDone').onclick = () => {
     closeModal();
     if (doneNow) toggleBodyDone(latest);
-    else confirmModal('确认完成', '「' + latest.title + '」\n完成后可以马上撤销。', '完成', () => toggleBodyDone(latest));
+    else confirmModal('确认完成', '「' + latest.title + '」', '完成', () => toggleBodyDone(latest));
   };
   document.getElementById('tsStats').onclick = () => { closeModal(); openTaskStats(latest.title); };
   document.getElementById('tsDelete').onclick = () => { closeModal(); deleteBodyAsk(latest); };
@@ -3003,9 +2999,8 @@ function openTaskEditor(src, parentId = 0) {
   const parent = parentId ? S.tasks.find(x => x.id === parentId) : null;
   openModal(`
     <h2>${edit ? '修改任务' : (parent ? '加子任务' : '新建任务')}</h2>
-    <div class="m-sub">${parent ? '归到「' + esc(parent.title) + '」下面' : '本体任务：长期任务 / 常规任务，不会自动进待办'}</div>
-    <div class="field"><label>任务名</label><input type="text" id="teTitle" value="${esc(t.title)}" placeholder="例如：考研数学 · 一轮强化" autofocus></div>
-    <div class="field"><label>备注（可留空）</label><input type="text" id="teNote" value="${esc(t.note || '')}" placeholder="补充说明"></div>
+    <div class="field"><label>任务名</label><input type="text" id="teTitle" value="${esc(t.title)}" placeholder="任务名称" autofocus></div>
+    <div class="field"><label>备注</label><input type="text" id="teNote" value="${esc(t.note || '')}" placeholder="备注"></div>
     <div class="form-row">
       <div class="field"><label>象限</label><select id="teQuad">
         <option value="1" ${t.quad == 1 ? 'selected' : ''}>分级 · 长期计划</option>
@@ -3013,7 +3008,7 @@ function openTaskEditor(src, parentId = 0) {
         <option value="3" ${t.quad == 3 ? 'selected' : ''}>临时 · 想到就做</option>
         <option value="4" ${t.quad == 4 ? 'selected' : ''}>紧急 · 优先处理</option>
       </select></div>
-      <div class="field"><label>标签（可留空）</label><input type="text" id="teTag" value="${esc(t.tag || '')}" placeholder="如：数学"></div>
+      <div class="field"><label>标签</label><input type="text" id="teTag" value="${esc(t.tag || '')}" placeholder="标签"></div>
     </div>
     <div class="form-row">
       <div class="field"><label>周期重复</label><select id="teCycle">
@@ -3093,7 +3088,6 @@ function openScheduleBodyDialog(body) {
   const today = dayStart(nowMs());
   openModal(`
     <h2>放到时间轴</h2>
-    <div class="m-sub">给「${esc(body.title)}」排到某一天的某个时间</div>
     <div class="form-row">
       <div class="field"><label>日期</label><input type="date" id="sbDate" value="${fmtDateInput(today)}"></div>
       <div class="field"><label>开始时间</label><input type="time" id="sbTime" value="${body.bodyTime >= 0 ? pad2(Math.floor(body.bodyTime / 60)) + ':' + pad2(body.bodyTime % 60) : '09:00'}"></div>
@@ -3246,15 +3240,14 @@ function openQuickAddDialog() {
   const dayLabel = day === dayStart(nowMs()) ? '今日待办' : relativeDayLabel(day) + '待办';
   const modal = openModal(`
     <h2>快速添加</h2>
-    <div class="m-sub">输入一条按回车就加入，输入框会清空；行首 <b>-</b> 或空格是上一条的子任务，<b>--</b> 为二级</div>
     <div class="form-row">
       <div class="field"><label>加到</label><select id="qaZone">
         <option value="today">${dayLabel}（${fmtDate(day)}）</option>
         <option value="free">自由区</option>
       </select></div>
     </div>
-    <div class="field"><label>任务名</label><input type="text" id="qaInput" placeholder="例如：背 30 个单词；下一行输入 - 复习昨天错词" autofocus></div>
-    <div class="qa-tip" id="qaTip">回车添加一条，可连着敲</div>
+    <div class="field"><label>任务名</label><input type="text" id="qaInput" placeholder="任务名" autofocus></div>
+    <div class="qa-tip" id="qaTip"></div>
     <div class="qa-list" id="qaList"></div>
     <div class="m-actions"><button class="btn primary" id="qaDone">完成</button></div>`);
   const input = document.getElementById('qaInput');
@@ -3299,14 +3292,13 @@ function openBatchPasteDialog() {
   const dayLabel = day === dayStart(nowMs()) ? '今日待办' : relativeDayLabel(day) + '待办';
   openModal(`
     <h2>批量添加任务</h2>
-    <div class="m-sub">每行一条；行首加 <b>-</b> 变成上一条的子任务，<b>--</b> 为二级</div>
     <div class="form-row">
       <div class="field"><label>加到</label><select id="bpZone">
         <option value="today">${dayLabel}（${fmtDate(day)}）</option>
         <option value="free">自由区</option>
       </select></div>
     </div>
-    <div class="field"><label>任务列表</label><textarea id="bpText" style="min-height:150px" placeholder="例如：&#10;英语：背 30 个单词&#10;- 复习昨天错词&#10;数学：刷 10 道积分题&#10;专业课：整理信号与系统笔记"></textarea></div>
+    <div class="field"><label>任务列表</label><textarea id="bpText" style="min-height:150px" placeholder="每行一条"></textarea></div>
     <div class="m-actions"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn primary" id="bpSave">加入待办</button></div>`);
   document.getElementById('bpSave').onclick = async () => {
     const text = document.getElementById('bpText').value;
@@ -3341,16 +3333,15 @@ function openTodoEditor(src, preset = {}) {
   const selLabel = selectedDay === today ? '今日待办' : relativeDayLabel(selectedDay) + '待办';
   openModal(`
     <h2>${edit ? '修改待办' : (preset.schedule ? '排到时间轴' : '添加待办')}</h2>
-    <div class="m-sub">${preset.schedule ? '填好日期和开始时间后，会显示在待办时间轴与一日回看里' : '日期 + 开始时间 = 排入待办时间轴；只填日期 = 进那天的今日待办；只放进自由区 = 日期留空或选自由区'}</div>
     <div class="field"><label>待办内容</label><input type="text" id="tdTitle" value="${esc(t.title || '')}" placeholder="要做什么？" autofocus></div>
-    <div class="field"><label>备注（可留空）</label><input type="text" id="tdNote" value="${esc(t.note || '')}" placeholder="补充说明，会显示在待办副标题里"></div>
+    <div class="field"><label>备注</label><input type="text" id="tdNote" value="${esc(t.note || '')}" placeholder="备注"></div>
     <div class="form-row">
       <div class="field"><label>优先级</label><select id="tdPrio">
         <option value="2" ${pr === 2 ? 'selected' : ''}>高优先级</option>
         <option value="1" ${pr === 1 ? 'selected' : ''}>中优先级</option>
         <option value="0" ${pr === 0 ? 'selected' : ''}>低优先级</option>
       </select></div>
-      <div class="field"><label>标签（可留空）</label><input type="text" id="tdTag" value="${esc(t.tag || '')}" placeholder="如：英语"></div>
+      <div class="field"><label>标签</label><input type="text" id="tdTag" value="${esc(t.tag || '')}" placeholder="标签"></div>
     </div>
     <div class="form-row">
       <div class="field"><label>日期（属于哪天的待办）</label><input type="date" id="tdDate" value="${dayVal}"></div>
@@ -3427,7 +3418,7 @@ function openTodoMenu(t, x, y) {
     { label: (S.timer && S.timer.taskId === t.id) ? '暂停/继续计时' : '开始计时', fn: () => toggleTimerFor(t) },
     { label: t.done ? '取消完成' : '完成待办', fn: () => {
       if (t.done) toggleTodoDone(t);
-      else confirmModal('确认完成', '「' + t.title + '」\n完成后可以马上撤销。', '完成', () => toggleTodoDone(t));
+      else confirmModal('确认完成', '「' + t.title + '」', '完成', () => toggleTodoDone(t));
     } },
     'sep',
     { label: '删除', danger: true, fn: () => confirmModal('删除待办', '「' + t.title + '」' + ((t.parentId || S.tasks.some(x => x.parentId === t.id && x.isBody !== 1)) ? '及它下面的待办子任务' : '') + '将被删除。', '删除', async () => {
@@ -3450,9 +3441,8 @@ function openBatchTagDialog() {
   const tags = [...new Set(S.tasks.map(t => t.tag).filter(Boolean))].slice(0, 16);
   openModal(`
     <h2>批量打标签</h2>
-    <div class="m-sub">给选中的 ${list.length} 条待办设置同一个标签；留空保存会清除标签</div>
     ${tags.length ? '<div class="tag-pick">' + tags.map(tag => `<button type="button" class="tag-opt" data-tag-opt="${esc(tag)}">#${esc(tag)}</button>`).join('') + '</div>' : ''}
-    <div class="field"><label>标签</label><input type="text" id="btTag" placeholder="输入标签，如：英语" autofocus></div>
+    <div class="field"><label>标签</label><input type="text" id="btTag" placeholder="标签" autofocus></div>
     <div class="m-actions"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn primary" id="btSave">应用到 ${list.length} 条</button></div>`);
   const inp = document.getElementById('btTag');
   document.querySelectorAll('.tag-opt').forEach(b => { b.onclick = () => { inp.value = b.dataset.tagOpt; inp.focus(); }; });
@@ -3531,9 +3521,8 @@ function openNoteEditor(id = null) {
   };
   const noteModal = openModal(`
     <h2>${existing ? '编辑笔记' : '新建笔记'}</h2>
-    <div class="m-sub">可以写正文，也可以添加图片、PDF 等附件</div>
     <div class="field"><label>标题</label><input type="text" id="neTitle" value="${esc(draft.title)}" placeholder="笔记标题" autofocus></div>
-    <div class="field"><label>正文</label><textarea id="neBody" placeholder="写点什么…">${esc(draft.body)}</textarea></div>
+    <div class="field"><label>正文</label><textarea id="neBody" placeholder="正文">${esc(draft.body)}</textarea></div>
     <div class="field">
       <label>附件</label>
       <div id="neAtts" class="att-chips"></div>
@@ -3603,7 +3592,7 @@ function openNoteAttachment(a) {
   toast('已用系统程序打开「' + a.name + '」');
 }
 function openImagePreview(a) {
-  openModal(`<h2>${esc(a.name)}</h2><div class="m-sub">双击图片放大 / 还原 · 也可以点下面按钮用系统程序打开</div>
+  openModal(`<h2>${esc(a.name)}</h2>
     <div class="img-preview-stage"><img id="imgPreviewEl" src="${attUrl(a.path)}" alt="" title="双击放大 / 还原"></div>
     <div class="m-actions"><button class="btn ghost" id="imgOpenSys">用系统程序打开</button><button class="btn primary" onclick="closeModal()">关闭</button></div>`, { wide: true });
   const img = document.getElementById('imgPreviewEl');
@@ -3615,14 +3604,14 @@ function openImagePreview(a) {
   if (b) b.onclick = () => window.yiri.openPath(a.path);
 }
 function openPdfPreview(a) {
-  openModal(`<h2>📄 ${esc(a.name)}</h2><div class="m-sub">内置 PDF 阅读器 · 直接在窗口里滚动查看</div>
+  openModal(`<h2>📄 ${esc(a.name)}</h2>
     <div class="pdf-stage"><iframe id="pdfPreviewFrame" src="${attUrl(a.path)}" title="${esc(a.name)}"></iframe></div>
     <div class="m-actions"><button class="btn ghost" id="pdfOpenSys">用系统程序打开</button><button class="btn primary" onclick="closeModal()">关闭</button></div>`, { xwide: true });
   const b = document.getElementById('pdfOpenSys');
   if (b) b.onclick = () => window.yiri.openPath(a.path);
 }
 async function openTextPreview(a) {
-  openModal(`<h2>📝 ${esc(a.name)}</h2><div class="m-sub">内置文本查看器</div>
+  openModal(`<h2>📝 ${esc(a.name)}</h2>
     <div class="text-preview" id="textPreviewBody">正在读取…</div>
     <div class="m-actions"><button class="btn ghost" id="txtOpenSys">用系统程序打开</button><button class="btn primary" onclick="closeModal()">关闭</button></div>`, { xwide: true });
   const b = document.getElementById('txtOpenSys');
@@ -3644,7 +3633,7 @@ function openDayBlockMenu(t, x, y) {
     { label: (S.timer && S.timer.taskId === t.id) ? '暂停/继续计时' : '开始计时', fn: () => toggleTimerFor(t) },
     { label: t.done ? '取消完成' : '完成', fn: () => {
       if (t.done) toggleTodoDone(t);
-      else confirmModal('确认完成', '「' + t.title + '」\n完成后可以马上撤销。', '完成', () => toggleTodoDone(t));
+      else confirmModal('确认完成', '「' + t.title + '」', '完成', () => toggleTodoDone(t));
     } },
     { label: '编辑', fn: () => openTodoEditor(t) },
     'sep',
@@ -3712,9 +3701,7 @@ function bindSettingControls() {
   const as = document.getElementById('autoStart');
   const refreshKeepDom = () => {
     const on = S.settings.keepAlive !== false;
-    const txt = document.getElementById('keepAliveStatusText');
     const tag = document.getElementById('keepAliveTag');
-    if (txt) txt.textContent = on ? '主窗口关闭后仍在托盘运行；托盘右键菜单可以打开主窗口或真正退出' : '关闭主窗口时会直接退出程序';
     if (tag) { tag.textContent = on ? '常驻运行中' : '未常驻'; tag.style.background = on ? '#e7f7ef' : '#f1f4f9'; tag.style.color = on ? '#16935f' : 'var(--dim)'; }
   };
   const pushKeepSettings = async () => {
@@ -3848,7 +3835,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'todo-sel-done') {
     const list = todoSelTasks();
     if (!list.length) { toast('请先勾选待办'); return; }
-    confirmModal('批量完成', '确认把选中的 ' + list.length + ' 条待办标记为完成？\n完成后可以马上撤销。', '完成 ' + list.length + ' 条', () => batchCompleteSelected());
+    confirmModal('批量完成', '确认完成 ' + list.length + ' 条待办？', '完成 ' + list.length + ' 条', () => batchCompleteSelected());
     return;
   }
   if (act === 'todo-sel-del') {
@@ -3860,7 +3847,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'complete-todo') {
     const t = S.tasks.find(x => x.id === Number(el.dataset.id));
     if (!t) return;
-    confirmModal('确认完成', '「' + t.title + '」\n完成后可以马上撤销。', '完成', () => toggleTodoDone(t));
+    confirmModal('确认完成', '「' + t.title + '」', '完成', () => toggleTodoDone(t));
     return;
   }
   if (act === 'timer') {
@@ -3954,7 +3941,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'import-data') {
     const res = await window.yiri.importData();
     if (!res || !res.ok) { if (res && res.error) toast(res.error); return; }
-    confirmModal('导入备份', '将用备份文件覆盖当前全部数据（任务、待办、笔记、记录和设置），确定继续吗？', '导入并覆盖', async () => {
+    confirmModal('导入备份', '覆盖当前全部数据？', '导入并覆盖', async () => {
       const ownSync = S && S.settings && S.settings.sync ? { ...S.settings.sync } : null;
       S = res.data;
       if (ownSync) S.settings.sync = ownSync;
@@ -3966,7 +3953,7 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'open-data-dir') { await window.yiri.openDataDir(); return; }
   if (act === 'load-demo') {
-    confirmModal('载入示例数据', '会覆盖当前全部数据，载入一套演示任务、待办和笔记。', '载入示例', async () => {
+    confirmModal('载入示例数据', '覆盖当前全部数据？', '载入示例', async () => {
       const ownSync = S && S.settings && S.settings.sync ? { ...S.settings.sync } : null;
       S = demoData();
       if (ownSync) S.settings.sync = ownSync;

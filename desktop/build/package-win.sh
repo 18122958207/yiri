@@ -14,7 +14,7 @@ cat > "$STAGE/package.json" <<'PKG'
 {
   "name": "yiri-desktop",
   "productName": "一日",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "一日 · 电脑版任务与时间管理",
   "main": "main.js",
   "author": "yiri",
@@ -35,5 +35,4 @@ NODE
 
 ./node_modules/.bin/electron-packager "$STAGE" 一日 --platform=win32 --arch=x64 --out="$ROOT/dist" --overwrite --asar --electron-version=31.7.7
 node build/apply-win-metadata.js
-cp build/使用说明.txt "dist/一日-win32-x64/使用说明.txt"
 echo "PACK_OK $ROOT/dist/一日-win32-x64"

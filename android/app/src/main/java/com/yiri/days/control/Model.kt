@@ -7,10 +7,10 @@ package com.yiri.days.control
 
 /** 拦截原因：既是判定结果，也是拦截页与通知的文案来源。 */
 enum class BlockReason(val title: String, val hint: String) {
-    SUPERVISE_REST("连续玩机到时间了", "先歇一会儿，锁机结束会自动放开"),
-    SUPERVISE_TOTAL("今日玩机时间用完了", "这条监督任务的额度已经用完，明天再来"),
-    SUPERVISE_TIMES("今日使用次数用完了", "打开次数到了上限，明天再来"),
-    SLEEP("现在是睡眠时段", "手机该休息了，白名单之外都不能用")
+    SUPERVISE_REST("连续玩机到时间了", ""),
+    SUPERVISE_TOTAL("今日玩机时间用完了", ""),
+    SUPERVISE_TIMES("今日使用次数用完了", ""),
+    SLEEP("现在是睡眠时段", "")
 }
 
 /** 一次锁定的类型，决定锁到什么时候。 */

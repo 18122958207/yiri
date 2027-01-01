@@ -80,13 +80,13 @@ class ScTaskEditPage : AppCompatActivity() {
         val t = sup ?: return
 
         val base = V.card(this)
-        base.addView(V.switchRow(this, "启用这条任务", "关闭后不再参与判断", t.enabled) { on ->
+        base.addView(V.switchRow(this, "启用这条任务", null, t.enabled) { on ->
             t.enabled = on
             save()
         })
         base.addView(V.divider(this))
         base.addView(V.row(this, "名称", t.name) {
-            ScAsk.text(this, "任务名称", "如：工作日白天", t.name) { v ->
+            ScAsk.text(this, "任务名称", null, t.name) { v ->
                 t.name = v
                 save()
             }
@@ -115,14 +115,11 @@ class ScTaskEditPage : AppCompatActivity() {
                 save()
             }
         })
-        val tip = V.text(this, "时段可以跨零点，例如 22:00–06:00", 11f, C.muted)
-        tip.setPadding(0, dp(8f), 0, 0)
-        time.addView(tip)
         col.addView(time)
 
         col.addView(V.section(this, "管控什么"))
         val scope = V.card(this)
-        scope.addView(V.row(this, "锁定范围", t.scopeText(), if (t.allApps()) "白名单之外的全部应用" else "只锁选中的应用") {
+        scope.addView(V.row(this, "锁定范围", t.scopeText(), null) {
             startActivity(
                 Intent(this, ScPickerPage::class.java)
                     .putExtra(ScPickerPage.EXTRA_MODE, ScPickerPage.MODE_TARGET)
@@ -130,7 +127,7 @@ class ScTaskEditPage : AppCompatActivity() {
             )
         })
         scope.addView(V.divider(this))
-        scope.addView(V.row(this, "任务白名单", t.whitelist.size.toString() + " 个应用", "只对这条任务放行") {
+        scope.addView(V.row(this, "任务白名单", t.whitelist.size.toString() + " 个应用", null) {
             startActivity(
                 Intent(this, ScPickerPage::class.java)
                     .putExtra(ScPickerPage.EXTRA_MODE, ScPickerPage.MODE_TASK_WHITE)
@@ -139,12 +136,12 @@ class ScTaskEditPage : AppCompatActivity() {
         })
         col.addView(scope)
 
-        col.addView(V.section(this, "限制方式（可以同时开多个）"))
+        col.addView(V.section(this, "限制方式"))
         val cons = V.card(this)
         cons.addView(
             V.switchRow(
-                this, "单次额度：玩时扣、离开回充",
-                "在范围内玩的时候一直扣额度，切走或息屏按比例回充，扣完休息一会儿",
+                this, "单次额度",
+                null,
                 t.consecutiveOn
             ) { on ->
                 t.consecutiveOn = on
@@ -154,7 +151,7 @@ class ScTaskEditPage : AppCompatActivity() {
         if (t.consecutiveOn) {
             cons.addView(V.divider(this))
             cons.addView(V.row(this, "单次额度", ScTime.minutes(t.consecutiveMin)) {
-                ScAsk.number(this, "一次最多能玩多久", "额度扣完就进入休息", t.consecutiveMin, "分钟") { v ->
+                ScAsk.number(this, "一次最多能玩多久", null, t.consecutiveMin, "分钟") { v ->
                     if (v > 0) {
                         t.consecutiveMin = v
                         save()
@@ -162,14 +159,14 @@ class ScTaskEditPage : AppCompatActivity() {
                 }
             })
             cons.addView(V.row(this, "休息时长", ScTime.minutes(t.lockMin)) {
-                ScAsk.number(this, "休息多久", "休息结束后额度重新给满", t.lockMin, "分钟") { v ->
+                ScAsk.number(this, "休息多久", null, t.lockMin, "分钟") { v ->
                     if (v > 0) {
                         t.lockMin = v
                         save()
                     }
                 }
             })
-            cons.addView(V.row(this, "离开后回充", t.recoverPct.toString() + "%", "休息 2 分钟涨回 1 分钟就是 50%") {
+            cons.addView(V.row(this, "离开后回充", t.recoverPct.toString() + "%", null) {
                 val opts = arrayOf("不回充（0%）", "慢慢回（25%）", "一半（50%）", "大部分（75%）", "全回（100%）")
                 ScAsk.choose(this, "离开后额度怎么回充", opts) { i ->
                     t.recoverPct = intArrayOf(0, 25, 50, 75, 100)[i]
@@ -180,14 +177,14 @@ class ScTaskEditPage : AppCompatActivity() {
         col.addView(cons)
 
         val total = V.card(this)
-        total.addView(V.switchRow(this, "当天累计玩机额度", "累计用满后锁到当天结束，只能等第二天", t.totalOn) { on ->
+        total.addView(V.switchRow(this, "当天累计玩机额度", null, t.totalOn) { on ->
             t.totalOn = on
             save()
         })
         if (t.totalOn) {
             total.addView(V.divider(this))
             total.addView(V.row(this, "累计额度", ScTime.minutes(t.totalMin)) {
-                ScAsk.number(this, "每天最多玩多久", "用满后今天不能再打开", t.totalMin, "分钟") { v ->
+                ScAsk.number(this, "每天最多玩多久", null, t.totalMin, "分钟") { v ->
                     if (v > 0) {
                         t.totalMin = v
                         save()
@@ -199,14 +196,14 @@ class ScTaskEditPage : AppCompatActivity() {
         col.addView(total)
 
         val times = V.card(this)
-        times.addView(V.switchRow(this, "当天使用次数上限", "打开一次算一次，达到上限后锁到当天结束", t.timesOn) { on ->
+        times.addView(V.switchRow(this, "当天使用次数上限", null, t.timesOn) { on ->
             t.timesOn = on
             save()
         })
         if (t.timesOn) {
             times.addView(V.divider(this))
             times.addView(V.row(this, "次数上限", t.timesLimit.toString() + " 次") {
-                ScAsk.number(this, "每天最多打开几次", "每进入一次受管控应用算一次", t.timesLimit, "次") { v ->
+                ScAsk.number(this, "每天最多打开几次", null, t.timesLimit, "次") { v ->
                     if (v > 0) {
                         t.timesLimit = v
                         save()
@@ -220,7 +217,7 @@ class ScTaskEditPage : AppCompatActivity() {
         col.addView(perAppCard(t))
 
         if (!t.hasMode()) {
-            val warn = V.text(this, "还没有开启任何限制，这条任务不会锁机", 12f, C.red)
+            val warn = V.text(this, "未开启限制", 12f, C.red)
             warn.setPadding(dp(4f), dp(4f), 0, dp(12f))
             col.addView(warn)
         }
@@ -228,7 +225,7 @@ class ScTaskEditPage : AppCompatActivity() {
         val del = V.ghost(this, "删除这条任务")
         del.setTextColor(C.red)
         del.setOnClickListener {
-            ScAsk.confirm(this, "删除任务", "删除后不可恢复。", {
+            ScAsk.confirm(this, "删除任务", "不可恢复", {
                 ScStore.cfg.superviseTasks.removeAll { it.id == t.id }
                 ScStore.runtimes.remove(t.id)
                 ScStore.saveConfig()
@@ -246,7 +243,7 @@ class ScTaskEditPage : AppCompatActivity() {
         card.addView(
             V.switchRow(
                 this, "每次打开先选时长",
-                "进入选中的应用时弹窗问「这次玩多久」，玩时扣时间、离开回充，用完只锁这个应用",
+                null,
                 t.perAppOn
             ) { on ->
                 t.perAppOn = on
@@ -257,7 +254,7 @@ class ScTaskEditPage : AppCompatActivity() {
 
         card.addView(V.divider(this))
         if (t.perApp.isEmpty()) {
-            val hint = V.text(this, "还没有应用，点下面添加", 12f, C.muted)
+            val hint = V.text(this, "还没有应用", 12f, C.muted)
             hint.setPadding(0, dp(6f), 0, dp(10f))
             card.addView(hint)
         }
@@ -300,13 +297,13 @@ class ScTaskEditPage : AppCompatActivity() {
         )
         ScAsk.choose(this, ScApps.label(this, pkg), items) { i ->
             when (i) {
-                0 -> ScAsk.number(this, "单次最多选多久", "弹窗里的自定义时长不会超过这个值", limit.maxMin, "分钟") { v ->
+                0 -> ScAsk.number(this, "单次最多选多久", null, limit.maxMin, "分钟") { v ->
                     if (v > 0) {
                         limit.maxMin = v
                         save()
                     }
                 }
-                1 -> ScAsk.number(this, "用完休息多久", "休息结束后再打开会重新问时长", limit.lockMin, "分钟") { v ->
+                1 -> ScAsk.number(this, "用完休息多久", null, limit.lockMin, "分钟") { v ->
                     if (v > 0) {
                         limit.lockMin = v
                         save()
@@ -334,13 +331,13 @@ class ScTaskEditPage : AppCompatActivity() {
         val t = sleep ?: return
 
         val base = V.card(this)
-        base.addView(V.switchRow(this, "启用这条任务", "关闭后不再参与判断", t.enabled) { on ->
+        base.addView(V.switchRow(this, "启用这条任务", null, t.enabled) { on ->
             t.enabled = on
             save()
         })
         base.addView(V.divider(this))
         base.addView(V.row(this, "名称", t.name) {
-            ScAsk.text(this, "任务名称", "如：夜间睡眠", t.name) { v ->
+            ScAsk.text(this, "任务名称", null, t.name) { v ->
                 t.name = v
                 save()
             }
@@ -373,14 +370,11 @@ class ScTaskEditPage : AppCompatActivity() {
         time.addView(V.row(this, "睡眠时长", t.hours(), null))
         col.addView(time)
 
-        val tip = V.text(this, "进入入睡时间后，白名单以外的应用全部锁定，到起床时间自动解除。", 11f, C.muted)
-        tip.setPadding(dp(4f), dp(2f), 0, dp(14f))
-        col.addView(tip)
 
         val del = V.ghost(this, "删除这条任务")
         del.setTextColor(C.red)
         del.setOnClickListener {
-            ScAsk.confirm(this, "删除任务", "删除后不可恢复。", {
+            ScAsk.confirm(this, "删除任务", "不可恢复", {
                 ScStore.cfg.sleepTasks.removeAll { it.id == t.id }
                 ScStore.saveConfig()
                 finish()

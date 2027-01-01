@@ -89,7 +89,7 @@ class AskOverlay(
         titles.addView(V.text(ctx, appLabel, 17f, C.ink, true))
         val sub = V.text(
             ctx,
-            "这次准备玩多久？玩的时候会扣时间，离开按 " + limit.recoverPct + "% 回充",
+            "这次玩多久",
             11f, C.muted
         )
         sub.setPadding(0, ctx.dp(3f), 0, 0)

@@ -22,9 +22,9 @@ object SuperviseTab {
         val locked = ScStore.cfg.superviseTasks.map { ScStore.runtimeOf(it) }.filter { it.lockUntil > now }
 
         val sub = when {
-            !ScStore.cfg.master -> "总开关已关，规则全部暂停"
+            !ScStore.cfg.master -> "已暂停"
             locked.isNotEmpty() -> "有 " + locked.size + " 条任务正在锁机"
-            running.isEmpty() -> "当前没有生效中的任务"
+            running.isEmpty() -> "无生效任务"
             else -> running.size.toString() + " 条任务正在生效"
         }
         col.addView(V.header(a, "监督", sub, { a.finish() }))
@@ -49,7 +49,7 @@ object SuperviseTab {
         val t2 = V.text(
             a,
             if (ScStore.cfg.master) "今天已用 " + ScTime.duration(ScUsage.totalSec())
-            else "打开开关后开始执行监督任务",
+            else "已暂停",
             11f, C.muted
         )
         t2.setPadding(0, a.dp(3f), 0, 0)
@@ -92,16 +92,13 @@ object SuperviseTab {
         col.addView(head)
 
         if (ScStore.cfg.superviseTasks.isEmpty()) {
-            col.addView(emptyHint(a, "还没有监督任务，点右上角新建"))
+            col.addView(emptyHint(a, "还没有监督任务"))
         }
 
         ScStore.cfg.superviseTasks.forEach { task ->
             col.addView(taskCard(a, task, now, minute, dow))
         }
 
-        val tip = V.text(a, "连续玩机锁机会循环执行；累计时长与使用次数用完后，当天到 00:00 才会恢复。", 11f, C.muted)
-        tip.setPadding(a.dp(4f), a.dp(6f), a.dp(4f), 0)
-        col.addView(tip)
 
         return scroll
     }
@@ -201,6 +198,6 @@ object SuperviseTab {
         val list = ArrayList<String>()
         if (!ScPerms.usage(a)) list.add("使用情况访问")
         if (!ScPerms.overlay(a)) list.add("悬浮窗")
-        return "缺少「" + list.joinToString("、") + "」权限，监督与锁机无法工作"
+        return "缺少权限：" + list.joinToString("、")
     }
 }

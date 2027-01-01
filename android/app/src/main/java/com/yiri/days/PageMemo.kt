@@ -42,11 +42,11 @@ internal fun MainActivity.refreshMemo() {
         tvMemoEmpty?.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
         tvMemoEmpty?.text =
             if (q.isNotEmpty()) "没找到含「$q」的分组任务"
-            else "还没有分组任务\n点右上角 ＋ 新建一组（一行就是一个事项）"
+            else "还没有分组任务"
         tvMemoSub?.text = when {
-            q.isNotEmpty() -> "找到 ${list.size} 条 · 关键词「$q」"
-            list.isEmpty() -> "一组任务一份清单，长按 ⋮⋮ 可拖进待办区"
-            else -> "${list.size} 组 · 长按左侧 ⋮⋮ 可拖进待办区"
+            q.isNotEmpty() -> "找到 ${list.size} 条"
+            list.isEmpty() -> ""
+            else -> "${list.size} 组"
         }
         list.forEach { box.addView(memoCard(it)) }
     }
@@ -93,7 +93,7 @@ internal fun MainActivity.memoCard(m: Memo): View {
         val items = m.items()
         if (items.isEmpty()) {
             card.addView(TextView(this).apply {
-                text = "正文是空的，点右侧的 ⋯ 编辑"
+                text = "正文是空的"
                 textSize = 11.5f
                 setTextColor(col(R.color.textDim))
                 setPadding(0, p(6), 0, p(4))
@@ -252,7 +252,7 @@ internal fun MainActivity.memoMenu(m: Memo) {
                         Toast.makeText(this, "已加入待办区 $n 条", Toast.LENGTH_SHORT).show()
                     }
                     2 -> AlertDialog.Builder(this)
-                        .setMessage("删除分组任务「${m.title}」？已经生成的任务不受影响。")
+                        .setMessage("删除分组任务「${m.title}」？")
                         .setPositiveButton("删除") { _, _ ->
                             store.deleteMemo(m.id, m.title)
                             refreshMemo()
@@ -302,7 +302,7 @@ internal fun MainActivity.locateMemo(memoId: Long, line: String? = null) {
     val m = store.memoById(memoId)
     Toast.makeText(
         this,
-        if (m == null) "这条分组任务已经被删掉了" else "「${m.title}」来自旧的分组任务，已并入任务页",
+        if (m == null) "分组任务已删除" else "「${m.title}」",
         Toast.LENGTH_SHORT
     ).show()
 }

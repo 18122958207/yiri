@@ -513,25 +513,12 @@ class WatchActivity : AppCompatActivity() {
         pageSet.addView(infoRow("本机地址", WifiSync.localIp() ?: "未连接 WiFi", 0xFF8D96A3.toInt()))
         pageSet.addView(infoRow("配对码", Prefs.pairCode(this), 0xFF8D96A3.toInt()))
 
-        pageSet.addView(TextView(this).apply {
-            text = "手机和手表连同一个 WiFi 后会自动同步；点「状态」立即扫描一次。"
-            setTextColor(0xFF6B7482.toInt())
-            textSize = 10f
-            setPadding(dp(2), dp(6), dp(2), dp(2))
-        }, LinearLayout.LayoutParams(-1, -2))
 
         pageSet.addView(label("版本信息"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         pageSet.addView(infoRow("一日", versionName(), 0xFFE8EDF5.toInt()))
         pageSet.addView(infoRow("包名", packageName, 0xFF8D96A3.toInt()))
         pageSet.addView(infoRow("设备", Build.MANUFACTURER + " " + Build.MODEL, 0xFF8D96A3.toInt()))
 
-        pageSet.addView(TextView(this).apply {
-            text = "右滑或点上面的圆点回任务页"
-            setTextColor(0xFF566070.toInt())
-            textSize = 10f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
-        }, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun versionName(): String = runCatching {

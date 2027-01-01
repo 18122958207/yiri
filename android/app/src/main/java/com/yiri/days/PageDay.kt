@@ -140,8 +140,7 @@ internal fun MainActivity.applyReviewView() {
                 this, if (reviewWeek == wk) R.drawable.bg_chip_sel else R.drawable.bg_chip
             )
         }
-        findViewById<TextView>(R.id.tvRViewHint).text =
-            if (reviewWeek) "每列左 专注·完成 / 右 使用" else ""
+        findViewById<TextView>(R.id.tvRViewHint).text = ""
     }
 
     /** 一日页周视图：周一到周日 7 天各自的「专注·完成」和「软件使用」，标题处给本周合计 */
@@ -353,10 +352,6 @@ internal fun MainActivity.backfillTimerDialog(defaultStartMin: Int? = null) {
         rightBox.addView(tvStart)
         rightBox.addView(small("时长"))
         rightBox.addView(durRow)
-        val tvHint = small("点左边已排的任务会直接填进来；也能自己起个名字，记一条独立记录").apply {
-            setPadding(0, dp(10), 0, 0)
-        }
-        rightBox.addView(tvHint)
 
         // ---------- 左半边：今天已排，点一下填到右边 ----------
         val leftList = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
@@ -528,7 +523,7 @@ internal fun MainActivity.updateDueBanner() {
             overdue > 0 -> {
                 dueTaskId = 0
                 layDue.visibility = View.VISIBLE
-                tvDue.text = "有 $overdue 项已过期未完成，已在待办区标红"
+                tvDue.text = "$overdue 项已过期"
                 btnDueDone.visibility = View.GONE
             }
             else -> {
@@ -675,8 +670,7 @@ internal fun MainActivity.blockInfo(b: TimelineView.Block) {
         if (!task.note.isNullOrBlank()) msg.append("\n备注：").append(task.note)
         val fromMemo = if (task.memoId > 0) store.memoById(task.memoId) else null
         if (fromMemo != null) {
-            msg.append("\n📝 来自分组任务：").append(fromMemo.title.ifBlank { "（无标题）" })
-            msg.append("\n（点这段文字可以跳回分组任务）")
+            msg.append("\n来自分组任务：").append(fromMemo.title.ifBlank { "（无标题）" })
         }
         val dp = { v: Float -> Ui.dp(this, v).toInt() }
         val box = LinearLayout(this).apply {
@@ -830,7 +824,7 @@ internal fun MainActivity.sessionMenu(s: Session) {
                     }
                     3 -> AlertDialog.Builder(c)
                         .setTitle("删除这条记录？")
-                        .setMessage(s.title + " · " + T.fmtDurCn(durMs) + "\n删掉后专注时长与统计会一起减掉，可以马上撤销。")
+                        .setMessage(s.title + " · " + T.fmtDurCn(durMs))
                         .setPositiveButton("删除") { _, _ ->
                             store.deleteSession(s.id)
                             pushUndo("已删除记录") { store.restoreSession(s) }
@@ -981,7 +975,7 @@ internal fun MainActivity.editRecordTime(e: ReviewEntry) {
 internal fun MainActivity.deleteEntry(e: ReviewEntry) {
         val what = if (e.kind == "timer") "这段计时" else "这条记录"
         AlertDialog.Builder(this)
-            .setMessage("删除${what}？只影响回看记录，不影响任务本身。")
+            .setMessage("删除${what}？")
             .setPositiveButton("删除") { _, _ ->
                 if (e.kind == "timer") store.deleteSession(e.refId) else store.deleteRecord(e.refId)
                 refreshReview()
@@ -998,14 +992,12 @@ internal fun MainActivity.showMore(anchor: View) {
         pop.menu.add(0, 2, 1, "从往日复制日程")
         pop.menu.add(0, 3, 2, "导出备份（JSON）")
         pop.menu.add(0, 4, 3, "导入备份（JSON）")
-        pop.menu.add(0, 5, 4, "功能说明与数据位置")
         pop.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> copyToNextDay()
                 2 -> copyFromPast()
                 3 -> exportLauncher.launch("yiri-backup-${T.dateOf(System.currentTimeMillis())}.json")
                 4 -> confirmImport()
-                5 -> about()
             }
             true
         }

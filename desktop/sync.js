@@ -1184,10 +1184,10 @@ class SyncEngine {
     if (!this.config.enabled) return '未开启';
     if (!this.running) return '未开启';
     if (this.portBusy) return '端口被占用（' + HTTP_PORT + '）';
-    if (this.blockedMessage) return '版本不兼容 · 需先更新后再同步';
+    if (this.blockedMessage) return '版本不兼容';
     const n = this.peers.size;
     const when = this.lastSync ? fmtHM(this.lastSync) : '还没同步过';
-    if (n === 0) return '未发现对方 · 点「立即同步」扫描（' + when + '）';
+    if (n === 0) return '未发现对方' + (this.lastSync ? ' · ' + when : '');
     return '在线 ' + n + ' 台 · 上次 ' + when;
   }
   detailText() {
@@ -1199,8 +1199,8 @@ class SyncEngine {
     lines.push('配对码：' + (this.config.pairCode || '—'));
     lines.push('已发现：' + (list.length ? list.join('、') : '（还没有）'));
     if (this.config.manualPeer && this.config.manualPeer.trim()) lines.push('手动地址：' + this.config.manualPeer.trim());
-    if (this.portBusy) lines.push('提示：HTTP 端口被占用，暂时无法接收另一端主动同步。');
-    if (this.udpBusy) lines.push('提示：UDP 发现端口被占用，请用「立即同步」或手动填对方地址。');
+    if (this.portBusy) lines.push('HTTP 端口被占用');
+    if (this.udpBusy) lines.push('UDP 发现端口被占用');
     return lines.join('\n');
   }
   snapshot() {
@@ -1673,7 +1673,7 @@ class SyncEngine {
       }
     }
     if (targets.length === 0) {
-      this.setMessage('还没发现对方，点一下「立即同步」扫描');
+      this.setMessage('未发现对方');
       return;
     }
     let ok = 0, codeErr = false, failCount = 0, versionCount = 0, versionMsg = '';
@@ -1696,7 +1696,7 @@ class SyncEngine {
       this.state.lastSyncAt = this.lastSync;
       this.saveStateFile();
       if (versionCount > 0) {
-        this.setMessage('已同步（' + ok + ' 台）；另有 ' + versionCount + ' 台版本不兼容，需先更新后才能同步');
+        this.setMessage('已同步（' + ok + ' 台）；' + versionCount + ' 台版本不兼容');
       } else {
         this.blockedMessage = '';
         this.setMessage('已同步（' + ok + ' 台）');
@@ -1704,11 +1704,11 @@ class SyncEngine {
     } else if (versionCount > 0) {
       this.setMessage(versionMsg || '版本不兼容，需先更新后再同步');
     } else if (codeErr) {
-      this.setMessage('配对码不一致，请把两端配对码设成相同的 4 位数字');
+      this.setMessage('配对码不一致');
     } else if (failCount > 0) {
-      this.setMessage('找到 ' + targets.length + ' 台但连不上，检查是否同一网络');
+      this.setMessage('找到 ' + targets.length + ' 台但连不上');
     } else {
-      this.setMessage('还没发现对方');
+      this.setMessage('未发现对方');
     }
   }
 

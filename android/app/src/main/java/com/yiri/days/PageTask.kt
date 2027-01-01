@@ -196,8 +196,8 @@ internal fun MainActivity.refreshTaskPage() {
     findViewById<TextView>(R.id.tvTaskEmpty).visibility =
         if (bodies.isEmpty()) View.VISIBLE else View.GONE
     findViewById<TextView>(R.id.tvTreeSub).text =
-        if (bodies.isEmpty()) "点右下角 ＋ 新建；任务条右侧 ＋ 加子任务"
-        else "${bodies.count { !it.done }} 项未完成 · 已标记 ${bodies.count { it.marked }} 项 · 点任务看详情 · 右滑标记 · 左滑待办 · 长按拖动"
+        if (bodies.isEmpty()) ""
+        else "${bodies.count { !it.done }} 项未完成 · 已标记 ${bodies.count { it.marked }} 项"
 }
 
 /** 「已完成 3 项」折成一行（层叠的小横线提示好几条收在一块），点一下展开 / 再点收起 */
@@ -453,8 +453,8 @@ internal fun MainActivity.taskRowMenu(t: Task) {
     // 状态
     val state = when {
         latest.done -> "已完成"
-        latest.cycle > 0 && doneNow -> "本轮已完成（下一轮会自动恢复）"
-        latest.marked -> "已标记（标记不上时间轴、不算完成）"
+        latest.cycle > 0 && doneNow -> "本轮已完成"
+        latest.marked -> "已标记"
         else -> "未完成"
     }
     info("状态：$state" + if (latest.flag == 1 && !latest.done) " · 逾期未完成" else "")
@@ -555,7 +555,7 @@ internal fun MainActivity.taskRowMenu(t: Task) {
                         if (latest.cycle > 0 || latest.done) toggleBodyDone(latest)
                         else AlertDialog.Builder(this)
                             .setTitle("确认完成")
-                            .setMessage(pathTitle(latest) + "\n\n完成后可以马上撤销。")
+                            .setMessage(pathTitle(latest))
                             .setPositiveButton("完成") { _, _ -> toggleBodyDone(latest) }
                             .setNegativeButton("取消", null)
                             .show()
@@ -670,7 +670,7 @@ internal fun MainActivity.deleteBodyAsk(t: Task) {
     if (!hasInst) {
         AlertDialog.Builder(this)
             .setTitle("删除任务")
-            .setMessage("「${t.title}」将被删除，子任务一起删掉。")
+            .setMessage("「${t.title}」及子任务一起删除？")
             .setPositiveButton("删除") { _, _ ->
                 pushUndo("已删除") { store.restoreSnapshot(t) }
                 store.deleteBody(t, false)
@@ -683,7 +683,7 @@ internal fun MainActivity.deleteBodyAsk(t: Task) {
     }
     AlertDialog.Builder(this)
         .setTitle("删除任务")
-        .setMessage("「${t.title}」下面还挂着待办，要一起删掉吗？")
+        .setMessage("「${t.title}」还有待办，一起删除？")
         .setPositiveButton("本体和待办一起删") { _, _ ->
             pushUndo("已删除") { store.restoreSnapshot(t) }
             store.deleteBody(t, false)
@@ -812,8 +812,8 @@ internal fun MainActivity.beginTaskDrag(t: Task, x: Float, y: Float) {
         g.translationY = y - o[1] - g.measuredHeight / 2f
     }
     taskDragHint?.let { h ->
-        h.text = "拖到任务之间排序 · 拖进任务内变子任务"
-        h.visibility = View.VISIBLE
+        h.text = ""
+        h.visibility = View.GONE
         placeDragHint(x, y, o)
     }
     taskDragLine?.visibility = View.GONE
@@ -875,7 +875,7 @@ internal fun MainActivity.moveTaskDrag(x: Float, y: Float) {
     var targetId = -1L
     var insertIdx = -1
     var newLevel = 0
-    var hintText = "拖到任务之间排序 · 拖进任务内变子任务"
+    var hintText = ""
     var gapY = -1f
     var gapX0 = 0
     var gapX1 = 0
@@ -970,6 +970,7 @@ internal fun MainActivity.moveTaskDrag(x: Float, y: Float) {
         }
     }
     taskDragHint?.text = hintText
+    taskDragHint?.visibility = if (hintText.isEmpty()) View.GONE else View.VISIBLE
     placeDragHint(x, y, o)
 }
 
@@ -1259,7 +1260,7 @@ internal fun MainActivity.showTaskEditor(src: Task?, parentId: Long = 0) {
     col.addView(label("优先级"))
     col.addView(chips(listOf("低", "中", "高"), { prio }) { prio = it })
 
-    col.addView(label("时间（定了时间就会出现在时间轴上）"))
+    col.addView(label("时间"))
     col.addView(timeChip)
 
     col.addView(label("重复"))

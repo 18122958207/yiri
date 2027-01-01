@@ -35,35 +35,12 @@ import kotlin.math.max
 /** 当前打开的「垃圾桶」弹窗：恢复/删除后先关掉旧的，再弹新的，避免旧框留在后面叠成两层 */
 private var trashDialog: AlertDialog? = null
 
-internal fun MainActivity.about() {
-        AlertDialog.Builder(this)
-            .setTitle("一日 · 使用说明")
-            .setMessage(
-                "上：时间轴（整天 24 小时）；下：待办区。\n\n" +
-                    "· 按住待办行拖到时间轴即排程，松手处就是开始时间\n" +
-                    "· 时间轴右下角「编辑」：进入编辑模式后可长按拖动、拉上下边缘改时长，拖回待办区\n" +
-                    "· 时间轴右下角「回到现在」：不管在哪一天，一下就跳回今天并定位到当前时刻\n" +
-                    "· 平时点块：看时间段 / 时长 / 状态，并可计时、完成、修改\n" +
-                    "· 页面左右滑动可切到昨天 / 明天\n" +
-                    "· 到计划时间会提醒；紧急任务过点还没完成会在待办区自动生成红色同名项（可在设置里开关）\n" +
-                    "· 底部「一日」看当天做了什么（计时段与完成项都在时间轴上），记录可改可删\n" +
-                    "· 底部「设置」换主题色、深浅色、提醒开关、导出导入\n" +
-                    "· 设置里可开「通知栏常驻」，通知栏会一直显示现在该做的任务\n" +
-                    "· 设置 → 自启动与保活：开启后台保活和开机自启动后可常驻通知栏，重启手机会自动恢复；一加/OPPO 还需在系统设置里允许自启动与后台运行\n" +
-                    "· 设置 → 屏幕控制：监督玩机/次数、睡眠锁机、白名单与每日使用情况，剩余额度显示在悬浮窗里\n" +
-                    "· 两台手机把配对码设成一样，靠近就会自动同步，不用点按钮\n\n" +
-                    "数据在 yiri.db，退出时自动备份；换机用导出 JSON 再导入即可。"
-            )
-            .setPositiveButton("知道了", null)
-            .show()
-    }
-
     // ---------------- 设置页 ----------------
 
 internal fun MainActivity.confirmImport() {
         AlertDialog.Builder(this)
             .setTitle("导入备份")
-            .setMessage("导入会用备份内容覆盖当前全部任务、日程和计时记录，确定继续？")
+            .setMessage("覆盖当前全部数据？")
             .setPositiveButton("选择文件") { _, _ -> importLauncher.launch(arrayOf("*/*")) }
             .setNegativeButton("取消", null)
             .show()
@@ -72,7 +49,7 @@ internal fun MainActivity.confirmImport() {
 internal fun MainActivity.confirmMerge() {
         AlertDialog.Builder(this)
             .setTitle("合并另一台的数据")
-            .setMessage("会按每条记录的编号合并：两边都有的取较新的，只有一边的补进来。现有数据不会被覆盖掉。")
+            .setMessage("合并到当前数据？")
             .setPositiveButton("选择文件") { _, _ -> mergeLauncher.launch(arrayOf("*/*")) }
             .setNegativeButton("取消", null)
             .show()
@@ -138,23 +115,16 @@ internal fun MainActivity.buildSettings() {
         card.addView(row)
         settingsBox.addView(card)
 
-        addSection("屏幕控制（监督玩机时长与次数、睡眠锁机、每日使用情况）")
+        addSection("屏幕控制")
         addCard().also { c ->
             runCatching { com.yiri.days.control.ScStore.init(this) }
             val scSummary = runCatching { com.yiri.days.control.ScFloat.summary(this) }.getOrDefault("已关闭")
             addRow(c, "屏幕控制", scSummary, "screen_control") {
                 startActivity(Intent(this, com.yiri.days.control.ScShell::class.java))
             }
-            c.addView(TextView(this).apply {
-                text = "点进去是「屏幕控制」：监督 / 睡眠 / 使用 / 设置 四个页签。" +
-                    "锁机浮层、剩余额度和锁定倒计时都已并进这里的悬浮窗，不再单独弹窗。"
-                textSize = 11f
-                setTextColor(ContextCompat.getColor(act, R.color.textDim))
-                setPadding(dp(14), 0, dp(14), dp(10))
-            })
         }.let { settingsBox.addView(it) }
 
-        addSection("悬浮窗（现在做什么 + 计时 + 屏幕控制；点一下放大，× 收成贴边胶囊）")
+        addSection("悬浮窗")
         addCard().let { c ->
             addRow(
                 c, "显示悬浮窗",
@@ -169,10 +139,9 @@ internal fun MainActivity.buildSettings() {
                     Prefs.setFloatOn(this, true)
                     if (!FloatNow.canDraw(this)) {
                         AlertDialog.Builder(this)
-                            .setTitle("需要「显示在其他应用上层」权限")
-                            .setMessage("安卓要求先手动授权一次，悬浮窗才能浮在别的 App 上面。点「去授权」，打开「一日」后面的开关，返回即可。")
+                            .setTitle("悬浮窗权限")
                             .setPositiveButton("去授权") { _, _ -> FloatNow.askPermission(this) }
-                            .setNegativeButton("算了", null)
+                            .setNegativeButton("取消", null)
                             .show()
                     } else {
                         FloatNow.sync(this, store)
@@ -205,14 +174,6 @@ internal fun MainActivity.buildSettings() {
                 FloatNow.resetPosition(this)
                 Toast.makeText(this, "已放回右上角", Toast.LENGTH_SHORT).show()
             }
-            c.addView(TextView(this).apply {
-                text = "实时显示现在该做什么；没有正在做的就显示接下来那一项。" +
-                    "屏幕控制开着时，还会多一行剩余额度 / 锁定倒计时（长按那一行可快速隐藏或恢复）。" +
-                    "点右上角 × 收成一条小胶囊（宽度自适应，最大不超过上面「胶囊宽度」里设的值），点胶囊展开；长按拖动换位置；点卡片回到 App。"
-                textSize = 11f
-                setTextColor(ContextCompat.getColor(act, R.color.textDim))
-                setPadding(dp(14), 0, dp(14), dp(10))
-            })
             c
         }.let { settingsBox.addView(it) }
 
@@ -233,14 +194,9 @@ internal fun MainActivity.buildSettings() {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9)
                 }
                 safeBuildSettings()
-                val lan = Prefs.lanSync(this)
                 Toast.makeText(
                     this,
-                    when {
-                        on -> "后台保活已开：通知栏会保留一条「一日 · 后台运行中」"
-                        lan -> "保活已关；自动同步仍需要在后台运行，服务会继续保留"
-                        else -> "后台保活已关"
-                    },
+                    if (on) "后台保活已开启" else "后台保活已关闭",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -254,8 +210,7 @@ internal fun MainActivity.buildSettings() {
                 safeBuildSettings()
                 Toast.makeText(
                     this,
-                    if (on) "已开：重启手机后会自动恢复服务、提醒与悬浮窗（还需系统允许自启动）"
-                    else "已关：重启手机后一日不会自己启动",
+                    if (on) "开机自启动已开启" else "开机自启动已关闭",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -280,19 +235,9 @@ internal fun MainActivity.buildSettings() {
                 Toast.makeText(this, "已尝试启动常驻服务", Toast.LENGTH_SHORT).show()
                 safeBuildSettings()
             }
-            c.addView(TextView(this).apply {
-                text = "开启后，一日会在通知栏保留一条低优先级的「一日 · 后台运行中」：" +
-                    "悬浮窗、计时、到点提醒和 WiFi 同步在息屏、切到别的 App、划掉最近任务后仍继续工作；" +
-                    "重启手机后会自动恢复。\n\n" +
-                    "一加 / OPPO（ColorOS）还需在系统里放行：设置 → 应用 → 应用管理 → 一日 → 允许「自启动」和「后台活动」；" +
-                    "在最近任务里把一日下拉锁定；电池 → 一日 → 设为「不优化」。其它品牌在「自启动管理 / 电池优化」里允许即可。"
-                textSize = 11f
-                setTextColor(ContextCompat.getColor(act, R.color.textDim))
-                setPadding(dp(14), 0, dp(14), dp(10))
-            })
         }.let { settingsBox.addView(it) }
 
-        addSection("同步（同一 WiFi，自动）")
+        addSection("同步")
         addCard().also { c ->
             val enabled = SyncRouter.isEnabled(this)
             addRow(c, "同步", if (enabled) "开" else "关", "sync_master") {
@@ -308,7 +253,7 @@ internal fun MainActivity.buildSettings() {
                 safeBuildSettings()
                 Toast.makeText(
                     this,
-                    if (on) "同步已开：同一 WiFi 下会自动互传" else "同步已关",
+                    if (on) "同步已开启" else "同步已关闭",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -316,7 +261,7 @@ internal fun MainActivity.buildSettings() {
             addRow(c, "上次同步", lastSyncLabel(this), "last") {}
             addRow(c, "本机设备名称", Prefs.deviceName(this), "dev_name") {
                 com.yiri.days.control.ScAsk.text(
-                    this, "设备名称", "用在同步过来的使用记录上，两台起不同名字才好区分",
+                    this, "设备名称", "",
                     Prefs.deviceName(this)
                 ) { name ->
                     Prefs.setDeviceName(this, name)
@@ -327,7 +272,7 @@ internal fun MainActivity.buildSettings() {
                 }
             }
             addRow(c, "本机配对码", Prefs.pairCode(this), "code") { editPairCode() }
-            addRow(c, "立即同步", "扫描并马上和另一台对齐", "sync_now") {
+            addRow(c, "立即同步", "", "sync_now") {
                 if (!SyncRouter.isEnabled(this)) {
                     Toast.makeText(this, "先打开上面的「同步」开关", Toast.LENGTH_SHORT).show()
                 } else {
@@ -337,17 +282,10 @@ internal fun MainActivity.buildSettings() {
                 }
             }
             addRow(c, "局域网状态", WifiSync.statusText(this), "lan_state") { lanSyncMenu() }
-            c.addView(TextView(this).apply {
-                text = "手机、平板、电脑连同一个 WiFi（或手机开热点、电脑连上）就会自动同步，不用手动配对。" +
-                    "改动后会自动推到对方，也会定期对齐。两台配对码要一致，不同不会互传。"
-                textSize = 11f
-                setTextColor(ContextCompat.getColor(act, R.color.textDim))
-                setPadding(dp(14), 0, dp(14), dp(10))
-            })
         }.let { settingsBox.addView(it) }
 
         val st = TextView(this).apply {
-            text = SyncRouter.lastStatus.ifBlank { "还没有同步过" }
+            text = SyncRouter.lastStatus
             textSize = 11f
             setTextColor(ContextCompat.getColor(act, R.color.textDim))
             setPadding(dp(16), dp(2), dp(16), dp(8))
@@ -381,10 +319,9 @@ internal fun MainActivity.buildSettings() {
                             .show()
                     }
                 }
-                addRow(c, "清空记录", "只清空列表，不影响同步", "dev_clear") {
+                addRow(c, "清空记录", "", "dev_clear") {
                     AlertDialog.Builder(this)
                         .setTitle("清空我的设备")
-                        .setMessage("只是清空这里的连接记录，不会断开或删除任何数据。")
                         .setPositiveButton("清空") { _, _ ->
                             SyncDevices.clear(this)
                             safeBuildSettings()
@@ -393,13 +330,6 @@ internal fun MainActivity.buildSettings() {
                         .show()
                 }
             }
-            c.addView(TextView(this).apply {
-                text = "每次同步成功都会自动记下对方设备；点某台设备可以查看上次连接时间或移出列表。" +
-                    "设备名称优先用对方设置的设备名称。"
-                textSize = 11f
-                setTextColor(ContextCompat.getColor(act, R.color.textDim))
-                setPadding(dp(14), 0, dp(14), dp(10))
-            })
         }.let { settingsBox.addView(it) }
 
         addSection("布局")
@@ -461,7 +391,7 @@ internal fun MainActivity.buildSettings() {
                 safeBuildSettings()
                 Toast.makeText(
                     this,
-                    if (on) "任务到点提醒：已开（到点会发通知）" else "任务到点提醒：已关（不会再提醒）",
+                    if (on) "任务到点提醒已开启" else "任务到点提醒已关闭",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -476,7 +406,7 @@ internal fun MainActivity.buildSettings() {
                 safeBuildSettings()
                 Toast.makeText(
                     this,
-                    if (on) "逾期自动进待办：已开（仅紧急任务）" else "逾期自动进待办：已关",
+                    if (on) "逾期自动进待办已开启" else "逾期自动进待办已关闭",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -501,7 +431,7 @@ internal fun MainActivity.buildSettings() {
                 safeBuildSettings()
                 Toast.makeText(
                     this,
-                    if (on) "通知栏会一直显示当前该做的任务" else "已关闭通知栏常驻",
+                    if (on) "通知栏常驻已开启" else "通知栏常驻已关闭",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -537,8 +467,8 @@ internal fun MainActivity.buildSettings() {
 
         addSection("数据")
         addCard().also { c ->
-            addRow(c, "垃圾桶", "删掉的任务 / 分组任务 / 笔记 / 计时可找回 · 留 30 天", "trash") { showTrash() }
-            addRow(c, "本机自动备份", "每天一份 · 留 7 天", "auto_bak") { showBackups() }
+            addRow(c, "垃圾桶", "30 天", "trash") { showTrash() }
+            addRow(c, "本机自动备份", "7 天", "auto_bak") { showBackups() }
             addRow(c, "立刻备份一份", "", "bak_now") {
                 Thread {
                     runCatching {
@@ -553,16 +483,14 @@ internal fun MainActivity.buildSettings() {
             }
             addRow(c, "导入备份（JSON）", "", "import") { confirmImport() }
             addRow(c, "合并另一台的数据（JSON）", "", "merge") { confirmMerge() }
-            addRow(c, "数据在哪里", "", "where") { whereData() }
         }.let { settingsBox.addView(it) }
 
         addSection("关于")
         addCard().also { c ->
             val ver = runCatching {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "3.29.0"
-            }.getOrDefault("3.29.0")
-            addRow(c, "版本", ver, "ver") { about() }
-            addRow(c, "使用说明", "", "help") { about() }
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "3.32.0"
+            }.getOrDefault("3.32.0")
+            addRow(c, "版本", ver, "ver") {}
         }.let { settingsBox.addView(it) }
 
         navInds.forEach { it.setBackgroundColor(accent) }
@@ -652,7 +580,7 @@ internal fun MainActivity.showTrash() {
         if (list.isEmpty()) {
             val dlg = AlertDialog.Builder(this)
                 .setTitle("垃圾桶")
-                .setMessage("垃圾桶是空的。\n删掉的任务、分组任务、笔记、计时和一日记录会先放到这里，可以在 30 天内找回。")
+                .setMessage("垃圾桶是空的。")
                 .setPositiveButton("知道了", null)
                 .create()
             trashDialog = dlg
@@ -709,7 +637,6 @@ internal fun MainActivity.showTrash() {
                         } else {
                             AlertDialog.Builder(this)
                                 .setTitle("永久删除？")
-                                .setMessage("这一条会彻底消失，之后不能再找回。")
                                 .setPositiveButton("永久删除") { _, _ ->
                                     store.trashPurge(item.id)
                                     reopenTrash()
@@ -738,7 +665,7 @@ internal fun MainActivity.showTrash() {
             .setNegativeButton("清空垃圾桶") { _, _ ->
                 AlertDialog.Builder(this)
                     .setTitle("清空垃圾桶？")
-                    .setMessage("里面的 " + list.size + " 条会全部彻底删除。")
+                    .setMessage("删除 " + list.size + " 条？")
                     .setPositiveButton("清空") { _, _ ->
                         store.trashClear()
                         Toast.makeText(this, "已清空", Toast.LENGTH_SHORT).show()
@@ -758,7 +685,7 @@ internal fun MainActivity.showBackups() {
         if (list.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle("本机备份")
-                .setMessage("还没有备份。每次打开 App 会自动备份一份，最多留 7 天。")
+                .setMessage("暂无备份")
                 .setPositiveButton("知道了", null)
                 .show()
             return
@@ -773,7 +700,7 @@ internal fun MainActivity.showBackups() {
                 val f = list[which]
                 AlertDialog.Builder(this)
                     .setTitle("恢复 " + f.name)
-                    .setMessage("会用这份备份覆盖当前全部数据，确定继续？")
+                    .setMessage("覆盖当前全部数据？")
                     .setPositiveButton("恢复") { _, _ ->
                         val r = runCatching { store.restoreBackup(f) }.getOrNull()
                         refresh(); safeBuildSettings()
@@ -783,38 +710,6 @@ internal fun MainActivity.showBackups() {
                     .show()
             }
             .setNegativeButton("取消", null)
-            .show()
-    }
-
-    /** 首次打开（或大改动后第一次）给一次手势说明，只弹一次 */
-
-internal fun MainActivity.maybeGuide() {
-        if (Prefs.flag(this, "seen_guide")) return
-        Prefs.setFlag(this, "seen_guide", true)
-        val msg = "\n待办：长按任务条最左端拖动，拖到右方圈圈上松手\n" +
-            "　· 上＝删除　右＝复制　下＝放回待办　左＝取消\n\n" +
-            "时间轴：拖动任务改时间；已完成的任务可长按拖动复制到待办\n\n" +
-            "悬浮窗：点卡片展开面板（计时 / 完成 / 打开 App）；有计时时卡片上直接有 ⏸ 和 ■\n" +
-            "　长按只是拖动换位置；拖到屏幕边缘收成胶囊，拖到中间松手＝打开 App 并定位当前任务\n\n" +
-            "所有「完成」都要再确认一次，误触不会把任务结掉"
-        AlertDialog.Builder(this)
-            .setTitle("几处手势")
-            .setMessage(msg)
-            .setPositiveButton("开始用", null)
-            .show()
-    }
-
-internal fun MainActivity.whereData() {
-        AlertDialog.Builder(this)
-            .setTitle("数据位置")
-            .setMessage(
-                "任务/日程/计时/记录都在本机 SQLite：\n" +
-                    "/data/data/com.yiri.days/databases/yiri.db\n\n" +
-                    "每次退出应用会自动备份一份 JSON 到：\n" +
-                    "/data/data/com.yiri.days/files/auto_backup.json\n\n" +
-                    "换机或大版本升级前，用「导出备份」拿到 JSON，到新机器「导入备份」即可完整同步。"
-            )
-            .setPositiveButton("知道了", null)
             .show()
     }
 
@@ -869,7 +764,7 @@ internal fun MainActivity.showPillWidthDialog() {
         setPadding((20 * d).toInt(), (16 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())
     }
     val label = TextView(this).apply {
-        text = "最大宽度：${cur}dp（内容更短时自动贴合）"
+        text = "最大宽度：${cur}dp"
         textSize = 15f
         setTextColor(ContextCompat.getColor(this@showPillWidthDialog, R.color.text))
         setPadding((2 * d).toInt(), 0, 0, (4 * d).toInt())
@@ -880,7 +775,7 @@ internal fun MainActivity.showPillWidthDialog() {
     }
     bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-            label.text = "最大宽度：${MIN_PILL_W + progress}dp（内容更短时自动贴合）"
+            label.text = "最大宽度：${MIN_PILL_W + progress}dp"
         }
         override fun onStartTrackingTouch(seekBar: SeekBar?) {}
         override fun onStopTrackingTouch(seekBar: SeekBar?) {}

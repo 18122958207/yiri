@@ -22,7 +22,7 @@ internal fun MainActivity.notifySyncBlocked(msg: String) {
 
 internal fun MainActivity.lanSyncMenu() {
     if (!Prefs.lanSync(this)) {
-        Toast.makeText(this, "先打开上面的「同步」开关", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "请先开启同步", Toast.LENGTH_SHORT).show()
         return
     }
     startLanSync()
@@ -31,7 +31,7 @@ internal fun MainActivity.lanSyncMenu() {
         .setMessage(WifiSync.detailText(this))
         .setPositiveButton("扫描本网段") { _, _ ->
             WifiSync.scanNow()
-            Toast.makeText(this, "正在扫本网段，几秒后看这一行", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "正在扫描…", Toast.LENGTH_SHORT).show()
         }
         .setNeutralButton("手动填 IP") { _, _ -> editLanPeer() }
         .setNegativeButton("关闭", null)
@@ -42,13 +42,12 @@ internal fun MainActivity.editLanPeer() {
     val act: MainActivity = this
     val et = android.widget.EditText(this).apply {
         setText(Prefs.lanPeer(act))
-        hint = "例如 192.168.43.1"
+        hint = "192.168.43.1"
         inputType = android.text.InputType.TYPE_CLASS_TEXT
         setPadding(dp(18), dp(10), dp(18), dp(10))
     }
     AlertDialog.Builder(this)
         .setTitle("对方设备的 IP")
-        .setMessage("热点挡广播时用这个：开热点那台填自己的地址给另一台用（安卓热点通常是 192.168.43.1）。")
         .setView(et)
         .setPositiveButton("保存并同步") { _, _ ->
             val v = et.text.toString().trim()
@@ -72,7 +71,6 @@ internal fun MainActivity.editPairCode() {
     }
     AlertDialog.Builder(this)
         .setTitle("本机配对码（4 位数字）")
-        .setMessage("另一台设成同样的 4 位数字才会互相同步。")
         .setView(et)
         .setPositiveButton("保存") { _, _ ->
             val v = et.text.toString().trim()
@@ -83,7 +81,7 @@ internal fun MainActivity.editPairCode() {
             Prefs.setPairCode(this, v)
             if (WifiSync.isRunning()) WifiSync.nudge()
             safeBuildSettings()
-            Toast.makeText(this, "配对码已存为 $v，另一台也要改成一样的", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "配对码已保存", Toast.LENGTH_SHORT).show()
         }
         .setNeutralButton("随机换一个") { _, _ ->
             Prefs.setPairCode(this, String.format(java.util.Locale.US, "%04d", (1000..9999).random()))

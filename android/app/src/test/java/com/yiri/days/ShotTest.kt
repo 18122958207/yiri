@@ -766,7 +766,7 @@ class ShotTest {
             idle(1)
             val texts = allTexts(act.settingsBox)
             val items = listOf("后台保活", "开机自启动", "电池优化", "系统自启动权限", "常驻服务状态")
-            keepUiOk = items.all { texts.contains(it) } && texts.contains("一日 · 后台运行中") && texts.contains("ColorOS")
+            keepUiOk = items.all { texts.contains(it) } && !texts.contains("ColorOS") && !texts.contains("关闭主窗口")
             println("KEEPUI items=${items.associateWith { texts.contains(it) }} keep=${Prefs.keepAlive(ctx)} auto=${Prefs.autoStart(ctx)} ok=$keepUiOk")
             shotScreen(act.window.decorView, "18-设置页-自启动与保活")
         }.onFailure { println("KEEPUI FAIL $it") }
@@ -860,7 +860,7 @@ class ShotTest {
                 val ch = act.settingsBox.getChildAt(i)
                 if (ch is TextView) {
                     val tx = ch.text?.toString() ?: ""
-                    if (tx.startsWith("同步（同一 WiFi")) syncSec = ch
+                    if (tx == "同步") syncSec = ch
                     if (tx == "我的设备") devSec = ch
                 }
             }

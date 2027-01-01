@@ -49,15 +49,9 @@ class ScPickerPage : AppCompatActivity() {
             MODE_PER_APP -> "选择要单独限制的应用"
             else -> "全局白名单"
         }
-        val sub = when (mode) {
-            MODE_TARGET -> "不选任何应用 = 除白名单外全部"
-            MODE_TASK_WHITE -> "这些应用不受本条任务限制"
-            MODE_PER_APP -> "选中的每个应用可以分别设置连玩与锁机时长"
-            else -> "任何规则下都放行"
-        }
         val done = V.text(this, "完成", 14f, C.greenDark, true)
         done.setOnClickListener { finish() }
-        root.addView(V.header(this, title, sub, { finish() }, done))
+        root.addView(V.header(this, title, null, { finish() }, done))
 
         search = EditText(this)
         search.hint = "搜索应用"

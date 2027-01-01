@@ -16,7 +16,7 @@
             android:id="@+id/etTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="任务名称（如：考研数学复习）"
+            android:hint="任务名称"
             android:textSize="14sp"
             android:inputType="text"
             android:maxLines="2" />
@@ -93,7 +93,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="多久一次（周期任务会按这个自动生成每天的待办）"
+            android:text="多久一次"
             android:textSize="12sp"
             android:textColor="@color/textDim" />
 
@@ -270,7 +270,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="固定时间点（可空；设了就自动落到时间轴）"
+            android:text="固定时间点"
             android:textSize="12sp"
             android:textColor="@color/textDim" />
 

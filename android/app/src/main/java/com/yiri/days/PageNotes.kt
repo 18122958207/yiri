@@ -130,8 +130,7 @@ internal fun MainActivity.refreshNotes() {
         setTextColor(col(R.color.text))
     })
     titleCol.addView(TextView(this).apply {
-        text = if (list.isEmpty()) "标题 + 正文，可以挂图片和文件，同步到另一台"
-        else "${list.size} 条笔记 · 点开就能看附件，另一台设备会自动同步"
+        text = if (list.isEmpty()) "" else "${list.size} 条笔记"
         textSize = 11f
         setTextColor(col(R.color.textDim))
     })
@@ -150,7 +149,7 @@ internal fun MainActivity.refreshNotes() {
     if (list.isEmpty()) {
         noteQuery = ""
         notesBox.addView(TextView(this).apply {
-            text = "还没有笔记\n点右上角「＋ 新建」写第一条"
+            text = "还没有笔记"
             textSize = 12.5f
             gravity = Gravity.CENTER
             setTextColor(col(R.color.textDim))
@@ -310,8 +309,7 @@ internal fun MainActivity.noteMenu(n: Note) {
                     val hasFiles = runCatching { store.noteFiles(n.uuid ?: "") }.getOrDefault(emptyList()).isNotEmpty()
                     AlertDialog.Builder(this)
                         .setMessage(
-                            "删除笔记「${n.title.ifBlank { "（无标题）" }}」？" +
-                                if (hasFiles) "\n（它的附件会一起删掉，垃圾桶里只能找回标题和正文）" else ""
+                            "删除笔记「${n.title.ifBlank { "（无标题）" }}」？"
                         )
                         .setPositiveButton("删除") { _, _ ->
                             store.deleteNote(n.id, n.title)
@@ -406,7 +404,7 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         attachBox.removeAllViews()
         if (curId <= 0L) {
             attachBox.addView(TextView(this).apply {
-                text = "还没有附件（先写点标题或正文，或者直接加也行）"
+                text = "还没有附件"
                 textSize = 11.5f
                 setTextColor(col(R.color.textDim))
                 setPadding(0, p(6), 0, p(4))
@@ -417,7 +415,7 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         val files = runCatching { store.noteFiles(note.uuid ?: "") }.getOrDefault(emptyList())
         if (files.isEmpty()) {
             attachBox.addView(TextView(this).apply {
-                text = "还没有附件，点上面的「＋ 图片」「＋ 文件」加"
+                text = "还没有附件"
                 textSize = 11.5f
                 setTextColor(col(R.color.textDim))
                 setPadding(0, p(6), 0, p(4))
@@ -476,7 +474,7 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         if (uris.isEmpty()) return
         val id = saveNow()
         if (id <= 0L) {
-            Toast.makeText(this, "先写个标题或正文，再加附件", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "先写标题或正文", Toast.LENGTH_SHORT).show()
             return
         }
         var ok = 0
@@ -760,7 +758,7 @@ internal fun guessMime(name: String): String {
 internal fun MainActivity.openNoteAttachment(f: NoteFile) {
     val file = store.noteFileOf(f.uuid)
     if (!file.exists() || file.length() <= 0L) {
-        Toast.makeText(this, "附件还没同步过来，等两台设备连上同一个 WiFi 就会自动取回", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "附件尚未同步", Toast.LENGTH_SHORT).show()
         return
     }
     when {
@@ -855,7 +853,7 @@ internal fun MainActivity.showTextNote(f: File, name: String) {
 }
 
 internal fun MainActivity.showOtherNote(f: File, nf: NoteFile) {
-    val info = "类型：${nf.mime.ifBlank { "未知" }}\n大小：${fmtSize(f.length())}\n\n这类文件 App 里不能直接预览，可以交给系统里能打开它的应用。"
+    val info = "类型：${nf.mime.ifBlank { "未知" }}\n大小：${fmtSize(f.length())}"
     AlertDialog.Builder(this)
         .setTitle(nf.name)
         .setMessage(info)

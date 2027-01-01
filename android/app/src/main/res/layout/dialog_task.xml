@@ -32,7 +32,7 @@
             android:layout_height="44dp"
             android:layout_marginTop="8dp"
             android:background="@drawable/bg_edit"
-            android:hint="备注（可选）"
+            android:hint="备注"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:singleLine="true"
@@ -46,7 +46,7 @@
             android:layout_height="44dp"
             android:layout_marginTop="8dp"
             android:background="@drawable/bg_edit"
-            android:hint="标签（可选，如 数学 / 英语）"
+            android:hint="标签（可选）"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:singleLine="true"
@@ -135,7 +135,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="时间（留空则只在待办区）"
+            android:text="时间"
             android:textSize="12sp"
             android:textColor="@color/textDim" />
 
@@ -214,7 +214,7 @@
             android:layout_marginTop="14dp"
             android:gravity="center"
             android:background="@drawable/bg_chip"
-            android:text="清除时间，移回待办区"
+            android:text="清除时间"
             android:textSize="12sp"
             android:textColor="@color/textDim" />
     </LinearLayout>

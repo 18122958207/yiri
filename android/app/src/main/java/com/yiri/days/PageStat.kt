@@ -197,7 +197,7 @@ private object TaskStats {
             else "全部记录 · " + byDay.size + " 天"
             if (days.isEmpty()) {
                 listBox.addView(TextView(c).apply {
-                    text = "还没有记录。开始计时，或者把任务标记完成，这里就会长出来。"
+                    text = "还没有记录"
                     textSize = 12f
                     setTextColor(dim)
                     setPadding(0, dp(10f), 0, 0)

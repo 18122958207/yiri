@@ -115,10 +115,6 @@ class LockOverlay(
         home.setOnClickListener { onHome() }
         root.addView(home, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        val tip = V.text(ctx, "锁定由「一日 · 屏幕控制」执行，到点自动解除", 11f, android.graphics.Color.parseColor("#5E6688"))
-        tip.gravity = Gravity.CENTER
-        tip.setPadding(0, ctx.dp(16f), 0, 0)
-        root.addView(tip)
 
         refresh()
         return root

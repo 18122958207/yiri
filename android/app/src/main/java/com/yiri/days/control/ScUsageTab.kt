@@ -40,9 +40,9 @@ object UsageTab {
         sum.addView(stats)
         val devs = ScUsageSync.deviceCount(a, key, shared)
         val modeTxt = if (shared) {
-            if (devs > 1) "全设备共用 · " + devs + " 台设备合计（本机 " + ScTime.duration(localTotal) + "）"
-            else "全设备共用 · 目前只同步到本机，另一台连上后会合并显示"
-        } else "仅该设备 · 只统计本机使用时长"
+            if (devs > 1) "全设备共用 · " + devs + " 台"
+            else "全设备共用"
+        } else "仅该设备"
         val mode = V.text(a, modeTxt, 11f, C.muted)
         mode.setPadding(0, a.dp(6f), 0, 0)
         sum.addView(mode)
@@ -73,9 +73,6 @@ object UsageTab {
         // 时间轴
         val tlCard = V.card(a)
         tlCard.addView(V.text(a, "时间轴", 15f, C.ink, true))
-        val sub = V.text(a, "每条泳道是一个应用，色块是它被使用的时间段", 11f, C.muted)
-        sub.setPadding(0, a.dp(4f), 0, a.dp(10f))
-        tlCard.addView(sub)
 
         val top = ScUsage.ranking(key, 6).filter { it.second > 0 }
         if (top.isEmpty() || segs.isEmpty()) {

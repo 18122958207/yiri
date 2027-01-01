@@ -38,7 +38,7 @@ object KeepAlive {
     /** 弹出系统「是否允许一日在后台运行」的电池优化豁免框；个别系统不认就退回电池优化列表 */
     fun requestIgnoreBattery(act: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || isIgnoringBattery(act)) {
-            Toast.makeText(act, "已经允许后台运行，不需要再设置", Toast.LENGTH_SHORT).show()
+            Toast.makeText(act, "已允许后台运行", Toast.LENGTH_SHORT).show()
             return
         }
         val direct = Intent(
@@ -52,7 +52,7 @@ object KeepAlive {
         if (!ok) {
             runCatching { act.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
                 .onFailure {
-                    Toast.makeText(act, "没有找到电池优化设置，请到系统设置 → 电池里把一日设为不优化", Toast.LENGTH_LONG).show()
+                    Toast.makeText(act, "未找到电池优化设置", Toast.LENGTH_SHORT).show()
                 }
         }
     }
@@ -84,7 +84,7 @@ object KeepAlive {
             if (can) {
                 val ok = runCatching { act.startActivity(i); true }.getOrDefault(false)
                 if (ok) {
-                    Toast.makeText(act, "请在系统里允许一日「自启动 / 后台运行」", Toast.LENGTH_LONG).show()
+                    Toast.makeText(act, "请允许一日自启动和后台运行", Toast.LENGTH_SHORT).show()
                     return
                 }
             }
@@ -99,9 +99,9 @@ object KeepAlive {
                 Uri.parse("package:" + act.packageName)
             )
             act.startActivity(i)
-            Toast.makeText(act, "请在系统里找到「自启动 / 后台运行」，允许一日", Toast.LENGTH_LONG).show()
+            Toast.makeText(act, "请允许一日自启动和后台运行", Toast.LENGTH_SHORT).show()
         }.onFailure {
-            Toast.makeText(act, "请到系统设置 → 应用 → 一日 → 允许自启动和后台运行", Toast.LENGTH_LONG).show()
+            Toast.makeText(act, "请到系统设置允许一日自启动和后台运行", Toast.LENGTH_LONG).show()
         }
     }
 

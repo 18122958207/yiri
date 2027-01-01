@@ -27,7 +27,7 @@ object SleepTab {
             val big = V.text(a, ScTime.countdown(left), 34f, C.ink, true)
             big.setPadding(0, a.dp(6f), 0, 0)
             card.addView(big)
-            val d = V.text(a, "「" + active.name + "」" + active.range() + " · " + ScTime.clock(active.until(now)) + " 自动解除", 12f, C.muted)
+            val d = V.text(a, "「" + active.name + "」" + active.range() + " · " + ScTime.clock(active.until(now)), 12f, C.muted)
             d.setPadding(0, a.dp(6f), 0, 0)
             card.addView(d)
         } else {
@@ -35,9 +35,6 @@ object SleepTab {
             val big = V.text(a, nextText(now, minute, dow), 26f, C.ink, true)
             big.setPadding(0, a.dp(8f), 0, 0)
             card.addView(big)
-            val d = V.text(a, "进入睡眠时段后，白名单以外的应用全部锁定", 12f, C.muted)
-            d.setPadding(0, a.dp(8f), 0, 0)
-            card.addView(d)
         }
         col.addView(card)
 
@@ -53,16 +50,13 @@ object SleepTab {
         col.addView(head)
 
         if (ScStore.cfg.sleepTasks.isEmpty()) {
-            col.addView(emptyHint(a, "还没有睡眠任务，点右上角新建"))
+            col.addView(emptyHint(a, "还没有睡眠任务"))
         }
 
         ScStore.cfg.sleepTasks.forEach { task ->
             col.addView(item(a, task, minute, dow))
         }
 
-        val tip = V.text(a, "睡眠任务只锁定白名单之外的应用；睡醒前一直有效，不会因为「打开次数」或「玩机时长」被提前解除。", 11f, C.muted)
-        tip.setPadding(a.dp(4f), a.dp(6f), a.dp(4f), 0)
-        col.addView(tip)
 
         return scroll
     }

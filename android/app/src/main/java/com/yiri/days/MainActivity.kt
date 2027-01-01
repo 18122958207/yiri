@@ -277,7 +277,6 @@ class MainActivity : AppCompatActivity() {
         Thread {
             runCatching { store.autoBackup() }
         }.start()
-        maybeGuide()
         setContentView(R.layout.activity_main)
         Remind.ensureChannel(this)
         // 屏幕控制（原自律锁）：初始化配置与使用统计；总开关开着就把常驻监控服务拉起来
@@ -517,7 +516,7 @@ class MainActivity : AppCompatActivity() {
                 locateTask(target)
             } else {
                 scrollToNow()
-                Toast.makeText(this, "这一会儿没有安排，先跳到此刻", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "跳到此刻", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -595,7 +594,7 @@ class MainActivity : AppCompatActivity() {
             applyEditUi()
             Toast.makeText(
                 this,
-                if (editOn) "编辑模式：长按任务可拖动，点任务调时间" else "已退出编辑模式",
+                if (editOn) "编辑模式" else "已退出编辑模式",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -811,7 +810,7 @@ class MainActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("确认完成")
-            .setMessage(pathTitle(t) + "\n\n完成后可以马上撤销。")
+            .setMessage(pathTitle(t))
             .setPositiveButton("完成") { _, _ -> doCompleteTask(t) }
             .setNegativeButton("取消", null)
             .show()
@@ -1298,7 +1297,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("在哪个象限新建")
             .setItems(
-                arrayOf("分级任务（可拆子任务）", "周期任务（每天 / 每周 / 每 N 天）", "临时任务", "紧急任务")
+                arrayOf("分级任务", "周期任务", "临时任务", "紧急任务")
             ) { _, _ -> showTaskEditor(null) }
             .show()
     }

@@ -166,8 +166,8 @@ object WifiSync {
         return when {
             portBusy -> "端口被占用"
             lastCompatMsg != null -> "版本不兼容 · 需先更新后再同步"
-            n == 0 -> "未发现对方 · 点这里扫描（$whenText）"
-            else -> "在线 $n 台 · 上次 $whenText"
+            n == 0 -> "未发现对方"
+            else -> "在线 $n 台"
         }
     }
 
@@ -182,8 +182,6 @@ object WifiSync {
         sb.append("配对码：").append(Prefs.pairCode(c)).append("\n")
         sb.append("已发现：").append(if (list.isEmpty()) "（还没有）" else list.joinToString("、"))
         if (manual.isNotBlank()) sb.append("\n手动地址：").append(manual)
-        sb.append("\n\n同一个 WiFi 会自动找到；热点或路由器挡了广播时，用「手动填对方 IP」。")
-        sb.append("开热点那一台的地址通常是 192.168.43.1（安卓热点）或 172.20.10.1（iPhone）。")
         return sb.toString()
     }
 
@@ -620,7 +618,7 @@ object WifiSync {
                     emit("找到 " + found.size + " 台，正在同步…")
                     nudge()
                 } else if (peerCount() == 0) {
-                    emit("没扫到对方（本机 " + (mine ?: "?") + "），可以手动填对方 IP")
+                    emit("没扫到对方")
                 }
             } catch (e: Exception) {
                 emit("扫描失败：" + (e.message ?: "未知"))
@@ -771,7 +769,7 @@ object WifiSync {
                 emit(msg)
                 scanNow()
             } else {
-                msg = "还没发现对方，点一下这里扫描"
+                msg = "未发现对方"
                 emit(msg)
             }
             cb?.invoke(false, msg)

@@ -7,7 +7,7 @@ const sync = require('./sync');
 const { SyncEngine, ensureSyncData, addDiffTombstones, maxUpdatedMs, exportSyncJson, mergeSyncJson, findAttachment, genUuid } = sync;
 
 const APP_NAME = '一日';
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }
@@ -285,7 +285,7 @@ function createMainWindow() {
     mainWin.hide();
     if (!trayBalloonShown && tray && typeof tray.displayBalloon === 'function') {
       trayBalloonShown = true;
-      try { tray.displayBalloon({ title: '一日仍在后台运行', content: '悬浮窗、计时、到点提醒和 WiFi 同步会继续工作。右键托盘图标可以退出。' }); } catch (_) {}
+      try { tray.displayBalloon({ title: '一日仍在后台运行', content: '后台运行中，右键托盘图标可退出' }); } catch (_) {}
     }
   });
   mainWin.on('closed', () => {

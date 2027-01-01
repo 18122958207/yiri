@@ -138,21 +138,19 @@ internal fun MainActivity.quickAddDialog() {
             setPadding(dp(16), dp(6), dp(16), 0)
         }
         val et = EditText(c).apply {
-            hint = "输入任务名，回车继续；行首 - 为子任务"
+            hint = "输入任务名"
             textSize = 14f
             setSingleLine(true)
             setTextColor(ContextCompat.getColor(c, R.color.text))
             setHintTextColor(ContextCompat.getColor(c, R.color.textDim))
         }
-        val tip = TextView(c).apply {
-            text = "回车添加一条，输入框会清空，可连着敲"
-            textSize = 11f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            setPadding(0, dp(6), 0, 0)
-        }
         box.addView(et, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
+        val tip = TextView(c).apply {
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+        }
         box.addView(tip)
 
         quickChain.clear()
@@ -256,7 +254,7 @@ internal fun MainActivity.quickBatchDialog() {
             setPadding(dp(16), dp(6), dp(16), 0)
         }
         val et = EditText(c).apply {
-            hint = "每行一条任务，回车换行；行首加 - 变成子任务（-- 为二级）"
+            hint = "每行一条任务"
             minLines = 6
             maxLines = 12
             gravity = android.view.Gravity.TOP or android.view.Gravity.START
@@ -360,7 +358,7 @@ internal fun MainActivity.tagSelDialog() {
             setPadding(dp(16), dp(8), dp(16), 0)
         }
         val et = EditText(c).apply {
-            hint = "标签名，比如 数学"
+            hint = "标签"
             setSingleLine(true)
         }
         box.addView(et)

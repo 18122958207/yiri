@@ -199,7 +199,7 @@ class SyncService : Service() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
         val ch = NotificationChannel(CH_KEEP, "后台保活", NotificationManager.IMPORTANCE_MIN).apply {
             setShowBadge(false)
-            description = "保持悬浮窗、计时、到点提醒和 WiFi 同步在后台运行"
+            description = "后台运行"
         }
         nm.createNotificationChannel(ch)
     }
@@ -213,12 +213,7 @@ class SyncService : Service() {
         )
         val lan = Prefs.lanSync(this)
         val keep = Prefs.keepAlive(this)
-        val text = when {
-            lan && keep -> "自动同步已开 · 悬浮窗、计时、提醒保持可用"
-            lan -> "息屏时也会和另一台设备保持同步"
-            keep -> "悬浮窗、计时、到点提醒保持可用"
-            else -> "后台服务运行中"
-        }
+        val text = "后台运行中"
         return NotificationCompat.Builder(this, CH_KEEP)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("一日 · 后台运行中")
