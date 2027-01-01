@@ -40,7 +40,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var boxTimeline: View
     private lateinit var splitBox: android.widget.LinearLayout
     private lateinit var boxRTimeline: View
-    private lateinit var boxRList: View
+    private lateinit var boxRList: View   // 一日页下半：统计卡
     private lateinit var gapMid: View
     private var btStatusView: TextView? = null
     private var lanStatusView: TextView? = null
@@ -68,9 +68,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var timelineR: TimelineView
     private lateinit var scrollR: ScrollView
-    private lateinit var reviewAdapter: ReviewAdapter
-    private lateinit var rvRecords: RecyclerView
-    private lateinit var tvEmptyR: TextView
+    /** 一日页统计：口径 0=专注时长 1=完成任务数；分类 0=按标签 1=按优先级 */
+    private var statMetric = 0
+    private var statCat = 0
 
     private lateinit var tvDate: TextView
     private lateinit var tvSub: TextView
@@ -104,8 +104,6 @@ class MainActivity : AppCompatActivity() {
     private val collapsedTree = HashSet<Long>()
 
     // 快速添加 / 批量选择（v3.4）
-    private lateinit var etQuick: EditText
-    private lateinit var quickRow: View
     private lateinit var selRow: View
     private lateinit var tvSelCount: TextView
     private var selMode = false
@@ -310,10 +308,6 @@ class MainActivity : AppCompatActivity() {
         rvPlan.layoutManager = LinearLayoutManager(this)
         rvPlan.adapter = planAdapter
 
-        reviewAdapter = ReviewAdapter(::editEntry, ::deleteEntry)
-        rvRecords.layoutManager = LinearLayoutManager(this)
-        rvRecords.adapter = reviewAdapter
-
         timeline.onBlockClick = { blockActions(it) }
         timeline.onEmptyLongPress = { minute -> quickCreate(minute) }
         timeline.scrollHost = scroll
@@ -328,9 +322,21 @@ class MainActivity : AppCompatActivity() {
         timeline.onDragState = { on -> showDropUi(on) }
 
         timelineR.editable = false
+        timelineR.splitTracks = true
         timelineR.onBlockClick = { b ->
-            val s = b.tag as? Session
-            if (s != null) editSession(s)
+            when (val tag = b.tag) {
+                is Session -> editSession(tag)
+                is Task -> reviewBlockMenu(tag)
+            }
+        }
+        findViewById<View>(R.id.btnBackfillTimer).setOnClickListener { backfillTimerDialog() }
+        findViewById<View>(R.id.btnStatMetric).setOnClickListener {
+            statMetric = if (statMetric == 0) 1 else 0
+            refreshReview()
+        }
+        findViewById<View>(R.id.btnStatCat).setOnClickListener {
+            statCat = if (statCat == 0) 1 else 0
+            refreshReview()
         }
 
         timer = FloatingTimer(this, findViewById(R.id.root), ::refresh)
@@ -364,7 +370,6 @@ class MainActivity : AppCompatActivity() {
         tvSubR = findViewById(R.id.tvSubR)
         tvTodoTitle = findViewById(R.id.tvTodoTitle)
         tvTodoEmpty = findViewById(R.id.tvTodoEmpty)
-        tvEmptyR = findViewById(R.id.tvEmptyR)
         layDue = findViewById(R.id.layDue)
         tvDue = findViewById(R.id.tvDue)
         btnDueDone = findViewById(R.id.btnDueDone)
@@ -377,7 +382,7 @@ class MainActivity : AppCompatActivity() {
         splitBox = findViewById(R.id.splitBox)
         boxRTimeline = findViewById(R.id.boxRTimeline)
         gapMid = findViewById(R.id.gapMid)
-        boxRList = findViewById(R.id.boxRList)
+        boxRList = findViewById(R.id.boxRStat)
         rvPlan = findViewById(R.id.rvPlan)
         tvPlanTitle = findViewById(R.id.tvPlanTitle)
         tvPlanEmpty = findViewById(R.id.tvPlanEmpty)
@@ -394,7 +399,6 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
         rv = findViewById(R.id.rvTodo)
-        rvRecords = findViewById(R.id.rvRecords)
         pageTodo = findViewById(R.id.pageTodo)
         pageReview = findViewById(R.id.pageReview)
         pageSettings = findViewById(R.id.pageSettings)
@@ -489,41 +493,9 @@ class MainActivity : AppCompatActivity() {
     // ---------------- 快速添加 / 批量选择（v3.4） ----------------
 
     private fun setupQuickAdd() {
-        etQuick = findViewById(R.id.etQuick)
-        quickRow = findViewById(R.id.quickRow)
         selRow = findViewById(R.id.selRow)
         tvSelCount = findViewById(R.id.tvSelCount)
 
-        fun commit() {
-            val raw = etQuick.text?.toString() ?: ""
-            if (raw.isBlank()) return
-            val msg = quickAddLine(raw)
-            etQuick.setText("")
-            etQuick.requestFocus()
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-        }
-
-        // 回车即录入，键盘不收起，继续打下一条
-        etQuick.setOnEditorActionListener { _, actionId, ev ->
-            val enter = ev != null && ev.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
-                ev.action == android.view.KeyEvent.ACTION_DOWN
-            if (enter || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
-                actionId == android.view.inputmethod.EditorInfo.IME_NULL
-            ) {
-                commit(); true
-            } else false
-        }
-        etQuick.setOnKeyListener { _, keyCode, ev ->
-            if (ev.action == android.view.KeyEvent.ACTION_DOWN &&
-                (keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
-                    keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-            ) {
-                commit(); true
-            } else false
-        }
-
-        findViewById<View>(R.id.btnQuickBatch).setOnClickListener { quickBatchDialog() }
-        findViewById<View>(R.id.btnQuickPick).setOnClickListener { setSelMode(!selMode) }
         findViewById<View>(R.id.btnSelExit).setOnClickListener { setSelMode(false) }
         findViewById<View>(R.id.btnSelAll).setOnClickListener {
             val all = store.pendingTasks(day)
@@ -539,12 +511,12 @@ class MainActivity : AppCompatActivity() {
 
     /** 待办区右上角的菜单：快速添加、批量粘贴、批量打标签、新建任务 */
     private fun todoMenuSheet() {
-        val items = arrayOf("快速添加（回车连续录入）", "批量粘贴多行", "批量打标签（多选）", "新建任务")
+        val items = arrayOf("快速添加", "批量粘贴多行", "批量打标签（多选）", "新建任务")
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("待办")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> focusQuickInput()
+                    0 -> quickAddDialog()
                     1 -> quickBatchDialog()
                     2 -> setSelMode(true)
                     3 -> TaskDialog.show(
@@ -556,15 +528,69 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun focusQuickInput() {
-        etQuick.requestFocus()
-        etQuick.postDelayed({
+    /** 菜单里的「快速添加」：一条输入框，回车连续录入，行首 - 为子任务 */
+    private fun quickAddDialog() {
+        val c = this
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(6), dp(16), 0)
+        }
+        val et = EditText(c).apply {
+            hint = "输入任务名，回车继续；行首 - 为子任务"
+            textSize = 14f
+            setSingleLine(true)
+            setTextColor(ContextCompat.getColor(c, R.color.text))
+            setHintTextColor(ContextCompat.getColor(c, R.color.textDim))
+        }
+        val tip = TextView(c).apply {
+            text = "回车添加一条，输入框会清空，可连着敲"
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setPadding(0, dp(6), 0, 0)
+        }
+        box.addView(et, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        box.addView(tip)
+
+        quickChain.clear()
+        var n = 0
+        fun commit() {
+            val raw = et.text?.toString() ?: ""
+            if (raw.isBlank()) return
+            val child = raw.trimStart().startsWith("-") || raw.startsWith(" ")
+            val msg = quickAddLine(raw)
+            et.setText("")
+            n++
+            tip.text = "已添加 $n 条" + if (child) "（挂在上一条下面）" else ""
+        }
+        et.setOnEditorActionListener { _, _, ev ->
+            val enter = ev != null && ev.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                ev.action == android.view.KeyEvent.ACTION_DOWN
+            if (enter) { commit(); true } else false
+        }
+        et.setOnKeyListener { _, keyCode, ev ->
+            if (ev.action == android.view.KeyEvent.ACTION_DOWN &&
+                (keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+                    keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            ) {
+                commit(); true
+            } else false
+        }
+
+        val dlg = androidx.appcompat.app.AlertDialog.Builder(c)
+            .setTitle("快速添加")
+            .setView(box)
+            .setPositiveButton("完成") { _, _ -> quickChain.clear(); refresh() }
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnShowListener {
+            et.requestFocus()
             runCatching {
-                val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-                    as android.view.inputmethod.InputMethodManager
-                imm.showSoftInput(etQuick, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
             }
-        }, 150)
+        }
+        dlg.show()
     }
 
     /** 行首的 - / 空格 决定层级：`- 一条` 是一级子任务，`-- ` 二级 */
@@ -662,14 +688,15 @@ class MainActivity : AppCompatActivity() {
     private fun setSelMode(on: Boolean) {
         selMode = on
         if (!on) selIds.clear()
-        quickRow.visibility = if (on) View.GONE else View.VISIBLE
         selRow.visibility = if (on) View.VISIBLE else View.GONE
         adapter.selMode = on
         adapter.selIds = selIds.toSet()
         adapter.notifyDataSetChanged()
         tvSelCount.text = "已选 ${selIds.size}"
-        if (on) runCatching { (getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
-            .hideSoftInputFromWindow(etQuick.windowToken, 0) }
+        if (on) runCatching {
+            (getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .hideSoftInputFromWindow(currentFocus?.windowToken, 0)
+        }
     }
 
     private fun toggleSel(t: Task) {
@@ -688,13 +715,23 @@ class MainActivity : AppCompatActivity() {
         if (selIds.isEmpty()) {
             Toast.makeText(this, "先选任务", Toast.LENGTH_SHORT).show(); return
         }
-        var n = 0
-        store.pendingTasks(day).filter { selIds.contains(it.id) }.forEach {
-            runCatching { store.setDone(it.id, true, it.title) }.onSuccess { n++ }
-        }
-        Toast.makeText(this, "已完成 $n 条", Toast.LENGTH_SHORT).show()
-        setSelMode(false)
-        onDataChanged()
+        val targets = store.pendingTasks(day).filter { selIds.contains(it.id) }
+        if (targets.isEmpty()) return
+        AlertDialog.Builder(this)
+            .setTitle("确认完成 ${targets.size} 项")
+            .setMessage(targets.take(5).joinToString("\n") { "· " + it.title } +
+                if (targets.size > 5) "\n…等 ${targets.size} 项" else "")
+            .setPositiveButton("全部完成") { _, _ ->
+                var n = 0
+                targets.forEach {
+                    runCatching { store.setDone(it.id, true, it.title) }.onSuccess { n++ }
+                }
+                Toast.makeText(this, "已完成 $n 条", Toast.LENGTH_SHORT).show()
+                setSelMode(false)
+                onDataChanged()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun selDelete() {
@@ -952,7 +989,21 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "开始计时：${t.title}", Toast.LENGTH_SHORT).show()
     }
 
+    /** 所有「完成」都先过这一层确认 */
     private fun completeTask(t: Task) {
+        if (t.done) {
+            doCompleteTask(t)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("确认完成")
+            .setMessage(pathTitle(t) + "\n\n完成后可以马上撤销。")
+            .setPositiveButton("完成") { _, _ -> doCompleteTask(t) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun doCompleteTask(t: Task) {
         // 正在计时这一项时，点完成要先把计时收尾，别让秒表在后台继续跑
         if (TimerMan.isRunning(this, t.id)) {
             TimerMan.stop(this, t.id)
@@ -1385,21 +1436,41 @@ class MainActivity : AppCompatActivity() {
             if (inst != null && !inst.done) {
                 completeTask(inst)
             } else {
-                store.writeRaw(
-                    "UPDATE tasks SET last_done_ms = ?, updated_ms = ? WHERE _id = ?",
-                    arrayOf(
-                        System.currentTimeMillis().toString(),
-                        System.currentTimeMillis().toString(),
-                        t.id.toString()
-                    )
-                )
-                refreshTree()
-                Toast.makeText(this, "这一轮记下了，下一轮照常来", Toast.LENGTH_SHORT).show()
+                AlertDialog.Builder(this)
+                    .setTitle("确认完成这一轮")
+                    .setMessage(pathTitle(t) + "\n\n周期不会断，下一轮照常生成。")
+                    .setPositiveButton("完成") { _, _ ->
+                        store.writeRaw(
+                            "UPDATE tasks SET last_done_ms = ?, updated_ms = ? WHERE _id = ?",
+                            arrayOf(
+                                System.currentTimeMillis().toString(),
+                                System.currentTimeMillis().toString(),
+                                t.id.toString()
+                            )
+                        )
+                        refreshTree()
+                        Toast.makeText(this, "这一轮记下了，下一轮照常来", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
             }
             return
         }
         val old = store.getTask(t.id) ?: return
         val target = !t.done
+        if (target) {
+            AlertDialog.Builder(this)
+                .setTitle("确认完成")
+                .setMessage(pathTitle(t) + "\n\n子任务会一起标记完成。")
+                .setPositiveButton("完成") { _, _ -> applyBodyDone(t, old, true) }
+                .setNegativeButton("取消", null)
+                .show()
+        } else {
+            applyBodyDone(t, old, false)
+        }
+    }
+
+    private fun applyBodyDone(t: Task, old: Task, target: Boolean) {
         store.setDoneCascade(t.id, target, true)
         pushUndo(if (target) "已完成" else "已取消完成") { store.restoreSnapshot(old) }
         refreshTree()
@@ -1617,78 +1688,299 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshReview() {
         val sessions = store.sessionsOfDay(day)
-        val records = store.recordsOfDay(day)
         val done = store.doneTasksOfDay(day)
-
-        tvDateR.text = T.fmtDate(day)
+        val planned = store.tasksOfDay(day)
         val nowMs = System.currentTimeMillis()
         val focus = sessions.sumOf { s -> ((s.endMs ?: nowMs) - s.startMs - s.pausedMs).coerceAtLeast(0L) }
-        tvSubR.text = "记录回看 · 计时 ${focus / 60000} 分 · 完成 ${done.size} 项"
 
-        val blocks = ArrayList<TimelineView.Block>()
+        tvDateR.text = T.fmtDate(day)
+        tvSubR.text = "回看 · 计划 ${planned.size} 项 · 专注 ${focus / 60000} 分 · 完成 ${done.size} 项"
+
+        // 左栏：今天计划要做的
+        timelineR.blocks = planned.map { t ->
+            val s = T.minutesOf(t.startMs ?: day)
+            TimelineView.Block(
+                id = t.id,
+                title = pathTitle(t),
+                startMin = s,
+                endMin = (s + t.durMin).coerceAtMost(24 * 60),
+                color = Ui.prioColor(this, t.prio),
+                done = t.done,
+                sub = (t.tag?.trim()?.takeIf { it.isNotEmpty() }?.let { "#$it · " } ?: "") +
+                    "${T.fmtTime(t.startMs ?: day)}–${T.fmtTime((t.startMs ?: day) + t.durMin.toLong() * 60000)}" +
+                    if (t.done) " · 已完成" else "",
+                tag = t
+            )
+        }
+
+        // 右栏：实际专注时段 + 完成时间
+        val tracks = ArrayList<TimelineView.Track>()
+        val timedIds = sessions.map { it.taskId }.toSet()
         sessions.forEach { s ->
             val end = s.endMs ?: nowMs
-            val sMin = T.minutesOf(s.startMs)
-            val eMin = T.minutesOf(end).coerceAtLeast(sMin + 8)
-            blocks.add(
-                TimelineView.Block(
-                    id = s.id,
-                    title = (if (s.endMs == null) "⏱ 计时中 " else "计时 ") +
-                        T.fmtMinutes(((end - s.startMs - s.pausedMs) / 60000).toInt()) + " · " + s.title,
-                    startMin = sMin,
-                    endMin = eMin,
-                    color = Prefs.accentColor(this),
-                    sub = "${T.fmtTime(s.startMs)}–${T.fmtTime(end)}",
-                    tag = s
+            val min = ((end - s.startMs - s.pausedMs) / 60000).toInt()
+            val a = T.minutesOf(s.startMs)
+            tracks.add(
+                TimelineView.Track(
+                    a, T.minutesOf(end).coerceAtLeast(a + 6),
+                    (if (s.endMs == null) "⏱ " else "") + s.title + " · " + T.fmtMinutes(min),
+                    Prefs.accentColor(this)
                 )
             )
         }
-        done.forEach { t ->
+        done.filter { it.id !in timedIds }.forEach { t ->
             val at = t.doneAt ?: return@forEach
             val m = T.minutesOf(at)
-            blocks.add(
-                TimelineView.Block(
-                    id = 900000 + t.id,
-                    title = "✓ 完成 · " + pathTitle(t),
-                    startMin = m,
-                    endMin = m + 12,
-                    color = ContextCompat.getColor(this, R.color.doneGreen),
-                    sub = "完成于 ${T.fmtTime(at)}",
-                    tag = t
+            tracks.add(
+                TimelineView.Track(
+                    m, m + 10,
+                    "✓ " + T.fmtTime(at) + " " + pathTitle(t),
+                    ContextCompat.getColor(this, R.color.doneGreen),
+                    marked = true
                 )
             )
         }
-        timelineR.blocks = blocks
+        timelineR.track = tracks
         timelineR.showNow = T.isToday(day)
 
-        val entries = ArrayList<ReviewEntry>()
-        sessions.forEach { s ->
-            val end = s.endMs ?: nowMs
-            entries.add(
-                ReviewEntry(
-                    "timer", s.id, s.title, s.startMs, s.endMs,
-                    (if (s.endMs == null) "计时中 · 已专注 " else "计时 · 专注 ") +
-                        T.fmtMinutes(((end - s.startMs - s.pausedMs) / 60000).toInt()) + "（可修改时间）"
-                )
-            )
-        }
-        records.forEach { r ->
-            entries.add(
-                ReviewEntry(
-                    r.kind, r.id, r.title, r.ts, null,
-                    ReviewAdapter.kindLabel(r.kind) +
-                        (r.detail?.takeIf { it != ReviewAdapter.kindLabel(r.kind) }?.let { " · $it" } ?: "")
-                )
-            )
-        }
-        entries.sortBy { it.startMs }
-        reviewAdapter.submit(entries)
-
-        val empty = blocks.isEmpty() && entries.isEmpty()
-        tvEmptyR.visibility = if (empty) View.VISIBLE else View.GONE
-        findViewById<TextView>(R.id.tvListTitle).text =
-            if (empty) "今日记录" else "今日记录 · ${entries.size} 条"
+        buildReviewStat(sessions, done, nowMs, focus)
         scrollR.post { if (firstReviewScroll) { firstReviewScroll = false; scrollRToNow() } }
+    }
+
+    /** 一日页下半张卡：左环 + 右数字，口径与分类都能切 */
+    private fun buildReviewStat(
+        sessions: List<Session>,
+        done: List<Task>,
+        nowMs: Long,
+        focus: Long
+    ) {
+        findViewById<TextView>(R.id.btnStatMetric).text =
+            if (statMetric == 0) "专注时长" else "完成任务"
+        findViewById<TextView>(R.id.btnStatCat).text =
+            if (statCat == 0) "按标签" else "按优先级"
+        findViewById<TextView>(R.id.tvStatTitle).text = "今日统计"
+
+        val tasksById = runCatching { store.treeTasks().associateBy { it.id } }
+            .getOrDefault(emptyMap())
+        val value = LinkedHashMap<String, Double>()
+        val colorOf = HashMap<String, Int>()
+        val palette = intArrayOf(
+            0xFF5B8DEF.toInt(), 0xFF52C4A0.toInt(), 0xFFF0A93B.toInt(),
+            0xFFE0668C.toInt(), 0xFF8E7CE0.toInt(), 0xFF4FB6D6.toInt()
+        )
+
+        fun bucketOfTask(t: Task?): Pair<String, Int> =
+            if (statCat == 0) {
+                val name = t?.tag?.trim()?.takeIf { it.isNotEmpty() } ?: "未分类"
+                name to palette[Math.abs(name.hashCode()) % palette.size]
+            } else {
+                val p = t?.prio ?: 1
+                Ui.prioLabel(p) to Ui.prioColor(this, p)
+            }
+
+        if (statMetric == 0) {
+            sessions.forEach { s ->
+                val ms = ((s.endMs ?: nowMs) - s.startMs - s.pausedMs).coerceAtLeast(0L)
+                if (ms <= 0) return@forEach
+                val (k, c) = bucketOfTask(tasksById[s.taskId])
+                value[k] = (value[k] ?: 0.0) + ms / 60000.0
+                colorOf.putIfAbsent(k, c)
+            }
+        } else {
+            done.forEach { t ->
+                val (k, c) = bucketOfTask(t)
+                value[k] = (value[k] ?: 0.0) + 1.0
+                colorOf.putIfAbsent(k, c)
+            }
+        }
+
+        val total = value.values.sum()
+        val donut = findViewById<DonutView>(R.id.donut)
+        val box = findViewById<LinearLayout>(R.id.statList)
+        box.removeAllViews()
+
+        if (total <= 0.0) {
+            donut.setData(emptyList(), "", "")
+            box.addView(statLine("还没有" + if (statMetric == 0) "专注记录" else "完成记录", null, ""))
+            return
+        }
+        val list = value.entries.sortedByDescending { it.value }
+        donut.setData(
+            list.map { DonutView.Slice(it.key, it.value.toFloat(), colorOf[it.key] ?: palette[0]) },
+            if (statMetric == 0) T.fmtMinutes((focus / 60000).toInt()) else "${done.size} 项",
+            if (statMetric == 0) "专注" else "完成"
+        )
+        list.take(5).forEach { e ->
+            val pct = (e.value / total * 100).toInt()
+            val v = if (statMetric == 0) T.fmtMinutes(e.value.toInt()) else "${e.value.toInt()} 项"
+            box.addView(statLine(e.key, colorOf[e.key], v, pct))
+        }
+        if (list.size > 5) {
+            box.addView(statLine("另外 ${list.size - 5} 类", null, ""))
+        }
+        box.addView(statLine("完成 ${done.size} 项 · 专注 ${T.fmtMinutes((focus / 60000).toInt())}", null, ""))
+    }
+
+    /** 统计右列的一行：圆点 + 名称 + 数值（· 百分比） */
+    private fun statLine(name: String, color: Int?, right: String, pct: Int = -1): LinearLayout {
+        val c = this
+        return LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(3), 0, dp(3))
+            addView(View(c).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(color ?: ContextCompat.getColor(c, R.color.textDim))
+                }
+            }, LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(5) })
+            addView(TextView(c).apply {
+                text = name
+                textSize = 10.5f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(ContextCompat.getColor(c, R.color.text))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(TextView(c).apply {
+                text = if (pct >= 0) "$right · $pct%" else right
+                textSize = 9.5f
+                isSingleLine = true
+                setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            })
+        }
+    }
+
+    /** 一日页右下角「补录计时」：挑今天已排的任务，填开始时间与时长，手工记一条 */
+    private fun backfillTimerDialog() {
+        val c = this
+        val planned = runCatching { store.tasksOfDay(day) }.getOrDefault(emptyList())
+        if (planned.isEmpty()) {
+            Toast.makeText(c, "这一天还没有排任务", Toast.LENGTH_SHORT).show()
+            return
+        }
+        var pick = 0
+        var startMin = planned[0].startMs?.let { T.minutesOf(it) } ?: T.minOfClock(9, 0)
+        var durMin = planned[0].durMin.coerceAtLeast(5)
+
+        fun clockText(m: Int): String {
+            val cm = T.clockOfMin(m)
+            return String.format(java.util.Locale.US, "%02d:%02d", cm / 60, cm % 60)
+        }
+
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(2), dp(18), 0)
+        }
+        fun label(txt: String): TextView = TextView(c).apply {
+            text = txt
+            textSize = 10f
+            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setPadding(0, dp(8), 0, 0)
+        }
+        fun value(txt: String): TextView = TextView(c).apply {
+            text = txt
+            textSize = 13.5f
+            setTextColor(ContextCompat.getColor(c, R.color.text))
+            setPadding(0, dp(2), 0, dp(6))
+        }
+
+        val tvTask = value(pathTitle(planned[0]))
+        val tvStart = value("开始  " + clockText(startMin))
+        val etDur = EditText(c).apply {
+            setText(durMin.toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            textSize = 13.5f
+            setSingleLine(true)
+            setTextColor(ContextCompat.getColor(c, R.color.text))
+        }
+        box.addView(label("任务（点一下换）"))
+        box.addView(tvTask)
+        box.addView(label("开始时间"))
+        box.addView(tvStart)
+        box.addView(label("时长（分钟）"))
+        box.addView(etDur, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        tvTask.setOnClickListener {
+            val names = planned.map { t ->
+                val whenTxt = t.startMs?.let { T.fmtTime(it) } ?: "未排"
+                pathTitle(t) + "  ·  " + whenTxt
+            }.toTypedArray()
+            androidx.appcompat.app.AlertDialog.Builder(c)
+                .setTitle("选今天排过的任务")
+                .setItems(names) { _, w ->
+                    pick = w
+                    tvTask.text = pathTitle(planned[w])
+                    planned[w].startMs?.let {
+                        startMin = T.minutesOf(it)
+                        tvStart.text = "开始  " + clockText(startMin)
+                    }
+                    durMin = planned[w].durMin.coerceAtLeast(5)
+                    etDur.setText(durMin.toString())
+                }
+                .show()
+        }
+        tvStart.setOnClickListener {
+            val cm = T.clockOfMin(startMin)
+            android.app.TimePickerDialog(
+                c,
+                { _, h, m ->
+                    startMin = T.minOfClock(h, m)
+                    tvStart.text = "开始  " + clockText(startMin)
+                },
+                cm / 60, cm % 60, true
+            ).show()
+        }
+
+        androidx.appcompat.app.AlertDialog.Builder(c)
+            .setTitle("补录计时")
+            .setView(box)
+            .setPositiveButton("保存") { _, _ ->
+                val t = planned[pick]
+                val d = etDur.text?.toString()?.toIntOrNull()?.coerceIn(1, 1440) ?: 30
+                val st = T.at(day, startMin)
+                val en = st + d * 60000L
+                val id = store.addManualSession(t.id, t.title, st, en)
+                if (id > 0) {
+                    Toast.makeText(c, "已补录：" + t.title + " " + T.fmtMinutes(d), Toast.LENGTH_SHORT).show()
+                    onDataChanged()
+                } else {
+                    Toast.makeText(c, "补录失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 一日页时间轴点计划块：直接编辑 / 改完成 / 删除 */
+    private fun reviewBlockMenu(t: Task) {
+        val items = arrayOf("编辑任务", if (t.done) "标记未完成" else "标记完成", "删除")
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(pathTitle(t))
+            .setItems(items) { _, w ->
+                when (w) {
+                    0 -> TaskDialog.show(this, store, t, day, ::onDataChanged, onLocateMemo = ::locateMemo)
+                    1 -> {
+                        if (t.done) {
+                            val old = t
+                            store.setDone(t.id, false, t.title)
+                            pushUndo("已取消完成") { store.restoreSnapshot(old) }
+                            onDataChanged()
+                        } else {
+                            completeTask(t)
+                        }
+                    }
+                    2 -> {
+                        val snap = t
+                        store.deleteTask(t.id, t.title)
+                        pushUndo("已删除") { store.insertSnapshot(snap) }
+                        onDataChanged()
+                        Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .show()
     }
 
     private var firstReviewScroll = true
@@ -2038,9 +2330,9 @@ class MainActivity : AppCompatActivity() {
             android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
             android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
         )
-        lp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        lp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.START
         lp.leftMargin = 24
-        lp.topMargin = 150
+        lp.bottomMargin = Ui.dp(this, 80f).toInt()
         findViewById<android.widget.FrameLayout>(R.id.root).addView(v, lp)
         btnUndo = v
         return v
@@ -3227,7 +3519,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.5", "ver") { about() }
+            addRow(c, "版本", "3.6", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 

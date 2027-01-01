@@ -642,6 +642,15 @@ class WatchActivity : AppCompatActivity() {
 
     /** 完成一条待办：本体任务跟着同步（周期任务记「这一轮做完了」） */
     private fun finishTask(t: Task) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("完成？")
+            .setMessage(t.title)
+            .setPositiveButton("完成") { _, _ -> doFinishTask(t) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun doFinishTask(t: Task) {
         store.setDone(t.id, true, t.title)
         if (t.originId > 0) {
             val b = store.getTask(t.originId)

@@ -89,6 +89,8 @@ object FloatNow {
         var sid = 0L
     }
 
+    private var confirmDoneAt = 0L
+
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
@@ -741,9 +743,20 @@ object FloatNow {
         onTimerChanged?.invoke()
     }
 
+    /** 面板里的「完成」要连点两次才算确认，避免误触把任务结了 */
     private fun bigDone() {
         val c = appCtx ?: return
         if (curTaskId <= 0L) return
+        val now = System.currentTimeMillis()
+        if (now - confirmDoneAt > 2800L) {
+            confirmDoneAt = now
+            bigBtn2?.text = "再点确认"
+            handler.postDelayed({
+                if (bigBtn2?.text == "再点确认") bigBtn2?.text = "✓ 完成"
+            }, 2900)
+            return
+        }
+        confirmDoneAt = 0L
         TimerMan.stop(c, curTaskId)
         Store.of(c).setDone(curTaskId, true, curTitle)
         renderTimer()

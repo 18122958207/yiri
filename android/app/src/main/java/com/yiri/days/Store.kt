@@ -661,6 +661,20 @@ class Store private constructor(appCtx: Context) {
     }
 
     /** 收尾一条计时，返回净计时毫秒 */
+    /** 手动补录一条已结束的计时（一日页「补录计时」用） */
+    fun addManualSession(taskId: Long, title: String, startMs: Long, endMs: Long): Long {
+        val v = ContentValues().apply {
+            put("task_id", taskId)
+            put("title", title)
+            put("start_ms", startMs)
+            put("end_ms", endMs)
+            put("paused_ms", 0)
+            put("paused_at", 0)
+            put("uuid", java.util.UUID.randomUUID().toString())
+        }
+        return runCatching { write.insert("sessions", null, v) }.getOrDefault(0L)
+    }
+
     fun closeSession(id: Long): Long {
         val s = sessionById(id) ?: return 0L
         if (!s.running) return s.elapsed()

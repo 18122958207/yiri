@@ -44,6 +44,30 @@ class TimelineView @JvmOverloads constructor(
         val tag: Any? = null
     )
 
+    /** 右轨条目：一日页用来画「专注时段」与「完成时间」 */
+    data class Track(
+        val startMin: Int,
+        val endMin: Int,
+        val label: String,
+        val color: Int,
+        val marked: Boolean = false
+    )
+
+    var track: List<Track> = emptyList()
+        set(v) {
+            field = v
+            invalidate()
+        }
+
+    /** 左右分栏：左边计划任务块，右边实际专注 / 完成 */
+    var splitTracks: Boolean = false
+        set(v) {
+            if (field != v) {
+                field = v
+                invalidate()
+            }
+        }
+
     private class Lay(val block: Block, val rect: RectF)
 
     var blocks: List<Block> = emptyList()
@@ -373,8 +397,17 @@ class TimelineView @JvmOverloads constructor(
             }
         }
 
-        buildLayout(left, right)
+        val contentR = if (splitTracks) left + (right - left) * 0.54f else right
+        if (splitTracks) {
+            // 中缝：浅色分隔线
+            halfPaint.color = ContextCompat.getColor(context, R.color.line)
+            halfPaint.alpha = 150
+            canvas.drawLine(contentR + dp(2f), padTop, contentR + dp(2f), yOf(1440), halfPaint)
+            halfPaint.alpha = 90
+        }
+        buildLayout(left, contentR)
         lays.forEach { lay -> drawBlock(canvas, lay) }
+        if (splitTracks) drawTrack(canvas, contentR + dp(5f), right)
         if (flashId != 0L) {
             flashStroke.color = accentColor
             flashStroke.alpha = 255
@@ -410,6 +443,36 @@ class TimelineView @JvmOverloads constructor(
             nowPaint.color = ContextCompat.getColor(context, R.color.now)
             canvas.drawLine(left, y, right, y, nowPaint)
             canvas.drawCircle(left, y, dp(3f), nowPaint)
+        }
+    }
+
+    /** 右栏：专注时段（半透明色条 + 左竖条）与完成时间（圆点 + 文字） */
+    private fun drawTrack(canvas: Canvas, l: Float, r: Float) {
+        if (track.isEmpty()) return
+        val w = (r - l) * 0.92f
+        track.forEach { t ->
+            val top = yOf(t.startMin.coerceIn(0, 1440)) + dp(1.5f)
+            val bottom = max(yOf(t.endMin.coerceIn(0, 1440)), top + dp(14f)) - dp(1.5f)
+            val rect = RectF(l, top, l + w, bottom)
+            blockPaint.color = t.color
+            blockPaint.alpha = if (t.marked) 0 else 46
+            canvas.drawRoundRect(rect, dp(4f), dp(4f), blockPaint)
+            blockPaint.alpha = 255
+            if (!t.marked) {
+                blockPaint.color = t.color
+                canvas.drawRoundRect(RectF(l, top, l + dp(2.5f), bottom), dp(1.5f), dp(1.5f), blockPaint)
+            } else {
+                dotPaint.color = t.color
+                canvas.drawCircle(l + dp(4f), (top + bottom) / 2f, dp(3.2f), dotPaint)
+            }
+            val ty = (top + bottom) / 2f + dp(3.4f)
+            canvas.save()
+            canvas.clipRect(l + dp(1f), top, l + w - dp(2f), bottom + dp(2f))
+            subPaint.color = if (t.marked) ContextCompat.getColor(context, R.color.doneGreen)
+            else ContextCompat.getColor(context, R.color.text)
+            canvas.drawText(t.label, l + dp(9f), ty, subPaint)
+            subPaint.color = ContextCompat.getColor(context, R.color.textDim)
+            canvas.restore()
         }
     }
 

@@ -144,7 +144,7 @@
                     android:textColor="@color/primary" />
             </LinearLayout>
 
-            <!-- 快速添加 / 批量选择条 -->
+            <!-- 多选工具条（默认隐藏） -->
             <LinearLayout
                 android:id="@+id/quickBar"
                 android:layout_width="match_parent"
@@ -152,72 +152,15 @@
                 android:orientation="vertical"
                 android:paddingStart="@dimen/split_pad"
                 android:paddingEnd="@dimen/split_pad"
-                android:paddingTop="3dp"
-                android:paddingBottom="2dp">
-
-                <LinearLayout
-                    android:id="@+id/quickRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="36dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:background="@drawable/bg_card"
-                    android:paddingStart="9dp"
-                    android:paddingEnd="4dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="＋"
-                        android:textSize="14sp"
-                        android:textColor="@color/primary" />
-
-                    <EditText
-                        android:id="@+id/etQuick"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:layout_marginStart="4dp"
-                        android:background="@null"
-                        android:hint="快速添加：回车继续，行首 - 为子任务"
-                        android:imeOptions="actionNone"
-                        android:inputType="text"
-                        android:maxLines="1"
-                        android:singleLine="true"
-                        android:textSize="12sp"
-                        android:textColor="@color/text"
-                        android:textColorHint="@color/textDim" />
-
-                    <TextView
-                        android:id="@+id/btnQuickBatch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="26dp"
-                        android:paddingStart="9dp"
-                        android:paddingEnd="9dp"
-                        android:gravity="center"
-                        android:background="@drawable/bg_chip"
-                        android:text="批量"
-                        android:textSize="11sp"
-                        android:textColor="@color/textDim" />
-
-                    <TextView
-                        android:id="@+id/btnQuickPick"
-                        android:layout_width="wrap_content"
-                        android:layout_height="26dp"
-                        android:layout_marginStart="5dp"
-                        android:paddingStart="9dp"
-                        android:paddingEnd="9dp"
-                        android:gravity="center"
-                        android:background="@drawable/bg_chip"
-                        android:text="选择"
-                        android:textSize="11sp"
-                        android:textColor="@color/primary" />
-                </LinearLayout>
+                android:paddingTop="0dp"
+                android:paddingBottom="0dp">
 
                 <LinearLayout
                     android:id="@+id/selRow"
                     android:layout_width="match_parent"
                     android:layout_height="34dp"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginBottom="2dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
                     android:background="@drawable/bg_card"
@@ -729,11 +672,15 @@
                     android:visibility="gone" />
             </LinearLayout>
 
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
             <LinearLayout
                 android:id="@+id/splitBoxR"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
+                android:layout_height="match_parent"
                 android:orientation="vertical"
                 android:paddingStart="@dimen/split_pad"
                 android:paddingEnd="@dimen/split_pad">
@@ -745,10 +692,37 @@
                     android:layout_weight="1"
                     android:layout_marginBottom="6dp">
 
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="20dp"
+                        android:orientation="horizontal"
+                        android:paddingStart="46dp"
+                        android:paddingEnd="6dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="0.54"
+                            android:gravity="center_vertical"
+                            android:text="计划"
+                            android:textSize="9.5sp"
+                            android:textColor="@color/textDim" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="0.46"
+                            android:gravity="center_vertical"
+                            android:text="专注 · 完成"
+                            android:textSize="9.5sp"
+                            android:textColor="@color/textDim" />
+                    </LinearLayout>
+
                     <ScrollView
                         android:id="@+id/scrollR"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
+                        android:layout_marginTop="20dp"
                         android:background="@drawable/bg_card"
                         android:scrollbars="none"
                         android:paddingBottom="6dp"
@@ -762,7 +736,7 @@
                 </FrameLayout>
 
                 <LinearLayout
-                    android:id="@+id/boxRList"
+                    android:id="@+id/boxRStat"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="1"
@@ -775,51 +749,91 @@
                         android:orientation="horizontal"
                         android:gravity="center_vertical"
                         android:paddingStart="14dp"
-                        android:paddingEnd="10dp">
+                        android:paddingEnd="8dp">
 
                         <TextView
-                            android:id="@+id/tvListTitle"
+                            android:id="@+id/tvStatTitle"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:singleLine="true"
                             android:ellipsize="end"
-                            android:text="今日记录"
+                            android:text="今日统计"
                             android:textSize="13sp"
                             android:textStyle="bold"
                             android:textColor="@color/text" />
 
                         <TextView
+                            android:id="@+id/btnStatMetric"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="可改 · 可删"
-                            android:textSize="9sp"
+                            android:layout_height="26dp"
+                            android:paddingStart="9dp"
+                            android:paddingEnd="9dp"
+                            android:gravity="center"
+                            android:background="@drawable/bg_chip_sel"
+                            android:text="专注时长"
+                            android:textSize="10.5sp"
+                            android:textColor="@color/primary" />
+
+                        <TextView
+                            android:id="@+id/btnStatCat"
+                            android:layout_width="wrap_content"
+                            android:layout_height="26dp"
+                            android:layout_marginStart="5dp"
+                            android:paddingStart="9dp"
+                            android:paddingEnd="9dp"
+                            android:gravity="center"
+                            android:background="@drawable/bg_chip"
+                            android:text="按标签"
+                            android:textSize="10.5sp"
                             android:textColor="@color/textDim" />
                     </LinearLayout>
 
-                    <FrameLayout
+                    <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="match_parent">
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal"
+                        android:paddingBottom="4dp">
 
-                        <androidx.recyclerview.widget.RecyclerView
-                            android:id="@+id/rvRecords"
-                            android:layout_width="match_parent"
+                        <com.yiri.days.DonutView
+                            android:id="@+id/donut"
+                            android:layout_width="0dp"
                             android:layout_height="match_parent"
-                            android:clipToPadding="false"
-                            android:paddingBottom="6dp"
-                            android:scrollbars="vertical" />
+                            android:layout_weight="1"
+                            android:layout_marginStart="6dp"
+                            android:layout_marginEnd="4dp" />
 
-                        <TextView
-                            android:id="@+id/tvEmptyR"
-                            android:layout_width="match_parent"
+                        <LinearLayout
+                            android:id="@+id/statList"
+                            android:layout_width="0dp"
                             android:layout_height="match_parent"
-                            android:gravity="center"
-                            android:text="这一天还没有记录"
-                            android:textSize="11sp"
-                            android:textColor="@color/textDim" />
-                    </FrameLayout>
+                            android:layout_weight="1.1"
+                            android:orientation="vertical"
+                            android:paddingStart="4dp"
+                            android:paddingEnd="10dp"
+                            android:paddingTop="2dp" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnBackfillTimer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_gravity="bottom|end"
+                    android:layout_marginEnd="14dp"
+                    android:layout_marginBottom="14dp"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:gravity="center"
+                    android:background="@drawable/bg_fab_pill"
+                    android:text="＋ 补录计时"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFFFFF"
+                    android:elevation="3dp" />
+            </FrameLayout>
         </LinearLayout>
 
         <!-- ================= 设置页 ================= -->
