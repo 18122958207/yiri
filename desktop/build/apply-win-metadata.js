@@ -34,12 +34,12 @@ vi.setStringValues(
   {
     CompanyName: '一日',
     FileDescription: '一日 · 电脑版任务与时间管理',
-    FileVersion: '1.5.0',
+    FileVersion: '1.6.0',
     InternalName: '一日',
     LegalCopyright: 'Copyright © 2026 一日',
     OriginalFilename: '一日.exe',
     ProductName: '一日',
-    ProductVersion: '1.5.0'
+    ProductVersion: '1.6.0'
   }
 );
 vi.outputToResourceEntries(res.entries);

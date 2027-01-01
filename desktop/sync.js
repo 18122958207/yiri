@@ -34,7 +34,7 @@ const SYNC_FEATURES = ['base', 'app_usage', 'note_files', 'tombstones'];
 const SYNC_REQUIRES = [];
 
 /** 本机同步版本 / 能力（与手机端 SyncCompat.kt 字段一致） */
-function localSyncMeta() {
+function localSyncMeta(deviceName, deviceTag) {
   return {
     app: '一日',
     app_version: APP_VERSION,
@@ -42,6 +42,8 @@ function localSyncMeta() {
     sync_min: SYNC_MIN,
     sync_features: SYNC_FEATURES.slice(),
     sync_requires: SYNC_REQUIRES.slice(),
+    device_name: String(deviceName || ''),
+    device_tag: String(deviceTag || ''),
     schema: SCHEMA
   };
 }
@@ -59,15 +61,28 @@ function peerMetaFromJson(root) {
     syncMin: Number.isFinite(Number(o.sync_min)) && o.sync_min != null ? Number(o.sync_min) : 1,
     features: _csvSet(Array.isArray(o.sync_features) ? o.sync_features.join(',') : o.sync_features),
     requires: _csvSet(Array.isArray(o.sync_requires) ? o.sync_requires.join(',') : o.sync_requires),
+    deviceName: String(o.device_name || ''),
+    deviceTag: String(o.device_tag || ''),
     legacy: !hasAny
   };
+}
+function _decodeHeader(v) {
+  const s = String(v || '');
+  if (!s) return '';
+  try { return decodeURIComponent(s); } catch (_) { return s; }
 }
 function peerMetaFromHeaders(headers) {
   const h = headers || {};
   const hasAny = h['x-yiri-sync-version'] !== undefined || h['x-yiri-sync-min'] !== undefined ||
     h['x-yiri-sync-features'] !== undefined || h['x-yiri-sync-requires'] !== undefined ||
     h['x-yiri-app-version'] !== undefined;
-  if (!hasAny) return { appVersion: '', syncVersion: 1, syncMin: 1, features: new Set(), requires: new Set(), legacy: true };
+  if (!hasAny) {
+    return {
+      appVersion: '', syncVersion: 1, syncMin: 1, features: new Set(), requires: new Set(),
+      deviceName: _decodeHeader(h['x-yiri-device-name']), deviceTag: String(h['x-yiri-device-tag'] || ''),
+      legacy: true
+    };
+  }
   const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
   return {
     appVersion: String(h['x-yiri-app-version'] || ''),
@@ -75,6 +90,8 @@ function peerMetaFromHeaders(headers) {
     syncMin: num(h['x-yiri-sync-min'], 1),
     features: _csvSet(h['x-yiri-sync-features']),
     requires: _csvSet(h['x-yiri-sync-requires']),
+    deviceName: _decodeHeader(h['x-yiri-device-name']),
+    deviceTag: String(h['x-yiri-device-tag'] || ''),
     legacy: false
   };
 }
@@ -969,6 +986,10 @@ function fmtHM(ms) {
   const d = new Date(ms);
   return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
+function fmtDeviceTime(ms) {
+  const d = new Date(ms);
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + fmtHM(ms);
+}
 
 class SyncEngine {
   constructor(opts) {
@@ -1004,16 +1025,38 @@ class SyncEngine {
     try {
       if (fs.existsSync(this.stateFile)) {
         const s = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
-        return Object.assign({ lastSyncAt: 0, syncMark: 0, lastFullSyncAt: 0, knownPeers: [] }, s);
+        return Object.assign({ lastSyncAt: 0, syncMark: 0, lastFullSyncAt: 0, knownPeers: [], devices: [] }, s);
       }
     } catch (_) {}
-    return { lastSyncAt: 0, syncMark: 0, lastFullSyncAt: 0, knownPeers: [] };
+    return { lastSyncAt: 0, syncMark: 0, lastFullSyncAt: 0, knownPeers: [], devices: [] };
   }
   saveStateFile() {
     try {
       fs.mkdirSync(this.dataDir, { recursive: true });
       fs.writeFileSync(this.stateFile, JSON.stringify(this.state, null, 2), 'utf8');
     } catch (_) {}
+  }
+
+  /** 记录连接过的设备：同 id 合并连接方式并更新上次连接时间 */
+  rememberDevice(id, name, kind, at) {
+    if (!id) return;
+    const ts = at || Date.now();
+    const list = Array.isArray(this.state.devices) ? this.state.devices.slice() : [];
+    const old = list.find((d) => d && d.id === id) || null;
+    const kinds = new Set();
+    if (old && old.kind) String(old.kind).split(' / ').forEach((k) => { if (k.trim()) kinds.add(k.trim()); });
+    kinds.add(kind || 'WiFi');
+    const cleanName = String(name || '').trim().slice(0, 32) || (old && old.name) || '局域网设备';
+    const next = {
+      id,
+      name: cleanName,
+      kind: [...kinds].join(' / '),
+      lastAt: Math.max(ts, old ? Number(old.lastAt) || 0 : 0)
+    };
+    const rest = list.filter((d) => d && d.id !== id);
+    rest.push(next);
+    rest.sort((a, b) => (Number(b.lastAt) || 0) - (Number(a.lastAt) || 0));
+    this.state.devices = rest.slice(0, 24);
   }
 
   // 串行化所有「读数据 → 合并 → 写盘」，避免和服务端请求互相覆盖
@@ -1176,6 +1219,13 @@ class SyncEngine {
       detailText: this.detailText(),
       appVersion: APP_VERSION,
       syncVersion: SYNC_VERSION,
+      devices: (Array.isArray(this.state.devices) ? this.state.devices : []).map((d) => ({
+        id: String(d.id || ''),
+        name: String(d.name || '局域网设备'),
+        kind: String(d.kind || 'WiFi'),
+        lastAt: Number(d.lastAt) || 0,
+        timeText: d.lastAt ? fmtDeviceTime(d.lastAt) : '还没连接过'
+      })),
       warning: this.blockedMessage || '',
       message: this.blockedMessage ? '' : ((Date.now() - this.lastMessageAt < 8000) ? this.lastMessage : '')
     };
@@ -1244,7 +1294,7 @@ class SyncEngine {
       return this.respond(res, 200, 'ok');
     }
     if (p.startsWith('/version')) {
-      return this.respond(res, 200, JSON.stringify(localSyncMeta()));
+      return this.respond(res, 200, JSON.stringify(localSyncMeta(this.config.deviceName, this.config.deviceTag)));
     }
     if (p.startsWith('/file')) {
       const id = u.searchParams.get('u') || '';
@@ -1309,6 +1359,8 @@ class SyncEngine {
         if (inc) {
           this.lastSync = Date.now();
           this.state.lastSyncAt = this.lastSync;
+          const pName = String(peer.deviceName || '').trim() || (peerIp ? '局域网设备（' + peerIp + '）' : '局域网设备');
+          this.rememberDevice('dev:' + (peer.deviceTag || 'wifi:' + peerIp), pName, 'WiFi', this.lastSync);
           this.saveStateFile();
           if (result.merged && result.merged.added + result.merged.updated + result.merged.removed > 0) {
             this.lastMessage = result.merged.message;
@@ -1700,6 +1752,8 @@ class SyncEngine {
           'X-Yiri-Sync-Min': String(SYNC_MIN),
           'X-Yiri-Sync-Features': SYNC_FEATURES.join(','),
           'X-Yiri-Sync-Requires': SYNC_REQUIRES.join(','),
+          'X-Yiri-Device-Name': encodeURIComponent(this.config.deviceName || '电脑'),
+          'X-Yiri-Device-Tag': this.config.deviceTag || '',
           'Connection': 'close'
         },
         body: Buffer.from(mineText, 'utf8'), timeout: 12000
@@ -1731,6 +1785,8 @@ class SyncEngine {
       this.state.lastSyncAt = this.lastSync;
       this.state.syncMark = maxUpdatedMs(result.saved);
       if (this.fullThisRound) this.state.lastFullSyncAt = this.lastSync;
+      const rName = String(peerMeta.deviceName || '').trim() || '局域网设备（' + ip + '）';
+      this.rememberDevice('dev:' + (peerMeta.deviceTag || 'wifi:' + ip), rName, 'WiFi', this.lastSync);
       this.saveStateFile();
       this.rememberPeer(ip, port);
       await this.pullMissingFiles(ip, port).catch(() => {});

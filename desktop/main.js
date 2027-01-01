@@ -7,7 +7,7 @@ const sync = require('./sync');
 const { SyncEngine, ensureSyncData, addDiffTombstones, maxUpdatedMs, exportSyncJson, mergeSyncJson, findAttachment, genUuid } = sync;
 
 const APP_NAME = '一日';
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }
@@ -1581,22 +1581,22 @@ async function runAutomation(outDir) {
     await wait(900);
     await exec(`(() => {
       syncStatusCache = Object.assign({}, syncStatusCache || {}, {
-        enabled: true, running: true, appVersion: '1.5.0', syncVersion: 1,
+        enabled: true, running: true, appVersion: '1.6.0', syncVersion: 1,
         statusText: '版本不兼容 · 需先更新后再同步',
         message: '版本不兼容：双方的一日 App 版本不一致，不能同步以免数据混乱。请先把两台设备都更新到最新版后再同步。',
         warning: '版本不兼容：双方的一日 App 版本不一致，不能同步以免数据混乱。请先把两台设备都更新到最新版后再同步。',
-        detailText: '本机地址：192.168.1.100:47831 · 本机版本：v1.5.0 · 同步协议 v1 · 配对码：2468 · 已发现：192.168.1.101'
+        detailText: '本机地址：192.168.1.100:47831 · 本机版本：v1.6.0 · 同步协议 v1 · 配对码：2468 · 已发现：192.168.1.101'
       });
       render();
     })()`);
     await wait(700);
     await exec(`(() => {
       syncStatusCache = Object.assign({}, syncStatusCache || {}, {
-        enabled: true, running: true, appVersion: '1.5.0', syncVersion: 1,
+        enabled: true, running: true, appVersion: '1.6.0', syncVersion: 1,
         statusText: '版本不兼容 · 需先更新后再同步',
         message: '版本不兼容：双方的一日 App 版本不一致，不能同步以免数据混乱。请先把两台设备都更新到最新版后再同步。',
         warning: '版本不兼容：双方的一日 App 版本不一致，不能同步以免数据混乱。请先把两台设备都更新到最新版后再同步。',
-        detailText: '本机地址：192.168.1.100:47831 · 本机版本：v1.5.0 · 同步协议 v1 · 配对码：2468 · 已发现：192.168.1.101'
+        detailText: '本机地址：192.168.1.100:47831 · 本机版本：v1.6.0 · 同步协议 v1 · 配对码：2468 · 已发现：192.168.1.101'
       });
       updateSyncStatusDom();
       const sw = document.getElementById('syncWarningText');
@@ -1605,6 +1605,31 @@ async function runAutomation(outDir) {
     await wait(250);
     await cap('12c-设置页-版本不兼容提醒');
   } catch (e) { console.log('WARN_SHOT_ERR ' + e); }
+
+  // 我的设备截图（模拟记录过手机与另一台电脑）
+  let devUiRes = { ok: false };
+  try {
+    await exec(`window.__yiriGo('settings')`);
+    await wait(500);
+    devUiRes = await exec(`(() => {
+      syncStatusCache = Object.assign({}, syncStatusCache || {}, {
+        enabled: true, running: true, appVersion: '1.6.0', syncVersion: 1,
+        statusText: '在线 1 台 · 上次 12:30', message: '已同步（1 台）',
+        warning: '',
+        devices: [
+          { id: 'dev:111111', name: '小江的手机', kind: 'WiFi', lastAt: Date.now() - 600000, timeText: '1月1日 12:20' },
+          { id: 'dev:222222', name: '宿舍电脑', kind: 'WiFi', lastAt: Date.now() - 86400000, timeText: '12月31日 21:05' }
+        ]
+      });
+      updateSyncStatusDom();
+      const dl = document.getElementById('syncDevicesList');
+      if (dl) dl.scrollIntoView({ block: 'center' });
+      return { ok: !!dl && dl.innerText.includes('小江的手机') && dl.innerText.includes('上次连接：') && document.getElementById('syncDevicesList').innerText.includes('12月31日 21:05') };
+    })()`);
+    await wait(250);
+    await cap('12d-设置页-我的设备');
+    log('DEVICE_UI', devUiRes);
+  } catch (e) { console.log('DEV_SHOT_ERR ' + e); }
 
   // 数据保存检查
   const saved = loadData();

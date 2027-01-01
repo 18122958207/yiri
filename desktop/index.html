@@ -2443,19 +2443,29 @@ function bindTodoTimelineEdit() {
 }
 
 /* ---------------- 页面：设置 ---------------- */
+function syncDevicesHtml(devices) {
+  const list = Array.isArray(devices) ? devices : [];
+  if (!list.length) {
+    return `<div class="set-row"><div><div class="lbl">连接过的设备</div><div class="desc">还没有记录；和手机同步成功后会自动显示在这里，并写明上次连接时间</div></div><div class="set-ctrl"><span class="ts-state" style="display:inline-block;padding:4px 10px;border-radius:99px;font-size:11.5px;font-weight:700;background:#eef2f7;color:#7b8798">暂无</span></div></div>`;
+  }
+  return list.map((d) => `<div class="set-row">
+      <div><div class="lbl">${esc(d.name || '局域网设备')} · ${esc(d.kind || 'WiFi')}</div><div class="desc">上次连接：${esc(d.timeText || '还没连接过')}</div></div>
+      <div class="set-ctrl"><span class="ts-state done" style="display:inline-block;padding:4px 10px;border-radius:99px;font-size:11.5px;font-weight:700;background:#e7f7ef;color:#16935f">已连接</span></div>
+    </div>`).join('');
+}
 function syncCardHtml() {
   const sc = (S.settings && S.settings.sync) || {};
   const st = syncStatusCache || {
-    enabled: !!sc.enabled, statusText: sc.enabled ? '正在启动…' : '未开启', message: '', detailText: '打开开关后，两端配对码设置成相同的 4 位数字即可互传。'
+    enabled: !!sc.enabled, statusText: sc.enabled ? '正在启动…' : '未开启', message: '', detailText: '打开开关后，两端配对码设置成相同的 4 位数字即可互传。', devices: []
   };
   return `<div class="card set-card">
-      <h3>WiFi 同步（电脑 ↔ 手机）</h3>
+      <h3>同步（电脑 ↔ 手机）</h3>
       <div class="set-row">
-        <div><div class="lbl">开启局域网同步</div><div class="desc">电脑和手机连同一个 WiFi（或手机开热点、电脑连上），配对码一致就会自动互传任务、待办、笔记、附件和完成记录</div></div>
+        <div><div class="lbl">开启同步</div><div class="desc">电脑通过 WiFi 和手机互传任务、待办、笔记、附件和完成记录；手机端会自动在蓝牙（更省电）和 WiFi（更快）之间选择，连不上会换另一种，电脑端始终用 WiFi 同步</div></div>
         <div class="set-ctrl"><label class="switch"><input type="checkbox" id="syncEnabled" ${sc.enabled ? 'checked' : ''}><span class="slider"></span></label></div>
       </div>
       <div class="set-row">
-        <div><div class="lbl">配对码（4 位数字）</div><div class="desc">要和手机「设置 → 同步（同一 WiFi，自动）」里的「本机配对码」完全一样（在手机设置页上方「同步（蓝牙，不需要联网）」里可改），不一致不会互传</div></div>
+        <div><div class="lbl">配对码（4 位数字）</div><div class="desc">要和手机「设置 → 同步」里的「本机配对码」完全一样，不一致不会互传</div></div>
         <div class="set-ctrl"><input class="sync-input" id="syncPairCode" style="width:86px;text-align:center;letter-spacing:3px;font-weight:700" maxlength="4" inputmode="numeric" value="${esc(sc.pairCode || '')}"></div>
       </div>
       <div class="set-row">
@@ -2475,7 +2485,11 @@ function syncCardHtml() {
         </div>
         <div class="set-ctrl"><button class="btn small primary" data-action="sync-now">立即同步</button></div>
       </div>
-      <div class="hint-note" style="margin-top:2px">手机端：设置 → 打开「自动同步（WiFi）」，并把「本机配对码」改成和这里相同的 4 位数字。电脑端打开开关后两端会自动发现并互传；两端数据双向合并，删除也会互相同步，首次同步会把两端各自已有的数据合并在一起。手机「屏幕控制」里的监督/锁机配置和旧备忘录不同步，但手机和平板的应用使用记录会同步过来，显示在一日时间轴的「使用」列（app·设备）。</div>
+      <div class="set-row" style="display:block;border-top:1px solid var(--line);padding-top:8px;margin-top:6px">
+        <div class="lbl" style="margin-bottom:4px">我的设备</div>
+        <div id="syncDevicesList">${syncDevicesHtml(st.devices)}</div>
+      </div>
+      <div class="hint-note" style="margin-top:2px">手机端：设置 → 打开「同步」，并把「本机配对码」改成和这里相同的 4 位数字。手机端小数据优先蓝牙（省电），首次整库、带附件或数据较大时优先 WiFi，当前方式不行会自动改用另一种；电脑端只支持 WiFi 通道。两端数据双向合并，删除也会互相同步，首次同步会把两端各自已有的数据合并在一起。手机「屏幕控制」里的监督/锁机配置和旧备忘录不同步，但手机和平板的应用使用记录会同步过来，显示在一日时间轴的「使用」列（app·设备）。</div>
     </div>`;
 }
 function updateSyncStatusDom() {
@@ -2485,10 +2499,12 @@ function updateSyncStatusDom() {
   const b = document.getElementById('syncMessageText');
   const c = document.getElementById('syncDetailText');
   const w = document.getElementById('syncWarningText');
+  const d = document.getElementById('syncDevicesList');
   if (a) a.textContent = st.statusText || '';
   if (b) b.textContent = st.message || '';
   if (c) c.textContent = st.detailText || '';
   if (w) { w.textContent = st.warning || ''; w.style.display = st.warning ? 'block' : 'none'; }
+  if (d) d.innerHTML = syncDevicesHtml(st.devices || []);
 }
 async function refreshSyncStatus() {
   try { const st = await window.yiri.syncStatus(); if (st) { syncStatusCache = st; updateSyncStatusDom(); } } catch (e) {}
@@ -3792,7 +3808,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'sync-now') {
     const ok = await window.yiri.syncNow();
     if (ok) { toast('正在扫描并同步…'); setTimeout(refreshSyncStatus, 600); }
-    else toast('请先打开上面的「开启局域网同步」');
+    else toast('请先打开上面的「开启同步」');
     return;
   }
   if (act === 'todo-tl-view') { const v = Number(el.dataset.view) || 0; todoTlView = v; if (v !== 0) todoEditMode = false; todoTlScrolledKey = ''; renderPageOnly(); return; }
