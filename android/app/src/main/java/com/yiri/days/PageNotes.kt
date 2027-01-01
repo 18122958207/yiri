@@ -120,7 +120,11 @@ internal fun MainActivity.askSetNotePin(onDone: () -> Unit) {
                 else -> {
                     Prefs.setNotePin(this, a)
                     dlg.dismiss()
-                    Toast.makeText(this, "私密笔记密码已设置", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this,
+                        "私密笔记密码已设置" + (if (NoteBio.available(this)) "，之后可用指纹解锁" else ""),
+                        Toast.LENGTH_SHORT
+                    ).show()
                     onDone()
                 }
             }
@@ -129,29 +133,58 @@ internal fun MainActivity.askSetNotePin(onDone: () -> Unit) {
     dlg.show()
 }
 
-/** 输入密码解锁私密笔记；输错留在弹框里重试 */
+/** 输入密码解锁私密笔记；设备有指纹时自动弹系统指纹验证，指纹过了直接解锁，没过/取消可继续输密码 */
 internal fun MainActivity.askNotePin(onOk: () -> Unit) {
+    val bioOn = NoteBio.available(this)
     val box = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(p(20), p(8), p(20), p(4))
     }
-    box.addView(TextView(this).apply {
-        text = "输入私密笔记密码查看"
+    val tvHint = TextView(this).apply {
+        text = if (bioOn) "触一下指纹传感器即可解锁，也可以在下面输入数字密码" else "输入私密笔记密码查看"
         textSize = 12f
         setTextColor(col(R.color.textDim))
-    })
+    }
+    val tvBio = TextView(this).apply {
+        text = "👆 用指纹解锁"
+        textSize = 13f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(col(R.color.primary))
+        setBackgroundResource(R.drawable.bg_chip)
+        setPadding(p(12), p(7), p(12), p(7))
+        visibility = if (bioOn) View.VISIBLE else View.GONE
+    }
+    box.addView(tvHint)
+    box.addView(tvBio, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = p(8) })
     val et = pinInput("4-6 位数字密码")
     box.addView(et, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = p(10) })
     val dlg = AlertDialog.Builder(this)
-        .setTitle("🔒 私密笔记")
+        .setTitle(if (bioOn) "🔒 私密笔记 · 指纹或密码" else "🔒 私密笔记")
         .setView(box)
         .setPositiveButton("解锁", null)
         .setNegativeButton("取消", null)
         .create()
+    dlg.setOnDismissListener { NoteBio.cancel() }
     dlg.setOnShowListener {
+        fun startBio() {
+            if (!dlg.isShowing) return
+            tvHint.text = "等待指纹…也可以直接输入数字密码"
+            NoteBio.authenticate(this@askNotePin, onOk = {
+                if (!dlg.isShowing) return@authenticate
+                dlg.dismiss()
+                onOk()
+            }, onFail = {
+                if (!dlg.isShowing) return@authenticate
+                tvHint.text = "指纹没通过，再点一次上面的指纹按钮，或直接输入数字密码"
+            })
+        }
+        tvBio.setOnClickListener { startBio() }
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val pin = pinDigits(et.text.toString())
             if (Prefs.checkNotePin(this, pin)) {
+                NoteBio.cancel()
                 dlg.dismiss()
                 onOk()
             } else {
@@ -160,6 +193,8 @@ internal fun MainActivity.askNotePin(onOk: () -> Unit) {
                 et.requestFocus()
             }
         }
+        // 有指纹设备：弹框一出来就自动拉起系统指纹验证
+        if (bioOn) dlg.window?.decorView?.post { if (dlg.isShowing) startBio() }
     }
     dlg.show()
 }
@@ -287,6 +322,7 @@ internal fun MainActivity.refreshNotes() {
         })
         col2.addView(TextView(this).apply {
             text = if (unlocked) "只在本页本次打开有效，离开笔记页会自动上锁"
+            else if (NoteBio.available(this@refreshNotes)) "已上锁，不显示标题和正文 · 可用指纹或密码查看"
             else "已上锁，不显示标题和正文 · 输入密码查看"
             textSize = 11f
             setTextColor(col(R.color.textDim))

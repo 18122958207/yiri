@@ -24,7 +24,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.23.0")
+    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.24.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -539,6 +539,58 @@ class ShotTest {
             println("PRIV leaveLock unlocked=$noteUnlocked hidden=${!backTexts.contains("今天有点累") && !backTexts.contains("私密新笔记") && !backTexts.contains("只给自己看")} bar=${backTexts.contains("私密笔记 · 2 条")}")
             shotScreen(act.window.decorView, "20-笔记页-回来后重新上锁")
         }.onFailure { println("PRIVEDIT FAIL $it") }
+
+        // ---- 私密笔记：指纹解锁（系统无指纹时只用密码；有指纹时自动弹验证、失败可退回密码） ----
+        runCatching {
+            val app = RuntimeEnvironment.getApplication()
+            println("BIO before available=${NoteBio.available(app)}")
+            shadowOf(app.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT, true)
+            val km = app.getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+            shadowOf(km).setIsDeviceSecure(true)
+            println("BIO feature available=${NoteBio.available(app)} hardware=${NoteBio.hasHardware(app)} enrolled=${NoteBio.hasEnrolled(app)}")
+            var bioCalls = 0
+            var capOk: (() -> Unit)? = null
+            var capFail: (() -> Unit)? = null
+            NoteBio.overrideAuth = { _, ok, fail -> bioCalls++; capOk = ok; capFail = fail }
+            noteUnlocked = false
+            act.switchPage(MainActivity.Page.TODO); idle(1)
+            act.switchPage(MainActivity.Page.NOTE); idle(1)
+            val lockedTexts = allTexts(act.notesBox)
+            println("BIO lockBar hint=${lockedTexts.contains("可用指纹或密码查看")} hidden=${!lockedTexts.contains("今天有点累")}")
+            findByText(act.notesBox, "解锁", exact = true)?.performClick()
+            idle(2)
+            val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            val dv = dlg.window!!.decorView
+            println("BIO dialog showing=${dlg.isShowing} title=${allTexts(dv).contains("私密笔记 · 指纹或密码")} autoCalls=$bioCalls bioBtn=${findByText(dv, "用指纹解锁", exact = false) != null} hint=${allTexts(dv).contains("等待指纹")}")
+            shotDialogCenter(act.window.decorView, dv, "22-笔记-指纹解锁弹框")
+            // 指纹没通过 → 弹框不关、未解锁，提示可重试或输密码
+            capFail?.invoke(); idle(1)
+            println("BIO fail showing=${dlg.isShowing} unlocked=$noteUnlocked failHint=${allTexts(dv).contains("指纹没通过")}")
+            // 点「用指纹解锁」重试 → 再次拉起指纹验证
+            findByText(dv, "👆 用指纹解锁", exact = true)?.performClick()
+            idle(1)
+            println("BIO retry calls=$bioCalls")
+            // 模拟指纹验证通过 → 自动解锁并关闭弹框
+            capOk?.invoke(); idle(2)
+            val unlockedTexts = allTexts(act.notesBox)
+            println("BIO success dialogShowing=${dlg.isShowing} unlocked=$noteUnlocked privTitle=${unlockedTexts.contains("今天有点累")} privBody=${unlockedTexts.contains("只给自己看")}")
+            shotScreen(act.window.decorView, "23-笔记-指纹解锁成功")
+            // 上锁后再来：指纹失败时仍可用数字密码兜底
+            findByText(act.notesBox, "上锁", exact = true)?.performClick()
+            idle(1)
+            findByText(act.notesBox, "解锁", exact = true)?.performClick()
+            idle(2)
+            val dlg2 = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            val dv2 = dlg2.window!!.decorView
+            capFail?.invoke(); idle(1)
+            val pe = ArrayList<android.widget.EditText>()
+            collectEdits(dv2, pe)
+            pe.first().setText("2468")
+            dlg2.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            idle(2)
+            println("BIO pinFallback showing=${dlg2.isShowing} unlocked=$noteUnlocked visible=${allTexts(act.notesBox).contains("今天有点累")} totalCalls=$bioCalls")
+        }.onFailure { println("BIO FAIL $it") }
+        NoteBio.overrideAuth = null
 
         // ---- 悬浮窗：同一时间多个任务都显示（纯逻辑 + 实渲染卡片） ----
         runCatching {
