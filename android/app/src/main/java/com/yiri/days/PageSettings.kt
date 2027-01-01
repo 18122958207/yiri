@@ -194,7 +194,7 @@ internal fun MainActivity.buildSettings() {
                 FloatNow.styled()
                 safeBuildSettings()
             }
-            addRow(c, "胶囊宽度", "${Prefs.floatPillW(this)}dp", "float_pill_w") {
+            addRow(c, "胶囊宽度（最大）", "${Prefs.floatPillW(this)}dp", "float_pill_w") {
                 showPillWidthDialog()
             }
             addRow(c, "回到右上角", "›", "float_pos") {
@@ -204,7 +204,7 @@ internal fun MainActivity.buildSettings() {
             c.addView(TextView(this).apply {
                 text = "实时显示现在该做什么；没有正在做的就显示接下来那一项。" +
                     "屏幕控制开着时，还会多一行剩余额度 / 锁定倒计时（长按那一行可快速隐藏或恢复）。" +
-                    "点右上角 × 收成一条小胶囊（宽度在上面「胶囊宽度」里调），点胶囊展开；长按拖动换位置；点卡片回到 App。"
+                    "点右上角 × 收成一条小胶囊（宽度自适应，最大不超过上面「胶囊宽度」里设的值），点胶囊展开；长按拖动换位置；点卡片回到 App。"
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(act, R.color.textDim))
                 setPadding(dp(14), 0, dp(14), dp(10))
@@ -455,7 +455,7 @@ internal fun MainActivity.buildSettings() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.16.4", "ver") { about() }
+            addRow(c, "版本", "3.16.5", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -749,7 +749,7 @@ internal fun MainActivity.showPillWidthDialog() {
         setPadding((20 * d).toInt(), (16 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())
     }
     val label = TextView(this).apply {
-        text = "胶囊宽度：${cur}dp"
+        text = "最大宽度：${cur}dp（内容更短时自动贴合）"
         textSize = 15f
         setTextColor(ContextCompat.getColor(this@showPillWidthDialog, R.color.text))
         setPadding((2 * d).toInt(), 0, 0, (4 * d).toInt())
@@ -760,7 +760,7 @@ internal fun MainActivity.showPillWidthDialog() {
     }
     bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-            label.text = "胶囊宽度：${MIN_PILL_W + progress}dp"
+            label.text = "最大宽度：${MIN_PILL_W + progress}dp（内容更短时自动贴合）"
         }
         override fun onStartTrackingTouch(seekBar: SeekBar?) {}
         override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -768,7 +768,7 @@ internal fun MainActivity.showPillWidthDialog() {
     box.addView(label)
     box.addView(bar)
     AlertDialog.Builder(this)
-        .setTitle("胶囊宽度")
+        .setTitle("胶囊宽度（最大）")
         .setView(box)
         .setPositiveButton("完成") { _, _ ->
             Prefs.setFloatPillW(this, MIN_PILL_W + bar.progress)

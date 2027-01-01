@@ -58,6 +58,8 @@ object FloatNow {
     private var bigSc: TextView? = null
     private var scPanel: View? = null
     private var pillBase = ""
+    private var lastPillSc = ""
+    private var lastPillMain = ""
 
     // 大面板里的控件
     private var bigTag: TextView? = null
@@ -276,6 +278,8 @@ object FloatNow {
         bigSc = null
         closeScPanel()
         pillBase = ""
+        lastPillSc = ""
+        lastPillMain = ""
         bigTag = null
         bigTitle = null
         bigSub = null
@@ -403,18 +407,45 @@ object FloatNow {
             setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
             visibility = View.GONE
             addView(pillMain, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
             addView(pillSc, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
         }
+        // 自适应：胶囊宽 = 内容自然宽度，但不超过用户在设置里设的「胶囊宽度」；超过就省略号
+        applyPillWidth()
         root!!.addView(pill, FrameLayout.LayoutParams(
-            (Prefs.floatPillW(c) * d).toInt(),
+            FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
         ))
+    }
+
+    /** 把「胶囊宽度」设置作为两行文字的最大宽度：内容短就自动贴合，内容长才截断 */
+    private fun applyPillWidth() {
+        val c = appCtx ?: return
+        val d = c.resources.displayMetrics.density
+        val scale = pillScale(c)
+        val pad = (12 * d * scale).toInt()
+        val maxW = ((Prefs.floatPillW(c) * d * scale).toInt() - pad * 2).coerceAtLeast((40 * d).toInt())
+        pillMain?.maxWidth = maxW
+        pillSc?.maxWidth = maxW
+        pillMain?.requestLayout()
+        pillSc?.requestLayout()
+    }
+
+    private fun pillScale(c: Context): Float = when (Prefs.floatSize(c)) {
+        0 -> 0.85f
+        2 -> 1.18f
+        else -> 1f
+    }
+
+    /** 胶囊内容变了（第二行出现/消失、字数变化）时，按新宽度重新贴边 */
+    private fun snapPillAfterContentChange() {
+        if (mode != MODE_PILL) return
+        root?.postDelayed({ runCatching { snapPill() } }, 80)
     }
 
     // ---------- 大面板 ----------
@@ -1029,6 +1060,10 @@ object FloatNow {
         val timerPrefix = if (TimerMan.isAnyRunning(c)) "⏱ " else ""
         pillBase = timerPrefix + "$tag · ${if (title.length > 10) title.take(10) + "…" else title}"
         pillMain?.text = pillBase
+        if (lastPillMain != pillBase) {
+            lastPillMain = pillBase
+            snapPillAfterContentChange()
+        }
 
         bigTag?.text = tag
         bigTitle?.text = title
@@ -1082,6 +1117,11 @@ object FloatNow {
                 it.text = line.text
                 it.setTextColor(color)
             }
+        }
+        val scKey = line?.text ?: ""
+        if (lastPillSc != scKey) {
+            lastPillSc = scKey
+            snapPillAfterContentChange()
         }
     }
 
@@ -1241,9 +1281,6 @@ object FloatNow {
             (12 * d * scale).toInt(), (6 * d * scale).toInt()
         )
         pill?.background = roundBg(ContextCompat.getColor(c, R.color.panel), 14f * d * scale)
-        pill?.layoutParams?.let { lp ->
-            lp.width = (Prefs.floatPillW(c) * d * scale).toInt()
-            runCatching { pill?.requestLayout() }
-        }
+        applyPillWidth()
     }
 }
