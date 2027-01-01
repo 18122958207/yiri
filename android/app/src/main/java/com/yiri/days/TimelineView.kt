@@ -93,16 +93,16 @@ class TimelineView @JvmOverloads constructor(
 
     /**
      * 一日页三列模式：计划 | 专注·完成 | 软件使用。
-     * 打开后时间轴按三列排布，第三列铺屏幕控制同步来的应用使用色带，
-     * 色带旁用同色文字标出「应用 · 设备」，底部还有一条图例。
+     * 打开后时间轴按三列排布，第三列按记录样式显示软件使用；
+     * 列标题由外面上方的 TimelineHeaderView 固定绘制（不随滚动走）。
      */
     var usageColumn: Boolean = false
         set(v) {
             if (field == v) return
             field = v
-            headerPad = if (v) dp(16f) else 0f
             requestLayout()
             invalidate()
+            onColsChanged?.invoke()
         }
 
     private class Lay(val block: Block, val rect: RectF)
@@ -117,6 +117,12 @@ class TimelineView @JvmOverloads constructor(
     private var contentRx = 0f
     private var pressedTrack: Track? = null
     private var pressedUsage: UsageBar? = null
+
+    /** 三列宽度变了（拖动分隔线时），通知外面的固定标题重画 */
+    var onColsChanged: (() -> Unit)? = null
+
+    /** 给固定标题用：当前两条分隔线的位置 */
+    fun colFractions(): FloatArray = floatArrayOf(colSplit1, colSplit2)
 
     /** 三列两条分隔线的位置（0..1，相对可用宽度），默认三列均分，可手动拖 */
     private var colSplit1: Float = 1f / 3f
@@ -560,7 +566,6 @@ class TimelineView @JvmOverloads constructor(
             }
             halfPaint.alpha = 90
         }
-        if (usageColumn) drawColumnHeaders(canvas, left, contentR, trackL, trackR, usageL, usageR)
         buildLayout(left, contentR)
         if (usageColumn) drawUsageColumn(canvas, usageL, usageR)
         lays.forEach { lay -> drawBlock(canvas, lay) }
@@ -603,36 +608,6 @@ class TimelineView @JvmOverloads constructor(
         }
 
         computeCols()
-    }
-
-    /** 三列模式的列标题：计划 / 专注·完成 / 使用 */
-    private fun drawColumnHeaders(
-        canvas: Canvas,
-        planL: Float, planR: Float,
-        trackL: Float, trackR: Float,
-        usageL: Float, usageR: Float
-    ) {
-        val old = subPaint.textSize
-        subPaint.textSize = dp(9.5f)
-        subPaint.color = ContextCompat.getColor(context, R.color.textDim)
-        val baseY = basePadTop + dp(10.5f)
-        drawColumnTitle(canvas, "计划", planL, planR, baseY)
-        drawColumnTitle(canvas, "专注 · 完成", trackL, trackR, baseY)
-        drawColumnTitle(canvas, "使用", usageL, usageR, baseY)
-        subPaint.textSize = old
-        subPaint.color = ContextCompat.getColor(context, R.color.textDim)
-    }
-
-    private fun drawColumnTitle(canvas: Canvas, text: String, l: Float, r: Float, y: Float) {
-        // 标题跟着这一栏的宽度走：在栏内居中，窄了就省略号截断，拖动分隔线时一起变
-        val avail = (r - l - dp(6f)).coerceAtLeast(dp(10f))
-        val t = TextUtils.ellipsize(text, subPaint, avail, TextUtils.TruncateAt.END).toString()
-        val tw = subPaint.measureText(t)
-        val x = l + ((r - l) - tw) / 2f
-        canvas.save()
-        canvas.clipRect(l, 0f, r, padTop)
-        canvas.drawText(t, x.coerceAtLeast(l + dp(1f)), y, subPaint)
-        canvas.restore()
     }
 
     /** 文字用的同色（加深一点，白底上看得清） */
@@ -1020,6 +995,7 @@ class TimelineView @JvmOverloads constructor(
                         colSplit2 = f.coerceIn((colSplit1 + minGap).coerceAtMost(1f - minF), 1f - minF)
                     }
                     invalidate()
+                    onColsChanged?.invoke()
                     return true
                 }
                 if (mode != 0) {
@@ -1055,6 +1031,7 @@ class TimelineView @JvmOverloads constructor(
                     Prefs.setDayColSplit(context, colSplit1, colSplit2)
                     parent?.requestDisallowInterceptTouchEvent(false)
                     invalidate()
+                    onColsChanged?.invoke()
                     return true
                 }
                 if (mode != 0) {

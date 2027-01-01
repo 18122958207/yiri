@@ -12,7 +12,7 @@ object ScSettingsTab {
 
     fun build(a: AppCompatActivity): View {
         val (scroll, col) = scrollPage(a)
-        col.addView(V.header(a, "设置", "屏幕控制 · 一日 3.16.19 · 本地运行，不联网", { a.finish() }))
+        col.addView(V.header(a, "设置", "屏幕控制 · 一日 3.16.20 · 本地运行，不联网", { a.finish() }))
 
         // 白名单
         val wl = V.card(a)

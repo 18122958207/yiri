@@ -537,6 +537,10 @@ class MainActivity : AppCompatActivity() {
         scrollR = findViewById(R.id.scrollR)
         timeline = findViewById(R.id.timeline)
         timelineR = findViewById(R.id.timelineR)
+        findViewById<TimelineHeaderView>(R.id.timelineRHeader).also { hdr ->
+            hdr.timeline = timelineR
+            timelineR.onColsChanged = { hdr.invalidate() }
+        }
         boxBottom = findViewById(R.id.boxBottom)
         boxTimeline = findViewById(R.id.boxTimeline)
         splitBox = findViewById(R.id.splitBox)
