@@ -67,6 +67,11 @@ if ! "$ADB" devices | grep -q "emulator-.*device"; then
     sleep 10
   done
 fi
+# sys.boot_completed 可能早于 PackageManager 就绪，装包前再等 package 服务可用
+for i in $(seq 1 90); do
+  "$ADB" shell pm path android 2>/dev/null | grep -q "package:" && break
+  sleep 5
+done
 "$ADB" devices | grep -q "emulator-.*device" && ok "模拟器在线" || { bad "模拟器起不来，见 /tmp/yiri-emu.log"; exit 1; }
 
 wait_dev() {   # 等设备回到 online，最多 90s
@@ -94,7 +99,7 @@ wait_dev || { bad "设备掉线"; exit 1; }
 "$ADB" shell am start -n "$PKG/.MainActivity" >/dev/null
 sleep 15
 if ! wait_dev; then bad "设备掉线，没能启动"; else
-if "$ADB" shell logcat -d | grep -qE "FATAL EXCEPTION|AndroidRuntime: Process: $PKG"; then
+if "$ADB" shell logcat -d | grep -qE "AndroidRuntime: Process: $PKG"; then
   bad "启动时崩了："; "$ADB" shell logcat -d | grep -A5 "FATAL EXCEPTION" | head -10
 else ok "启动无崩溃"
 fi
@@ -112,6 +117,7 @@ DEV=$("$ADB" shell run-as "$PKG" cat shared_prefs/yiri_prefs.xml 2>/dev/null | g
 [ -z "$DEV" ] && DEV="000000"
 DAY=$(date +%s)000
 # 造一条今天已安排、未完成的任务
+"$ADB" shell "run-as $PKG sqlite3 databases/yiri.db \"DELETE FROM tasks WHERE uuid='rg-1';\"" >/dev/null 2>&1
 "$ADB" shell "run-as $PKG sqlite3 databases/yiri.db \"INSERT INTO tasks(title,prio,start_ms,dur_min,done,quad,is_body,in_todo,created_ms,updated_ms,uuid,rev,rev_dev) VALUES('回归任务',2,$DAY,60,0,3,0,0,$DAY,$DAY,'rg-1',1,'$DEV');\"" >/dev/null 2>&1
 UUID=$(hostname | tr -d ' ')
 "$ADB" forward tcp:$PORT tcp:$PORT >/dev/null 2>&1

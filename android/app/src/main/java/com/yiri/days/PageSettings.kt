@@ -45,7 +45,7 @@ internal fun MainActivity.about() {
                     "· 时间轴右下角「回到现在」：不管在哪一天，一下就跳回今天并定位到当前时刻\n" +
                     "· 平时点块：看时间段 / 时长 / 状态，并可计时、完成、修改\n" +
                     "· 页面左右滑动可切到昨天 / 明天\n" +
-                    "· 到计划时间会提醒；过点还没完成会在待办区自动生成红色同名项\n" +
+                    "· 到计划时间会提醒；紧急任务过点还没完成会在待办区自动生成红色同名项（可在设置里开关）\n" +
                     "· 底部「一日」看当天做了什么（计时段与完成项都在时间轴上），记录可改可删\n" +
                     "· 底部「设置」换主题色、深浅色、提醒开关、导出导入\n" +
                     "· 设置里可开「通知栏常驻」，通知栏会一直显示现在该做的任务\n" +
@@ -379,7 +379,7 @@ internal fun MainActivity.buildSettings() {
                 ).show()
             }
             addRow(
-                c, "逾期自动进待办",
+                c, "逾期自动进待办（仅紧急任务）",
                 if (Prefs.overdueAuto(this)) "开" else "关",
                 "overdue"
             ) {
@@ -389,7 +389,7 @@ internal fun MainActivity.buildSettings() {
                 safeBuildSettings()
                 Toast.makeText(
                     this,
-                    if (on) "逾期自动进待办：已开" else "逾期自动进待办：已关",
+                    if (on) "逾期自动进待办：已开（仅紧急任务）" else "逾期自动进待办：已关",
                     Toast.LENGTH_SHORT
                 ).show()
             }

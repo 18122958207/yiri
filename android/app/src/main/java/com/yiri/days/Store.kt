@@ -587,8 +587,20 @@ class Store private constructor(appCtx: Context) {
     }
 
     /**
+     * 是否属于「紧急任务」：高优先级（prio=2），或任务象限为紧急（quad=4）。
+     * 由本体任务派生出来的实例没有单独设置象限，因此还要沿 origin_id 查回本体。
+     */
+    private fun urgentTask(t: Task): Boolean {
+        if (t.prio >= 2 || t.quad == 4) return true
+        if (t.originId == 0L) return false
+        val src = getTask(t.originId) ?: return false
+        return src.prio >= 2 || src.quad == 4
+    }
+
+    /**
      * 到点之后再过完预计时长还没完成，就在待办区生成一份同名红色项。
      * 只看 done（是否完成），计过时但没完成也算逾期。
+     * 仅对紧急任务生效；是否开启由设置页「逾期自动进待办（仅紧急任务）」控制。
      */
     fun ensureOverdue(now: Long = System.currentTimeMillis()): Int {
         val today = T.dayStart(now)
@@ -598,6 +610,7 @@ class Store private constructor(appCtx: Context) {
         )
         var n = 0
         list.forEach { t ->
+            if (!urgentTask(t)) return@forEach  // 只有紧急任务才自动进待办
             val end = t.startMs!! + t.durMin.toLong() * 60_000L
             if (end > now) return@forEach
             if (t.resched == 1) return@forEach          // 已经重排过，不再骚扰
