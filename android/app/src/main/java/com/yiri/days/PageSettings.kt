@@ -132,11 +132,13 @@ internal fun MainActivity.buildSettings() {
             ) {
                 if (Prefs.floatOn(this)) {
                     Prefs.setFloatOn(this, false)
+                    Prefs.setFloatTempHidden(this, false)
                     FloatNow.hide()
                     syncTimerFloat()
                     safeBuildSettings()
                 } else {
                     Prefs.setFloatOn(this, true)
+                    Prefs.setFloatTempHidden(this, false)
                     if (!FloatNow.canDraw(this)) {
                         AlertDialog.Builder(this)
                             .setTitle("悬浮窗权限")

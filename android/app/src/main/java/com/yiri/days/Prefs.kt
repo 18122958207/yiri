@@ -191,6 +191,10 @@ object Prefs {
 
     fun setFloatOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("float_on", v).apply()
 
+    /** 临时关闭悬浮窗：总开关保持开启，下次打开 App 自动恢复 */
+    fun floatTempHidden(c: Context): Boolean = sp(c).getBoolean("float_temp_hidden", false)
+    fun setFloatTempHidden(c: Context, v: Boolean) = sp(c).edit().putBoolean("float_temp_hidden", v).apply()
+
     /** 透明度 30~100 */
     fun floatAlpha(c: Context): Int = sp(c).getInt("float_alpha", 90)
 

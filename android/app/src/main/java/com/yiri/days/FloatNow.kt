@@ -16,6 +16,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.yiri.days.control.ScFloat
 
@@ -208,6 +209,8 @@ object FloatNow {
         appCtx = c.applicationContext
         store = s
         appForeground = true
+        // 临时关闭的悬浮窗，下次打开 App 时恢复
+        if (Prefs.floatTempHidden(c)) Prefs.setFloatTempHidden(c, false)
         if (!Prefs.floatOn(c) || !canDraw(c)) {
             hide()
             return
@@ -226,6 +229,10 @@ object FloatNow {
         appCtx = c.applicationContext
         store = s
         appForeground = false
+        if (Prefs.floatTempHidden(c)) {
+            hide()
+            return
+        }
         if (!Prefs.floatOn(c) || !canDraw(c)) {
             hide()
             return
@@ -239,6 +246,10 @@ object FloatNow {
         appCtx = c.applicationContext
         store = s
         if (System.currentTimeMillis() < muteUntil) {
+            hide()
+            return
+        }
+        if (Prefs.floatTempHidden(c)) {
             hide()
             return
         }
@@ -257,6 +268,7 @@ object FloatNow {
 
     fun show(c: Context) {
         appCtx = c.applicationContext
+        if (Prefs.floatTempHidden(c)) return
         if (shown) {
             render()
             return
@@ -360,6 +372,14 @@ object FloatNow {
         if (shown) render()
     }
 
+    /** 大面板里的「临时关闭悬浮窗」：只隐藏本次，不关设置，打开一日后恢复 */
+    fun closeTemporarily() {
+        val c = appCtx ?: return
+        Prefs.setFloatTempHidden(c, true)
+        hide()
+        runCatching { Toast.makeText(c, "悬浮窗已临时关闭", Toast.LENGTH_SHORT).show() }
+    }
+
     fun styled() {
         if (shown) {
             applyStyle()
@@ -375,6 +395,8 @@ object FloatNow {
     }
 
     internal fun debugCard(): View? = card
+    internal fun debugBig(): View? = big
+    internal fun toBigForTest() { toBig() }
 
     internal fun debugTexts(): Triple<String, String, String> =
         Triple(tagView?.text?.toString() ?: "", titleView?.text?.toString() ?: "", subView?.text?.toString() ?: "")
@@ -679,6 +701,16 @@ object FloatNow {
         btns.addView(b2, lp((6 * d).toInt()))
         btns.addView(b3, lp((6 * d).toInt()))
         big!!.addView(btns)
+
+        val tempClose = TextView(c).apply {
+            text = "临时关闭悬浮窗"
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setPadding(0, (9 * d).toInt(), 0, 0)
+            setOnClickListener { closeTemporarily() }
+        }
+        big!!.addView(tempClose)
 
         root!!.addView(big, FrameLayout.LayoutParams(
             boxW, FrameLayout.LayoutParams.WRAP_CONTENT

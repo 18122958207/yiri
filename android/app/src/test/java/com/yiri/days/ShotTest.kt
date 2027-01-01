@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.31.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.33.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -154,6 +154,12 @@ class ShotTest {
     private fun collectEdits(v: View, out: MutableList<android.widget.EditText>) {
         if (v is android.widget.EditText) out.add(v)
         if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collectEdits(v.getChildAt(i), out)
+    }
+
+    private fun findTextView(v: View, text: String): TextView? {
+        if (v is TextView && v.text?.toString() == text) return v
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) findTextView(v.getChildAt(i), text)?.let { return it }
+        return null
     }
 
     private fun allTexts(v: View): String {
@@ -772,6 +778,7 @@ class ShotTest {
         }.onFailure { println("KEEPUI FAIL $it") }
 
         // ---- 悬浮窗：同一时间多个任务都显示（纯逻辑 + 实渲染卡片） ----
+        var tempCloseOk = false
         runCatching {
             val now0 = System.currentTimeMillis()
             val d0 = T.dayStart(now0)
@@ -835,7 +842,40 @@ class ShotTest {
                     idle(1)
                     save(cv, cv.measuredWidth, cv.measuredHeight, "17-悬浮窗-同时两个任务")
                 }
+                // 最大形态（大面板）新增「临时关闭悬浮窗」：只隐藏，不改总开关；下次打开 App 恢复
+                FloatNow.toBigForTest()
+                idle(1)
+                val bv = FloatNow.debugBig()
+                val bigTexts = bv?.let { allTexts(it) } ?: ""
+                if (bv != null) {
+                    bv.measure(
+                        View.MeasureSpec.makeMeasureSpec(690, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                    )
+                    bv.layout(0, 0, bv.measuredWidth, bv.measuredHeight)
+                    idle(1)
+                    save(bv, bv.measuredWidth, bv.measuredHeight, "18-悬浮窗-大面板")
+                }
+                val tc = bv?.let { findTextView(it, "临时关闭悬浮窗") }
+                if (tc != null) {
+                    tc.performClick()
+                    idle(1)
+                    val hiddenAfter = !FloatNow.isShown()
+                    val flag = Prefs.floatTempHidden(ctx)
+                    FloatNow.sync(ctx, fs)
+                    idle(1)
+                    val stayedHidden = !FloatNow.isShown()
+                    FloatNow.enterApp(ctx, fs)
+                    idle(1)
+                    val cleared = !Prefs.floatTempHidden(ctx)
+                    if (!FloatNow.isShown()) FloatNow.showForTest(ctx, fs)
+                    idle(1)
+                    val restored = cleared && FloatNow.isShown()
+                    tempCloseOk = bigTexts.contains("临时关闭悬浮窗") && hiddenAfter && flag && stayedHidden && restored
+                    println("TEMPCLOSE hidden=$hiddenAfter flag=$flag stayed=$stayedHidden cleared=$cleared restored=$restored ok=$tempCloseOk")
+                }
                 runCatching { FloatNow.hide() }
+                Prefs.setFloatTempHidden(ctx, false)
                 Prefs.setFloatOn(ctx, false)
             } else {
                 println("FLOATCARD skipped near boundary")
@@ -880,7 +920,7 @@ class ShotTest {
             println("SYNCUI wifi=${texts.contains("当前方式")} noBt=${!texts.contains("蓝牙")} devices=${devTexts.contains("小江的手机 · WiFi")} ok=$syncUiOk")
         }.onFailure { println("SYNCUI FAIL $it") }
 
-        println("SUMMARY collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk keepUi=$keepUiOk syncUi=$syncUiOk usageLabel=$usageLabelOk")
+        println("SUMMARY tempClose=$tempCloseOk collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk keepUi=$keepUiOk syncUi=$syncUiOk usageLabel=$usageLabelOk")
         org.junit.Assert.assertTrue("任务页默认收起", collapseOk)
         org.junit.Assert.assertTrue("信息框里完成 + 周期信息", menuDoneOk && cycleInfoOk)
         org.junit.Assert.assertTrue("已完成子任务折成一行", doneGroupOk)
@@ -888,5 +928,6 @@ class ShotTest {
         org.junit.Assert.assertTrue("专注记录同名统计", sessionStatOk)
         org.junit.Assert.assertTrue("设置页自启动与保活分区", keepUiOk)
         org.junit.Assert.assertTrue("设置页仅保留 WiFi 同步与我的设备", syncUiOk)
+        org.junit.Assert.assertTrue("悬浮窗大面板临时关闭", tempCloseOk)
     }
 }
