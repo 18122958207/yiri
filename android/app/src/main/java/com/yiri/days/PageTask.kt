@@ -176,17 +176,17 @@ internal fun MainActivity.refreshTaskPage() {
         if (bodies.isEmpty()) View.VISIBLE else View.GONE
     findViewById<TextView>(R.id.tvTreeSub).text =
         if (bodies.isEmpty()) "点右下角 ＋ 新建；任务条右侧 ＋ 加子任务"
-        else "${bodies.count { !it.done }} 项未完成 · 共 ${bodies.size} 项 · 右滑完成 · 左滑待办 · 长按拖动"
+        else "${bodies.count { !it.done }} 项未完成 · 已标记 ${bodies.count { it.marked }} 项 · 右滑标记/取消 · 左滑待办 · 长按拖动"
 }
 
-/** 子任务完成比例：有子任务按叶子算（完成的叶子 / 全部叶子），叶子任务自己完成算 1 */
+/** 子任务进度比例：有子任务按叶子算（已标记或已完成的叶子 / 全部叶子），叶子任务自己标记或完成算 1 */
 internal fun MainActivity.taskProgress(t: Task): Float {
     if (t.done) return 1f
     val kids = store.childrenOf(t.id)
-    if (kids.isEmpty()) return 0f
+    if (kids.isEmpty()) return if (t.marked) 1f else 0f
     fun stat(x: Task): IntArray {
         val c = store.childrenOf(x.id)
-        if (c.isEmpty()) return intArrayOf(if (x.done) 1 else 0, 1)
+        if (c.isEmpty()) return intArrayOf(if (x.done || x.marked) 1 else 0, 1)
         val out = intArrayOf(0, 0)
         c.forEach { s -> val q = stat(s); out[0] += q[0]; out[1] += q[1] }
         return out
@@ -246,7 +246,13 @@ private fun MainActivity.taskRow(t: Task, level: Int, hasKids: Boolean): View {
         return tv
     }
 
-    // 右侧只剩「+」：完成 = 从左到右滑，待办 = 从右到左滑
+    // 已标记的小徽标（不占副标题，也不上时间轴）
+    val badge = sideBtn("标", 11f, 0xFF15945F.toInt(), "mark")
+    badge.typeface = Typeface.DEFAULT_BOLD
+    badge.visibility = if (t.marked) View.VISIBLE else View.GONE
+    row.addView(badge)
+
+    // 右侧只剩「+」：标记/取消标记 = 从左到右滑，待办 = 从右到左滑
     val btnAddSub = sideBtn("+", 16f, accent, "plus")
     btnAddSub.typeface = Typeface.DEFAULT_BOLD
     btnAddSub.setOnClickListener {
@@ -326,7 +332,11 @@ internal fun MainActivity.bodyDoneInPeriod(t: Task): Boolean {
 // ---------------------------------------------------------------- 行操作
 
 internal fun MainActivity.taskRowMenu(t: Task) {
-    val items = arrayListOf("修改任务", "加子任务", "安排到今天", "放到时间轴", "删除")
+    val doneNow = if (t.cycle > 0) bodyDoneInPeriod(t) else t.done
+    val items = arrayListOf(
+        "修改任务", "加子任务", "安排到今天", "放到时间轴",
+        if (doneNow) "取消完成" else "完成", "删除"
+    )
     AlertDialog.Builder(this)
         .setTitle(t.title)
         .setItems(items.toTypedArray()) { _, i ->
@@ -335,7 +345,8 @@ internal fun MainActivity.taskRowMenu(t: Task) {
                 1 -> showTaskEditor(null, t.id)
                 2 -> pushBodyToToday(t, silent = false)
                 3 -> pickTimeForBody(t)
-                4 -> deleteBodyAsk(t)
+                4 -> toggleBodyDone(t)
+                5 -> deleteBodyAsk(t)
             }
         }
         .show()
@@ -376,14 +387,14 @@ internal fun MainActivity.toggleBodyDone(t: Task) {
             arrayOf((if (doneNow) 0L else now).toString(), now.toString(), t.id.toString())
         )
         val inst = store.instanceOfDay(t.id, today)
-        if (inst != null) store.setDone(inst.id, !doneNow, inst.title)
+        if (inst != null) store.setDone(inst.id, !doneNow, inst.title, syncBody = false)
         if (doneNow) store.ensureInstance(t, today, null, t.cycInto)
         else store.recordBodyDoneOnce(t.id, t.title, today)
     } else {
         val target = !t.done
         store.setDoneCascade(t.id, target, true)
         val inst = store.instanceOfDay(t.id, today)
-        if (inst != null && inst.done != target) store.setDone(inst.id, target, inst.title)
+        if (inst != null && inst.done != target) store.setDone(inst.id, target, inst.title, syncBody = false)
         if (target) store.recordBodyDoneOnce(t.id, t.title, today)
     }
     refresh()
@@ -393,6 +404,22 @@ internal fun MainActivity.toggleBodyDone(t: Task) {
         this,
         if (t.cycle > 0) "「${t.title}」本轮" + (if (bodyDoneInPeriod(store.getTask(t.id) ?: t)) "完成" else "恢复未完成")
         else "「${t.title}」" + (if (t.done) "恢复未完成" else "已完成"),
+        Toast.LENGTH_SHORT
+    ).show()
+}
+
+/** 右滑任务条：标记 / 取消标记本体（连同子任务一起），不写完成状态、不进一日时间轴 */
+internal fun MainActivity.toggleBodyMarked(t: Task) {
+    val latest = store.getTask(t.id) ?: t
+    val target = !latest.marked
+    val n = store.setMarked(latest.id, target, true)
+    refresh()
+    syncChanged()
+    val sub = (n - 1).coerceAtLeast(0)
+    val tail = if (sub > 0) "（含 $sub 个子任务）" else ""
+    Toast.makeText(
+        this,
+        (if (target) "已标记「${latest.title}」" else "已取消标记「${latest.title}」") + tail,
         Toast.LENGTH_SHORT
     ).show()
 }
@@ -803,7 +830,7 @@ internal fun Store.flattenBodies(all: List<Task>): List<Pair<Task, Int>> {
     return out
 }
 
-// ---------------------------------------------------------------- 滑动操作（右滑完成 / 左滑待办）
+// ---------------------------------------------------------------- 滑动操作（右滑标记/取消标记 / 左滑待办）
 
 private fun MainActivity.ensureTaskSwipeHint(): TextView {
     taskSwipeHint?.let { return it }
@@ -859,7 +886,7 @@ internal fun MainActivity.taskSwipeMove(x: Float, y: Float): Boolean {
     val th = p(64).toFloat()
     val past = abs(dx) > th
     val latest = store.getTask(t.id) ?: t
-    val doneNow = if (latest.cycle > 0) bodyDoneInPeriod(latest) else latest.done
+    val markedNow = latest.marked
     val label: String
     val color: Int
     if (dx < 0f) {
@@ -867,11 +894,11 @@ internal fun MainActivity.taskSwipeMove(x: Float, y: Float): Boolean {
         val dst = if (toFree) "待办" else "今日待办"
         label = if (past) "← 松手 · 移到$dst" else "← 继续左滑 · 移到$dst"
         color = if (past) 0xFF8AB4FF.toInt() else ContextCompat.getColor(this, R.color.floatText)
-    } else if (doneNow) {
-        label = if (past) "→ 松手 · 取消完成" else "→ 继续右滑 · 取消完成"
+    } else if (markedNow) {
+        label = if (past) "→ 松手 · 取消标记" else "→ 继续右滑 · 取消标记"
         color = if (past) 0xFFFFB4AB.toInt() else ContextCompat.getColor(this, R.color.floatText)
     } else {
-        label = if (past) "→ 松手 · 完成" else "→ 继续右滑 · 完成"
+        label = if (past) "→ 松手 · 标记" else "→ 继续右滑 · 标记"
         color = if (past) 0xFF5BD08C.toInt() else ContextCompat.getColor(this, R.color.floatText)
     }
     hint.text = label
@@ -912,7 +939,7 @@ internal fun MainActivity.taskSwipeEnd(commit: Boolean) {
     taskSwipeActive = false
     taskSwipeDx = 0f
     when {
-        complete -> toggleBodyDone(t)
+        complete -> toggleBodyMarked(t)
         toTodo -> {
             val toFree = t.bodyTime < 0 && t.cycInto == 2
             pushBodyToToday(t)

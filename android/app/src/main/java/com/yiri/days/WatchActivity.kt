@@ -470,18 +470,6 @@ class WatchActivity : AppCompatActivity() {
     private fun finishTask(t: Task) {
         if (TimerMan.isRunning(this, t.id)) TimerMan.stop(this, t.id)
         store.setDone(t.id, true, t.title)
-        if (t.originId > 0) {
-            val b = store.getTask(t.originId)
-            if (b != null && b.cycle > 0) {
-                val now = System.currentTimeMillis()
-                store.writeRaw(
-                    "UPDATE tasks SET last_done_ms = ?, updated_ms = ? WHERE _id = ?",
-                    arrayOf(now.toString(), now.toString(), b.id.toString())
-                )
-            } else if (b != null) {
-                store.setDoneCascade(b.id, true, false)
-            }
-        }
         toast("已完成")
         runCatching { Remind.scheduleAll(this, store) }
         renderTasks()

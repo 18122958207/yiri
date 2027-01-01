@@ -24,7 +24,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.25.0")
+    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.26.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -290,27 +290,33 @@ class ShotTest {
             println("ROW arrowW=${arrow?.width} arrowH=${arrow?.height} childTags=$tags")
         }.onFailure { println("ROW FAIL $it") }
 
-        // ---- 右滑完成（带提示）→ 再右滑取消 ----
+        // ---- 右滑标记（带提示）→ 再右滑取消标记 ----
+        var swipeMarkOk = false
         runCatching {
             val target = taskRowTasks.values.first { it.title.contains("高数") }
             val v = taskRowViews[target.id]!!
             val loc = IntArray(2); v.getLocationOnScreen(loc)
             val x0 = loc[0] + v.width / 4f; val y0 = loc[1] + v.height / 2f
             val t0 = android.os.SystemClock.uptimeMillis()
-            val before = Store.of(ctx).getTask(target.id)?.done
+            val beforeMarked = Store.of(ctx).getTask(target.id)?.marked
+            val beforeDone = Store.of(ctx).getTask(target.id)?.done
             act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x0, y0, 0))
             act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 30, android.view.MotionEvent.ACTION_MOVE, x0 + 140, y0, 0))
             idle(1)
-            println("SWIPE mid translationX=${v.translationX} hint=${taskSwipeHint?.text} vis=${taskSwipeHint?.visibility}")
-            shotScreen(act.window.decorView, "5-任务页-右滑完成提示")
+            val midHint = taskSwipeHint?.text?.toString() ?: ""
+            println("SWIPE mid translationX=${v.translationX} hint=$midHint vis=${taskSwipeHint?.visibility}")
+            shotScreen(act.window.decorView, "5-任务页-右滑标记提示")
             act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_MOVE, x0 + 280, y0, 0))
             act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 90, android.view.MotionEvent.ACTION_UP, x0 + 280, y0, 0))
             idle(1)
-            println("SWIPE done before=$before after=${Store.of(ctx).getTask(target.id)?.done}")
+            val afterMarked = Store.of(ctx).getTask(target.id)?.marked
+            val afterDone = Store.of(ctx).getTask(target.id)?.done
+            println("SWIPE marked before=$beforeMarked after=$afterMarked done=$beforeDone->$afterDone hint=$midHint")
+            swipeMarkOk = beforeMarked == false && beforeDone == false && afterMarked == true && afterDone == false && midHint.contains("标记")
         }.onFailure { println("SWIPE FAIL $it") }
-        shotScreen(act.window.decorView, "5b-任务页-右滑完成后")
+        shotScreen(act.window.decorView, "5b-任务页-右滑标记后")
 
-        // 再右滑一次 = 取消完成
+        // 再右滑一次 = 取消标记
         runCatching {
             val target = taskRowTasks.values.first { it.title.contains("高数") }
             val v = taskRowViews[target.id]!!
@@ -324,7 +330,7 @@ class ShotTest {
             act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_MOVE, x0 + 280, y0, 0))
             act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 90, android.view.MotionEvent.ACTION_UP, x0 + 280, y0, 0))
             idle(1)
-            println("SWIPE2 undo done=${Store.of(ctx).getTask(target.id)?.done}")
+            println("SWIPE2 undo marked=${Store.of(ctx).getTask(target.id)?.marked} done=${Store.of(ctx).getTask(target.id)?.done}")
         }.onFailure { println("SWIPE2 FAIL $it") }
 
         // ---- 左滑 = 待：给这条任务排一张今天的待办（带提示） ----
@@ -346,6 +352,128 @@ class ShotTest {
             println("TODOSWIPE inst=${inst?.title} forDay=${inst?.forDay} start=${inst?.startMs} inTodo=${inst?.inTodo}")
         }.onFailure { println("TODOSWIPE FAIL $it") }
         shotScreen(act.window.decorView, "5d-任务页-左滑后已加入今日待办")
+
+        // ---- 本体任务标记：级联子任务 / 不上时间轴 / 右滑取消提示 ----
+        var cascadeMarkOk = false
+        var timelineCleanOk = false
+        runCatching {
+            val st = Store.of(ctx)
+            val today = T.dayStart(System.currentTimeMillis())
+            val parent = st.bodies().first { it.title.startsWith("考研数学") }
+            val kidsTitles = listOf("考研数学", "高数", "线代", "二次型")
+            act.toggleBodyMarked(parent)
+            idle(1)
+            val subtree = st.allTasks().filter { t -> t.isBody == 1 && kidsTitles.any { t.title.startsWith(it) } }
+            val allMarked = subtree.isNotEmpty() && subtree.all { it.marked && !it.done }
+            val prog = act.taskProgress(st.getTask(parent.id)!!)
+            val doneIds = st.doneTasksOfDay(today).map { it.id }
+            val doneRecs = st.recordsOfDay(today).filter { it.kind == "done" && it.taskId == parent.id }
+            cascadeMarkOk = allMarked && prog == 1f && st.getTask(parent.id)?.done == false
+            timelineCleanOk = parent.id !in doneIds && doneRecs.isEmpty()
+            println("MARK cascade allMarked=$allMarked prog=$prog marked=${subtree.map { it.title.take(6) + ":" + it.marked }}")
+            println("MARK timeline notInDone=${parent.id !in doneIds} doneRecs=${doneRecs.size} bodyDone=${st.getTask(parent.id)?.done}")
+        }.onFailure { println("MARK FAIL $it") }
+        idle(1)
+        shotScreen(act.window.decorView, "5e-任务页-标记父任务及全部子任务")
+
+        // 已标记时右滑应提示取消标记，松手后整棵子树取消标记
+        var cancelHintOk = false
+        runCatching {
+            val st = Store.of(ctx)
+            val parent = st.bodies().first { it.title.startsWith("考研数学") }
+            val v = taskRowViews[parent.id]!!
+            val loc = IntArray(2); v.getLocationOnScreen(loc)
+            val x0 = loc[0] + v.width / 4f; val y0 = loc[1] + v.height / 2f
+            val t0 = android.os.SystemClock.uptimeMillis()
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x0, y0, 0))
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 30, android.view.MotionEvent.ACTION_MOVE, x0 + 140, y0, 0))
+            idle(1)
+            val hint = taskSwipeHint?.text?.toString() ?: ""
+            println("MARKCANCEL hint=$hint")
+            cancelHintOk = hint.contains("取消标记")
+            shotScreen(act.window.decorView, "5f-任务页-右滑取消标记提示")
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 60, android.view.MotionEvent.ACTION_MOVE, x0 + 280, y0, 0))
+            act.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 90, android.view.MotionEvent.ACTION_UP, x0 + 280, y0, 0))
+            idle(1)
+            val left = Store.of(ctx).allTasks().filter { t -> t.isBody == 1 && listOf("考研数学", "高数", "线代", "二次型").any { t.title.startsWith(it) } && t.marked }
+            println("MARKCANCEL cleared=${left.isEmpty()} remaining=${left.map { it.title }}")
+            cancelHintOk = cancelHintOk && left.isEmpty()
+        }.onFailure { println("MARKCANCEL FAIL $it") }
+        idle(1)
+        shotScreen(act.window.decorView, "5g-任务页-取消标记后")
+
+        // ---- 衍生的待办任务完成 → 本体任务标记（且不写本体 done / 不产生本体完成记录） ----
+        var derivedMarkOk = false
+        runCatching {
+            val st = Store.of(ctx)
+            val today = T.dayStart(System.currentTimeMillis())
+            // 左滑「线代 · 特征值与二次型」生成了今日待办，完成它 → 线代本体（连同其子任务二次型）被标记
+            val body = st.bodies().first { it.title.startsWith("线代") }
+            val child = st.bodies().first { it.title.startsWith("二次型") }
+            val inst = st.instanceOfDay(body.id, today)
+            println("DERIVED inst=${inst?.id} title=${inst?.title} bodyMarkedBefore=${st.getTask(body.id)?.marked}")
+            if (inst != null) {
+                act.doCompleteTask(inst)
+                idle(1)
+                val b2 = st.getTask(body.id)!!
+                val c2 = st.getTask(child.id)!!
+                val doneIds = st.doneTasksOfDay(today).map { it.id }
+                val doneRecs = st.recordsOfDay(today).filter { it.kind == "done" && it.taskId == body.id }
+                derivedMarkOk = st.getTask(inst.id)?.done == true && b2.marked && !b2.done && c2.marked && body.id !in doneIds && doneRecs.isEmpty()
+                println("DERIVED instDone=${st.getTask(inst.id)?.done} bodyMarked=${b2.marked} childMarked=${c2.marked} bodyDone=${b2.done} timelineContainsBody=${body.id in doneIds} bodyDoneRecs=${doneRecs.size}")
+            }
+        }.onFailure { println("DERIVED FAIL $it") }
+        idle(1)
+        shotScreen(act.window.decorView, "5h-任务页-衍生待办完成后本体已标记")
+
+        // 取消待办完成后，本体标记同步取消
+        var derivedUndoOk = false
+        runCatching {
+            val st = Store.of(ctx)
+            val today = T.dayStart(System.currentTimeMillis())
+            val body = st.bodies().first { it.title.startsWith("线代") }
+            val child = st.bodies().first { it.title.startsWith("二次型") }
+            val inst = st.instanceOfDay(body.id, today)
+            if (inst != null && inst.done) {
+                st.setDone(inst.id, false, inst.title)
+                act.switchPage(MainActivity.Page.TREE)
+                idle(1)
+                val b2 = st.getTask(body.id)!!
+                val c2 = st.getTask(child.id)!!
+                derivedUndoOk = st.getTask(inst.id)?.done == false && !b2.marked && !c2.marked
+                println("DERIVED undo marked=${b2.marked} childMarked=${c2.marked} done=${b2.done}")
+            }
+        }.onFailure { println("DERIVED_UNDO FAIL $it") }
+
+        // ---- 本体任务的完成只在行菜单里：点任务条 → 菜单含「完成」→ 点击后 done=true ----
+        var menuDoneOk = false
+        runCatching {
+            val st = Store.of(ctx)
+            val body = st.bodies().first { it.title.startsWith("信号与系统 · 傅里叶") }
+            val row = taskRowViews[body.id] as View
+            row.performClick()
+            idle(1)
+            val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog() as? androidx.appcompat.app.AlertDialog
+            if (dlg != null && dlg.isShowing) {
+                shotDialogCenter(act.window.decorView, dlg.window!!.decorView, "5i-任务页-本体任务菜单含完成")
+                val lv = dlg.listView
+                val items = (0 until (lv.adapter?.count ?: 0)).map { lv.adapter!!.getItem(it).toString() }
+                val idx = items.indexOf("完成")
+                println("MENU items=$items doneIdx=$idx")
+                if (idx >= 0) {
+                    shadowOf(lv).performItemClick(idx)
+                    idle(2)
+                }
+                val b2 = Store.of(ctx).getTask(body.id)!!
+                menuDoneOk = idx >= 0 && b2.done
+                println("MENU bodyDone=${b2.done} ok=$menuDoneOk")
+            }
+        }.onFailure { println("MENU FAIL $it") }
+        idle(1)
+        shotScreen(act.window.decorView, "5j-任务页-本体任务菜单完成后")
+
+        // 标记语义断言
+        println("MARKCHECK swipe=$swipeMarkOk cascade=$cascadeMarkOk timelineClean=$timelineCleanOk cancelHint=$cancelHintOk derived=$derivedMarkOk derivedUndo=$derivedUndoOk menuDone=$menuDoneOk")
 
         // ---- 长按拖动：拖进另一条任务里 = 变成它的子任务 ----
         runCatching {

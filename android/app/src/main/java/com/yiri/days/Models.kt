@@ -9,6 +9,8 @@ data class Task(
     val durMin: Int,
     val done: Boolean,
     val doneAt: Long?,
+    /** 本体任务的「标记」：右滑标记/取消，不写入完成时间与一日时间轴，也不产生完成记录 */
+    val marked: Boolean = false,
     val createdMs: Long,
     /** 1 = 逾期自动生成的红色待办 */
     val flag: Int = 0,

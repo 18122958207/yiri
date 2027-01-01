@@ -143,6 +143,7 @@ class Store private constructor(appCtx: Context) {
         },
         durMin = c.getInt(c.getColumnIndexOrThrow("dur_min")),
         done = c.getInt(c.getColumnIndexOrThrow("done")) == 1,
+        marked = c.getColumnIndex("marked").let { if (it >= 0) c.getInt(it) == 1 else false },
         doneAt = c.getLong(c.getColumnIndexOrThrow("done_at")).takeIf {
             !c.isNull(c.getColumnIndexOrThrow("done_at"))
         },
@@ -279,6 +280,7 @@ class Store private constructor(appCtx: Context) {
             put("dur_min", durMin)
             put("done", 0)
             putNull("done_at")
+            put("marked", 0)
             put("flag", flag)
             put("src_id", srcId)
             put("resched", resched)
@@ -704,7 +706,7 @@ class Store private constructor(appCtx: Context) {
         addRecord("tag", ids.first(), "批量标记", now, (name?.let { "#$it" } ?: "清除标签") + " · ${ids.size} 条")
     }
 
-    fun setDone(id: Long, done: Boolean, title: String) {
+    fun setDone(id: Long, done: Boolean, title: String, syncBody: Boolean = true) {
         val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
             put("done", if (done) 1 else 0)
@@ -713,6 +715,8 @@ class Store private constructor(appCtx: Context) {
         }
         upd("tasks", cv, "_id = ?", arrayOf(id.toString()))
         addRecord(if (done) "done" else "undone", id, title, now, if (done) "完成" else "取消完成")
+        // 衍生的待办任务完成 / 取消完成 → 对应本体任务标记 / 取消标记（周期本体同时记本轮完成时刻）
+        if (syncBody) syncBodyMarkedByInstance(id, done)
         if (done) {
             // 原任务完成了，它派生出来的红色待办就没必要留着
             val copies = ArrayList<Pair<Long, String>>()
@@ -739,6 +743,7 @@ class Store private constructor(appCtx: Context) {
             put("dur_min", t.durMin)
             put("done", if (t.done) 1 else 0)
             if (t.doneAt == null) putNull("done_at") else put("done_at", t.doneAt)
+            put("marked", if (t.marked) 1 else 0)
             put("flag", t.flag)
             put("src_id", t.srcId)
             put("resched", t.resched)
@@ -746,6 +751,8 @@ class Store private constructor(appCtx: Context) {
             put("updated_ms", System.currentTimeMillis())
         }
         upd("tasks", cv, "_id = ?", arrayOf(t.id.toString()))
+        // 撤销衍生待办的完成时，本体标记也跟着回退
+        syncBodyMarkedByInstance(t.id, t.done)
         addRecord("undo", t.id, t.title, System.currentTimeMillis(), "撤销回原样")
     }
 
@@ -761,6 +768,7 @@ class Store private constructor(appCtx: Context) {
             put("dur_min", t.durMin)
             put("done", if (t.done) 1 else 0)
             if (t.doneAt == null) putNull("done_at") else put("done_at", t.doneAt)
+            put("marked", if (t.marked) 1 else 0)
             put("flag", t.flag)
             put("src_id", t.srcId)
             put("resched", t.resched)
@@ -789,6 +797,44 @@ class Store private constructor(appCtx: Context) {
     }
 
     /** 勾选完成；若带级联，子孙一并同步 */
+    /**
+     * 衍生待办完成同步到本体：本体写 marked（连同子任务一起），不写 done / done_at，
+     * 也不产生 kind="done" 记录，所以不会出现在一日时间轴上。
+     */
+    private fun syncBodyMarkedByInstance(instId: Long, done: Boolean) {
+        val inst = getTask(instId) ?: return
+        if (inst.isBody == 1 || inst.originId <= 0L) return
+        val b = getTask(inst.originId) ?: return
+        if (b.isBody != 1) return
+        setMarked(b.id, done, true)
+        if (b.cycle > 0) {
+            val now = System.currentTimeMillis()
+            val cv = ContentValues().apply {
+                put("last_done_ms", if (done) now else 0L)
+                put("updated_ms", now)
+            }
+            upd("tasks", cv, "_id = ?", arrayOf(b.id.toString()))
+        }
+    }
+
+    /** 本体任务的「标记」：cascade=true 时连同所有子孙一起标记 / 取消标记，返回涉及条数 */
+    fun setMarked(id: Long, marked: Boolean, cascade: Boolean = true): Int {
+        val root = getTask(id) ?: return 0
+        val now = System.currentTimeMillis()
+        var count = 0
+        fun apply(x: Task) {
+            val cv = ContentValues().apply {
+                put("marked", if (marked) 1 else 0)
+                put("updated_ms", now)
+            }
+            upd("tasks", cv, "_id = ?", arrayOf(x.id.toString()))
+            count++
+            if (cascade) childrenOf(x.id).forEach { apply(it) }
+        }
+        apply(root)
+        return count
+    }
+
     fun setDoneCascade(id: Long, done: Boolean, cascade: Boolean) {
         val now = System.currentTimeMillis()
         val v = if (done) 1 else 0
@@ -1625,6 +1671,7 @@ class Store private constructor(appCtx: Context) {
         put("dur_min", o.optInt("dur_min", 60))
         put("done", if (jbool(o, "done")) 1 else 0)
         if (o.isNull("done_at")) putNull("done_at") else put("done_at", o.getLong("done_at"))
+        put("marked", if (jbool(o, "marked")) 1 else 0)
         put("flag", o.optInt("flag", 0))
         put("resched", o.optInt("resched", 0))
         put("backdated", o.optInt("backdated", 0))
@@ -1797,6 +1844,7 @@ class Store private constructor(appCtx: Context) {
                     putCol(c, "dur_min")
                     put("done", c.getInt(c.getColumnIndexOrThrow("done")) == 1)
                     putCol(c, "done_at")
+                    put("marked", c.getInt(c.getColumnIndexOrThrow("marked")) == 1)
                     putCol(c, "rev")
                     putCol(c, "rev_dev")
                     putCol(c, "flag")

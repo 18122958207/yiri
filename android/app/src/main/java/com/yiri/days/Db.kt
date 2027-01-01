@@ -25,6 +25,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "dur_min INTEGER DEFAULT 60," +
                 "done INTEGER DEFAULT 0," +
                 "done_at INTEGER," +
+                "marked INTEGER DEFAULT 0," +
                 "flag INTEGER DEFAULT 0," +
                 "src_id INTEGER DEFAULT 0," +
                 "resched INTEGER DEFAULT 0," +
@@ -207,7 +208,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
         ensure(db, "tasks", mapOf(
             "title" to "TEXT", "note" to "TEXT", "tag" to "TEXT", "prio" to "INTEGER DEFAULT 1",
             "start_ms" to "INTEGER", "dur_min" to "INTEGER DEFAULT 60",
-            "done" to "INTEGER DEFAULT 0", "done_at" to "INTEGER",
+            "done" to "INTEGER DEFAULT 0", "done_at" to "INTEGER", "marked" to "INTEGER DEFAULT 0",
             "flag" to "INTEGER DEFAULT 0", "src_id" to "INTEGER DEFAULT 0", "resched" to "INTEGER DEFAULT 0",
             "backdated" to "INTEGER DEFAULT 0",
             "parent_id" to "INTEGER DEFAULT 0", "in_todo" to "INTEGER DEFAULT 1", "tree_root" to "INTEGER DEFAULT 0",

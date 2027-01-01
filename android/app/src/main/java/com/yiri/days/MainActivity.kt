@@ -827,29 +827,10 @@ class MainActivity : AppCompatActivity() {
         val old = t
         pushUndo("已标记完成") { store.restoreSnapshot(old) }
         store.setDone(t.id, true, t.title)
-        syncBodyDone(t, true)
         refresh()
         Remind.scheduleAll(this, store)
         syncChanged()
         Toast.makeText(this, "已完成：${t.title}", Toast.LENGTH_SHORT).show()
-    }
-
-    /** 待办任务完成后，把它对应的本体也标成完成（周期本体记「本周期已完成」） */
-    internal fun syncBodyDone(inst: Task, done: Boolean) {
-        if (inst.originId <= 0) return
-        val b = store.getTask(inst.originId) ?: return
-        if (b.cycle > 0) {
-            // 周期任务：记最近完成时刻，下一周期到点再生成
-            store.writeRaw(
-                "UPDATE tasks SET last_done_ms = ?, updated_ms = ? WHERE _id = ?",
-                arrayOf(
-                    (if (done) System.currentTimeMillis() else 0L).toString(),
-                    System.currentTimeMillis().toString(), b.id.toString()
-                )
-            )
-        } else {
-            store.setDoneCascade(b.id, done, false)
-        }
     }
 
     /** 左侧「已安排」列表点一行 */
