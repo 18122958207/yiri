@@ -1077,14 +1077,14 @@ object FloatNow {
         titleView?.text = title
         subView?.text = sub
         // 胶囊：计时任务 == 当前任务（或没在计时）→ 保持原来那一行；
-        // 计时的是别的任务 → 第一行显示「⏰ 计时任务」，第二行再显示「现在/接下来 · 当前任务」
+        // 计时的是别的任务 → 第一行显示「⏱ 计时任务」，第二行再显示「现在/接下来 · 当前任务」
         val timers = runCatching { TimerMan.list(c) }.getOrDefault(emptyList())
         val timer = timers.firstOrNull()
         val shortTitle = if (title.length > 10) title.take(10) + "…" else title
         if (timer != null && timer.taskId != curTaskId) {
             val tt = timer.title.ifBlank { "计时" }
             val tShort = if (tt.length > 10) tt.take(10) + "…" else tt
-            pillBase = "⏰ $tShort"
+            pillBase = "⏱ $tShort"
             pillNowBase = "$tag · $shortTitle"
         } else {
             val timerPrefix = if (timer != null) "⏱ " else ""
