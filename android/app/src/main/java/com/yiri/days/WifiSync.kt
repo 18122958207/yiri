@@ -219,6 +219,7 @@ object WifiSync {
                 val path = reqLine.split(" ").getOrNull(1) ?: "/"
                 var len = 0
                 var code = ""
+                var reqSince: Long? = null
                 while (true) {
                     val h = readLine(inp) ?: break
                     if (h.isEmpty()) break
@@ -228,6 +229,7 @@ object WifiSync {
                     val v = h.substring(i + 1).trim()
                     if (k == "content-length") len = v.toIntOrNull() ?: 0
                     if (k == "x-yiri-code") code = v
+                    if (k == "x-yiri-since") reqSince = v.toLongOrNull()
                 }
                 val body = if (len > 0) readN(inp, len) else ByteArray(0)
                 val c = ctx
@@ -247,7 +249,12 @@ object WifiSync {
                                 main.post { onMerged?.invoke(r) }
                             }
                         }
-                        respond(out, 200, st.syncJsonSince(serverSince(prefsCtx = c, st = st)))
+                        // 按对方要的起点回：老版本没这个头就退回按自己的水位
+                        val want = reqSince ?: serverSince(prefsCtx = c, st = st)
+                        respond(
+                            out, 200,
+                            if (want <= 0L) st.exportJsonString() else st.syncJsonSince(want)
+                        )
                     }
                     else -> respond(out, 404, "no")
                 }
@@ -563,7 +570,8 @@ object WifiSync {
     private fun clientSince(c: Context, st: Store, forceFull: Boolean): Long {
         val mark = Prefs.syncMark(c)
         val now = System.currentTimeMillis()
-        val needFull = forceFull || mark <= 0L || now - Prefs.lastFullSync(c) > FULL_GAP
+        val empty = runCatching { st.maxUpdatedMs() <= 0L }.getOrDefault(false)
+        val needFull = forceFull || mark <= 0L || empty || now - Prefs.lastFullSync(c) > FULL_GAP
         fullThisRound = needFull
         return if (needFull) 0L else (mark - SYNC_SLACK).coerceAtLeast(0L)
     }
@@ -612,6 +620,8 @@ object WifiSync {
                     readTimeout = 10_000
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("X-Yiri-Code", Prefs.pairCode(c))
+                    // 告诉对方「我这边缺哪些」：0 = 我什么都没有，给我整库
+                    setRequestProperty("X-Yiri-Since", since.toString())
                 }
                 conn.outputStream.use { it.write(mine.toByteArray(Charsets.UTF_8)) }
                 if (conn.responseCode == 200) {
