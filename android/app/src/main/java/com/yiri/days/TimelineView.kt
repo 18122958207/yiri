@@ -140,8 +140,8 @@ class TimelineView @JvmOverloads constructor(
     /** 长按起拖时把按下位置告诉外面（用来在手指处浮出环形菜单）；第三个参数 = 这是「已完成任务的复制」模式 */
     var onDragBegin: ((Float, Float, Boolean) -> Unit)? = null
 
-    /** 已完成的块拖进环形菜单的「复制」：复制到第 N 分钟（当天起点的偏移） */
-    var onDoneCopy: ((Block, Int) -> Unit)? = null
+    /** 已完成的块拖进环形菜单的「复制」：复制一份到待办区（不带时间、不勾完成） */
+    var onDoneCopy: ((Block) -> Unit)? = null
 
     /** 允许长按拖动已完成的块（点了只给「复制 / 取消」两个选项） */
     var copyDoneEnabled: Boolean = false
@@ -580,7 +580,7 @@ class TimelineView @JvmOverloads constructor(
 
         val label = when {
             copyOnly && hoverZone != DropKind.COPY -> "松手取消"
-            copyOnly -> "松手复制到这一段"
+            copyOnly -> "松手复制到待办区"
             droppingToPending -> "松手放回待办区"
             hoverZone == DropKind.DELETE -> "松手删除"
             hoverZone == DropKind.COPY -> "松手复制一份"
@@ -802,7 +802,7 @@ class TimelineView @JvmOverloads constructor(
         val zone = zoneAt(e.rawX, e.rawY)
         // 已完成的块：只认「复制」，其余位置松手一律什么都不做（不移动历史记录）
         if (copyOnly) {
-            if (zone == DropKind.COPY) onDoneCopy?.invoke(a, ghostStart)
+            if (zone == DropKind.COPY) onDoneCopy?.invoke(a)
             return
         }
         if (zone != DropKind.NONE) {

@@ -765,7 +765,27 @@ class Store private constructor(appCtx: Context) {
     }
 
     fun deleteSession(id: Long) {
+        var uuid = ""
+        runCatching {
+            read.rawQuery("SELECT uuid FROM sessions WHERE _id = ?", arrayOf(id.toString())).use { c ->
+                if (c.moveToFirst()) uuid = c.getString(0) ?: ""
+            }
+        }
         write.delete("sessions", "_id = ?", arrayOf(id.toString()))
+        tombKind(uuid, "session")
+    }
+
+    /** 记一条非任务的删除墓碑（计时 / 一日记录 / 备忘都用它），同步时对方才知道是「删了」而不是「本来没有」 */
+    private fun tombKind(uuid: String?, kind: String) {
+        if (uuid.isNullOrBlank()) return
+        val cv = ContentValues().apply {
+            put("uuid", uuid)
+            put("kind", kind)
+            put("deleted_ms", System.currentTimeMillis())
+        }
+        runCatching {
+            write.insertWithOnConflict("tombstones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        }
     }
 
     fun sessionsOfDay(dayStart: Long): List<Session> {
@@ -821,7 +841,14 @@ class Store private constructor(appCtx: Context) {
     }
 
     fun deleteRecord(id: Long) {
+        var uuid = ""
+        runCatching {
+            read.rawQuery("SELECT uuid FROM records WHERE _id = ?", arrayOf(id.toString())).use { c ->
+                if (c.moveToFirst()) uuid = c.getString(0) ?: ""
+            }
+        }
         write.delete("records", "_id = ?", arrayOf(id.toString()))
+        tombKind(uuid, "record")
     }
 
     // ---------------- 日程复制 ----------------
@@ -1142,6 +1169,18 @@ class Store private constructor(appCtx: Context) {
                         write.delete("memos", "_id = ?", arrayOf(memoId.toString()))
                         removed++
                     }
+
+                    // 计时与一日记录也按墓碑删掉，否则下一次同步又被对方补回来
+                    for (tbl in arrayOf("sessions", "records")) {
+                        var hit = false
+                        read.rawQuery("SELECT 1 FROM $tbl WHERE uuid = ?", arrayOf(uuid)).use { c ->
+                            hit = c.moveToFirst()
+                        }
+                        if (hit) {
+                            write.delete(tbl, "uuid = ?", arrayOf(uuid))
+                            removed++
+                        }
+                    }
                     if (del > (tombMap[uuid] ?: 0L)) {
                         val cv = ContentValues().apply {
                             put("uuid", uuid)
@@ -1262,6 +1301,7 @@ class Store private constructor(appCtx: Context) {
                 val o = sessions.getJSONObject(i)
                 val uuid = o.optString("uuid", "")
                 if (uuid.isBlank()) continue
+                if ((tombMap[uuid] ?: 0L) > 0L) continue   // 这条已经被删过，别再补回来
                 val tid = uuidToId[o.optString("task_uuid", "")] ?: 0L
                 var exists = false
                 var localEnd: Long? = null
@@ -1336,6 +1376,7 @@ class Store private constructor(appCtx: Context) {
                 val o = records.getJSONObject(i)
                 val uuid = o.optString("uuid", "")
                 if (uuid.isBlank()) continue
+                if ((tombMap[uuid] ?: 0L) > 0L) continue
                 var exists = false
                 read.rawQuery("SELECT 1 FROM records WHERE uuid = ?", arrayOf(uuid)).use { c ->
                     exists = c.moveToFirst()
