@@ -71,6 +71,9 @@ object FloatNow {
     private var curHasTask = false
     private var anchorX = -1
     private var anchorY = -1
+
+    /** 胶囊贴哪一边：0 = 左，1 = 右。切换形态时不重新猜，避免在平板上左右乱跳 */
+    private var side = 1
     private var params: WindowManager.LayoutParams? = null
     private var appCtx: Context? = null
     private var store: Store? = null
@@ -221,6 +224,7 @@ object FloatNow {
         }
         anchorX = params!!.x
         anchorY = params!!.y
+        side = if (params!!.x + (200 * d) / 2 < dm.widthPixels / 2) 0 else 1
 
         val ok = runCatching { w.addView(root, params) }.isSuccess
         if (!ok) {
@@ -288,6 +292,7 @@ object FloatNow {
         p.y = (90 * dm.density).toInt()
         anchorX = p.x
         anchorY = p.y
+        side = if (p.x < dm.widthPixels / 2) 0 else 1
         runCatching { wm?.updateViewLayout(root, p) }
     }
 
@@ -555,47 +560,86 @@ object FloatNow {
 
     // ---------- 三态切换 ----------
 
+    /** 当前窗口中心靠哪边：0 = 左，1 = 右 */
+    private fun detectSide(): Int {
+        val p = params ?: return side
+        val dm = appCtx?.resources?.displayMetrics ?: return side
+        val w = root?.width ?: 0
+        return if (p.x + w / 2 < dm.widthPixels / 2) 0 else 1
+    }
+
     private fun toCard() {
+        val dm = appCtx?.resources?.displayMetrics ?: return
+        val p = params ?: return
+        val fromPill = mode == MODE_PILL
         mode = MODE_CARD
         applyMode()
-        // 从胶囊/大面板回来时回到卡片原来的位置
-        val p = params ?: return
-        val dm = appCtx?.resources?.displayMetrics ?: return
-        if (anchorX >= 0) p.x = anchorX
-        if (anchorY >= 0) p.y = anchorY
-        root?.post {
-            val w = root?.measuredWidth ?: 0
-            if (p.x + w > dm.widthPixels) p.x = (dm.widthPixels - w - (8 * dm.density).toInt()).coerceAtLeast(0)
-            if (p.x < 0) p.x = 0
-            if (p.y < 0) p.y = 0
-            if (p.y > dm.heightPixels - (root?.measuredHeight ?: 0))
-                p.y = (dm.heightPixels - (root?.measuredHeight ?: 0)).coerceAtLeast(0)
-            runCatching { wm?.updateViewLayout(root, p) }
+        if (fromPill) {
+            // 从胶囊回来：留在原来那一侧（之前拖到别侧的，就跟着胶囊走），纵向不动
+            root?.post {
+                val w = card?.width?.takeIf { it > 0 } ?: root?.measuredWidth ?: 0
+                val h = card?.height?.takeIf { it > 0 } ?: root?.measuredHeight ?: 0
+                val margin = (8 * dm.density).toInt()
+                val anchorSide =
+                    if (anchorX >= 0 && anchorX + w / 2 < dm.widthPixels / 2) 0 else 1
+                if (anchorX >= 0 && anchorY >= 0 && anchorSide == side) {
+                    // 同一侧：横向回到卡片上一次的位置，纵向跟着胶囊走
+                    p.x = anchorX
+                    p.y = p.y.coerceIn(0, (dm.heightPixels - h).coerceAtLeast(0))
+                } else {
+                    p.x = if (side == 0) margin else (dm.widthPixels - w - margin).coerceAtLeast(margin)
+                    p.y = p.y.coerceIn(0, (dm.heightPixels - h).coerceAtLeast(0))
+                }
+                if (p.x + w > dm.widthPixels) p.x = (dm.widthPixels - w - margin).coerceAtLeast(0)
+                if (p.x < 0) p.x = 0
+                if (p.y < 0) p.y = 0
+                if (p.y > dm.heightPixels - h) p.y = (dm.heightPixels - h).coerceAtLeast(0)
+                anchorX = p.x
+                anchorY = p.y
+                runCatching { wm?.updateViewLayout(root, p) }
+            }
+        } else {
+            if (anchorX >= 0) p.x = anchorX
+            if (anchorY >= 0) p.y = anchorY
+            root?.post {
+                val w = card?.width?.takeIf { it > 0 } ?: root?.measuredWidth ?: 0
+                val h = card?.height?.takeIf { it > 0 } ?: root?.measuredHeight ?: 0
+                val margin = (8 * dm.density).toInt()
+                if (p.x + w > dm.widthPixels) p.x = (dm.widthPixels - w - margin).coerceAtLeast(0)
+                if (p.x < 0) p.x = 0
+                if (p.y < 0) p.y = 0
+                if (p.y > dm.heightPixels - h) p.y = (dm.heightPixels - h).coerceAtLeast(0)
+                anchorX = p.x
+                anchorY = p.y
+                side = detectSide()
+                runCatching { wm?.updateViewLayout(root, p) }
+            }
         }
     }
 
     private fun toPill() {
-        val c = appCtx ?: return
+        appCtx ?: return
         if (mode == MODE_CARD) {
             anchorX = params?.x ?: anchorX
             anchorY = params?.y ?: anchorY
+            side = detectSide()
         }
+        // 从大面板收起时沿用进入面板前记住的那一侧，不再按面板中心重新猜
         mode = MODE_PILL
         applyMode()
         snapPill()
     }
 
-    /** 胶囊贴边：按当前中心决定贴左还是贴右，留 8dp 边距 */
+    /** 胶囊贴边：按记住的那一侧贴，纵向保持原位置，留 8dp 边距 */
     private fun snapPill() {
         val c = appCtx ?: return
         val p = params ?: return
         val dm = c.resources.displayMetrics
         val margin = (8 * dm.density).toInt()
         root?.post {
-            val w = pill?.width ?: root?.measuredWidth ?: 0
-            val h = pill?.height ?: root?.measuredHeight ?: 0
-            val center = p.x + w / 2
-            p.x = if (center < dm.widthPixels / 2) margin else (dm.widthPixels - w - margin).coerceAtLeast(margin)
+            val w = pill?.width?.takeIf { it > 0 } ?: root?.measuredWidth ?: 0
+            val h = pill?.height?.takeIf { it > 0 } ?: root?.measuredHeight ?: 0
+            p.x = if (side == 0) margin else (dm.widthPixels - w - margin).coerceAtLeast(margin)
             if (p.y < 0) p.y = 0
             if (p.y > dm.heightPixels - h) p.y = (dm.heightPixels - h).coerceAtLeast(0)
             runCatching { wm?.updateViewLayout(root, p) }
@@ -700,6 +744,7 @@ object FloatNow {
                             val sw = dm?.widthPixels ?: 0
                             val edge = (28 * dd).toInt()
                             val w = root?.width ?: 0
+                            if (sw > 0) side = if (p.x + w / 2 < sw / 2) 0 else 1
                             if (sw > 0 && (p.x <= edge || p.x + w >= sw - edge)) {
                                 toPill()
                                 return@lbl true
@@ -709,7 +754,12 @@ object FloatNow {
                                 anchorY = p.y
                             }
                         }
-                        if (mode == MODE_PILL) snapPill()
+                        if (mode == MODE_PILL) {
+                            val sw = root?.resources?.displayMetrics?.widthPixels ?: 0
+                            val w = root?.width ?: 0
+                            if (sw > 0) side = if (p.x + w / 2 < sw / 2) 0 else 1
+                            snapPill()
+                        }
                         runCatching { appCtx?.let { Prefs.setFloatPos(it, p.x, p.y) } }
                     } else {
                         when (mode) {

@@ -93,6 +93,9 @@ class TimelineView @JvmOverloads constructor(
             invalidate()
         }
 
+    /** 这次拖动是不是「已完成任务的复制」（只认复制 / 取消） */
+    private var copyOnly = false
+
     var showNow: Boolean = false
         set(v) {
             field = v
@@ -134,8 +137,14 @@ class TimelineView @JvmOverloads constructor(
     /** 拖动时右侧三个投放框（删除 / 复制 / 待办） */
     var dropZones: (() -> List<DropZone>)? = null
 
-    /** 长按起拖时把按下位置告诉外面（用来在手指处浮出环形菜单） */
-    var onDragBegin: ((Float, Float) -> Unit)? = null
+    /** 长按起拖时把按下位置告诉外面（用来在手指处浮出环形菜单）；第三个参数 = 这是「已完成任务的复制」模式 */
+    var onDragBegin: ((Float, Float, Boolean) -> Unit)? = null
+
+    /** 已完成的块拖进环形菜单的「复制」：复制到第 N 分钟（当天起点的偏移） */
+    var onDoneCopy: ((Block, Int) -> Unit)? = null
+
+    /** 允许长按拖动已完成的块（点了只给「复制 / 取消」两个选项） */
+    var copyDoneEnabled: Boolean = false
 
     /** 位置 → 投放意图，优先于 dropZones 的矩形判定 */
     var zoneAtFn: ((Float, Float) -> Int)? = null
@@ -241,13 +250,14 @@ class TimelineView @JvmOverloads constructor(
         val b = pressed ?: return@Runnable
         mode = 1
         active = b
+        copyOnly = copyDoneEnabled && b.done
         ghostStart = b.startMin
         ghostEnd = b.endMin
         grabOffsetMin = (minuteAtScreenRaw(lastRawY) - b.startMin).coerceAtLeast(0)
         parent?.requestDisallowInterceptTouchEvent(true)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         onDragState?.invoke(true)
-        onDragBegin?.invoke(lastRawX, lastRawY)
+        onDragBegin?.invoke(lastRawX, lastRawY, copyOnly)
         noScrollUntil = System.currentTimeMillis() + 160
         invalidate()
     }
@@ -569,6 +579,8 @@ class TimelineView @JvmOverloads constructor(
         canvas.drawRoundRect(rect, dp(6f), dp(6f), ghostStroke)
 
         val label = when {
+            copyOnly && hoverZone != DropKind.COPY -> "松手取消"
+            copyOnly -> "松手复制到这一段"
             droppingToPending -> "松手放回待办区"
             hoverZone == DropKind.DELETE -> "松手删除"
             hoverZone == DropKind.COPY -> "松手复制一份"
@@ -630,7 +642,7 @@ class TimelineView @JvmOverloads constructor(
                 if (hit != null && editMode && editable) {
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
-                if (hit != null && editable && !hit.second.done) {
+                if (hit != null && editable && (!hit.second.done || copyDoneEnabled)) {
                     if (editMode) {
                         handler.postDelayed(longPress, 380)
                     } else {
@@ -788,6 +800,11 @@ class TimelineView @JvmOverloads constructor(
             android.util.Log.d("YIRI", "commit raw=${e.rawX},${e.rawY} loc=${loc[1]} pad=$padTop hh=$hourHeightPx ghost=$ghostStart zones=${dropZones?.invoke()?.joinToString { "${it.kind}:${it.rect}" }}")
         }
         val zone = zoneAt(e.rawX, e.rawY)
+        // 已完成的块：只认「复制」，其余位置松手一律什么都不做（不移动历史记录）
+        if (copyOnly) {
+            if (zone == DropKind.COPY) onDoneCopy?.invoke(a, ghostStart)
+            return
+        }
         if (zone != DropKind.NONE) {
             onZoneDrop?.invoke(a, zone)
             return
@@ -810,6 +827,7 @@ class TimelineView @JvmOverloads constructor(
         }
         mode = 0
         active = null
+        copyOnly = false
         droppingToPending = false
         hoverZone = DropKind.NONE
         pressed = null

@@ -26,6 +26,15 @@ class RingMenu(c: Context) : View(c) {
             }
         }
 
+    /** 只保留「复制 / 取消」两个相位（拖的是已完成任务时用） */
+    var copyOnly = false
+        set(v) {
+            if (field != v) {
+                field = v
+                invalidate()
+            }
+        }
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -34,13 +43,21 @@ class RingMenu(c: Context) : View(c) {
         color = Color.WHITE
     }
 
-    /** 上、右、下、左，顺时针 */
-    val segs = listOf(
+    /** 完整四相：上、右、下、左，顺时针 */
+    private val segsFull = listOf(
         Triple(DropKind.DELETE, -135f, 90f),
         Triple(DropKind.COPY, -45f, 90f),
         Triple(DropKind.PENDING, 45f, 90f),
         Triple(DropKind.CANCEL, 135f, 90f)
     )
+
+    /** 两相：右半边复制、左半边取消 */
+    private val segsCopy = listOf(
+        Triple(DropKind.COPY, -90f, 180f),
+        Triple(DropKind.CANCEL, 90f, 180f)
+    )
+
+    private fun segs(): List<Triple<Int, Float, Float>> = if (copyOnly) segsCopy else segsFull
 
     private fun colorOf(k: Int) = when (k) {
         DropKind.DELETE -> 0xFFE15B4C.toInt()
@@ -65,14 +82,14 @@ class RingMenu(c: Context) : View(c) {
 
         fill.style = Paint.Style.STROKE
         fill.strokeWidth = band
-        for ((k, st, sw) in segs) {
+        for ((k, st, sw) in segs()) {
             val on = k == hover
             fill.color = colorOf(k)
             fill.alpha = if (on) 240 else 115
             c.drawArc(rect, st, sw - 4f, false, fill)
         }
 
-        for ((k, st, sw) in segs) {
+        for ((k, st, sw) in segs()) {
             val a = Math.toRadians((st + sw / 2).toDouble())
             val tx = cx + (mid * Math.cos(a)).toFloat()
             val ty = cy + (mid * Math.sin(a)).toFloat() + text.textSize / 3f

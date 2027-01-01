@@ -316,7 +316,9 @@ class MainActivity : AppCompatActivity() {
         timeline.onBlockClick = { blockActions(it) }
         timeline.onEmptyLongPress = { minute -> quickCreate(minute) }
         timeline.scrollHost = scroll
-        timeline.onDragBegin = { x, y -> showRing(x, y) }
+        timeline.onDragBegin = { x, y, copyOnly -> showRing(x, y, copyOnly) }
+        timeline.copyDoneEnabled = true
+        timeline.onDoneCopy = { b, min -> copyDoneBlockTo(b, min) }
         timeline.zoneAtFn = { x, y -> dropZoneAt(x, y) }
         timeline.onBlockMove = { b, startMin -> moveBlock(b, startMin) }
         timeline.onBlockResize = { b, s, e -> resizeBlock(b, s, e) }
@@ -2256,6 +2258,10 @@ class MainActivity : AppCompatActivity() {
         if (dist < r.innerPx) return DropKind.CANCEL
         if (dist > r.outerPx) return DropKind.NONE
         val ang = Math.toDegrees(Math.atan2(dy.toDouble(), dx.toDouble()))
+        // 已完成任务的复制模式：右半边复制、左半边取消，没有别的选项
+        if (r.copyOnly) {
+            return if (ang >= -90 && ang < 90) DropKind.COPY else DropKind.CANCEL
+        }
         return when {
             ang >= -45 && ang < 45 -> DropKind.COPY        // 右：复制
             ang >= 45 && ang < 135 -> DropKind.PENDING     // 下：进待办
@@ -2265,8 +2271,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 在手指位置浮出环形菜单（不出屏）；判定用屏幕坐标，摆放用 rootView 内坐标 */
-    private fun showRing(rawX: Float, rawY: Float) {
+    private fun showRing(rawX: Float, rawY: Float, copyOnly: Boolean = false) {
         val r = ensureRing()
+        r.copyOnly = copyOnly
         val half = r.outerPx
         val loc = IntArray(2)
         rootView.getLocationOnScreen(loc)
@@ -2295,6 +2302,7 @@ class MainActivity : AppCompatActivity() {
     private fun hideRing() {
         val r = ring ?: return
         r.hover = DropKind.NONE
+        r.copyOnly = false
         r.animate().cancel()
         r.visibility = View.GONE
     }
@@ -2495,6 +2503,23 @@ class MainActivity : AppCompatActivity() {
     private fun handleBlockZone(b: TimelineView.Block, kind: Int) {
         val t = store.getTask(b.id) ?: return
         handleZone(t, kind)
+    }
+
+    /** 长按拖已完成任务 → 环形菜单的「复制」：在松手那一段新建一条同样的任务（不勾完成） */
+    private fun copyDoneBlockTo(b: TimelineView.Block, startMin: Int) {
+        val t = store.getTask(b.id) ?: return
+        val title = if (Prefs.copySuffix(this) && !t.title.endsWith("（副本）")) t.title + "（副本）" else t.title
+        val s = T.at(day, startMin)
+        val dur = if (t.durMin > 0) t.durMin else (b.endMin - b.startMin).coerceAtLeast(5)
+        val newId = store.addTask(title, t.note, t.prio, s, dur, tag = t.tag)
+        pushUndo("已复制一条") { store.deleteTask(newId, title) }
+        refresh()
+        runCatching { Remind.scheduleAll(this, store) }
+        Toast.makeText(
+            this,
+            "已复制「${t.title}」到 " + T.clockOfMin(startMin).let { String.format("%02d:%02d", it / 60, it % 60) },
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     /** 复制一条同样的任务：普通任务进「自由」区，本体任务复制成同一个象限的新本体 */
@@ -3718,7 +3743,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.8.1", "ver") { about() }
+            addRow(c, "版本", "3.9.0", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
