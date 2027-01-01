@@ -4,10 +4,20 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:paddingStart="@dimen/item_pad_h"
+    android:paddingStart="2dp"
     android:paddingEnd="4dp"
     android:paddingTop="6dp"
     android:paddingBottom="6dp">
+
+    <!-- 最左端就是拖拽把手：按住这里可以拖动任务 -->
+    <TextView
+        android:id="@+id/tvGrip"
+        android:layout_width="26dp"
+        android:layout_height="44dp"
+        android:gravity="center"
+        android:text="≡"
+        android:textSize="15sp"
+        android:textColor="@color/textDim" />
 
     <View
         android:id="@+id/prioBar"
@@ -22,32 +32,15 @@
         android:layout_marginStart="8dp"
         android:orientation="vertical">
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/tvTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <TextView
-                android:id="@+id/tvTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:textColor="@color/text" />
-
-            <TextView
-                android:id="@+id/tvGrip"
-                android:layout_width="34dp"
-                android:layout_height="36dp"
-                android:gravity="center"
-                android:text="⋮⋮"
-                android:textSize="11sp"
-                android:textColor="@color/textDim" />
-        </LinearLayout>
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:textColor="@color/text" />
 
         <LinearLayout
             android:layout_width="match_parent"

@@ -393,6 +393,21 @@ class Store private constructor(appCtx: Context) {
         addRecord("schedule", id, title, System.currentTimeMillis(), "移回待办区")
     }
 
+    /** 批量打标签（多选后一次标记）；tag 传 null 或空白表示清掉标签 */
+    fun tagTasks(ids: List<Long>, tag: String?) {
+        if (ids.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val name = tag?.trim()?.takeIf { it.isNotEmpty() }
+        val cv = ContentValues().apply {
+            if (name == null) putNull("tag") else put("tag", name)
+            put("updated_ms", now)
+        }
+        val holders = ids.joinToString(",") { "?" }
+        val args = ids.map { it.toString() }.toTypedArray()
+        write.update("tasks", cv, "_id IN ($holders)", args)
+        addRecord("tag", ids.first(), "批量标记", now, (name?.let { "#$it" } ?: "清除标签") + " · ${ids.size} 条")
+    }
+
     fun setDone(id: Long, done: Boolean, title: String) {
         val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
@@ -983,9 +998,22 @@ class Store private constructor(appCtx: Context) {
                             uuidToId.remove(uuid)
                             localUpd.remove(localId)
                             removed++
-                        } else {
-                            continue
                         }
+                        // 本地这条改得更晚就不删，但要继续往下走（备忘与墓碑记录还要处理）
+                    }
+
+                    // 同一条墓碑也可能是「备忘被删了」：本地有这条备忘就一起删掉
+                    var memoId = 0L
+                    var memoUpd = 0L
+                    read.rawQuery("SELECT _id, IFNULL(updated_ms,0) FROM memos WHERE uuid = ?", arrayOf(uuid)).use { c ->
+                        if (c.moveToFirst()) {
+                            memoId = c.getLong(0)
+                            memoUpd = c.getLong(1)
+                        }
+                    }
+                    if (memoId > 0L && del >= memoUpd) {
+                        write.delete("memos", "_id = ?", arrayOf(memoId.toString()))
+                        removed++
                     }
                     if (del > (tombMap[uuid] ?: 0L)) {
                         val cv = ContentValues().apply {

@@ -28,6 +28,10 @@ class TodoAdapter(
     /** 分级任务在列表里显示「总任务-子任务」 */
     var titleOf: ((Task) -> String)? = null
 
+    /** 批量选择模式（v3.4）：最左把手让位给选中高亮 */
+    var selMode = false
+    var selIds: Set<Long> = emptySet()
+
     fun submit(list: List<Task>) {
         data.clear()
         data.addAll(list)
@@ -71,6 +75,13 @@ class TodoAdapter(
 
         holder.btnTimer.setOnClickListener { onTimer(t) }
         holder.btnDone.setOnClickListener { onDone(t) }
+
+        // 批量选择时：整行高亮表示选中，拖动把手先收起来
+        val sel = selMode && selIds.contains(t.id)
+        holder.itemView.setBackgroundResource(if (sel) R.drawable.bg_chip_sel else 0)
+        holder.grip.visibility = if (selMode) View.GONE else View.VISIBLE
+        holder.btnTimer.visibility = if (selMode) View.GONE else View.VISIBLE
+        holder.btnDone.visibility = if (selMode) View.GONE else View.VISIBLE
 
         holder.itemView.setOnClickListener { onClick(t) }
 

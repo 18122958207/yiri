@@ -45,6 +45,16 @@ object FloatNow {
     private var subView: TextView? = null
     private var timerRow: LinearLayout? = null
     private var timerText: TextView? = null
+
+    // 展开操作面板（点卡片弹出来，不直接跳 App）
+    private var actionRow: LinearLayout? = null
+    private var btnAct1: TextView? = null
+    private var btnAct2: TextView? = null
+    private var btnAct3: TextView? = null
+    private var expanded = false
+    private var curTaskId = 0L
+    private var curTitle = ""
+    private var curHasTask = false
     private var params: WindowManager.LayoutParams? = null
     private var appCtx: Context? = null
 
@@ -176,6 +186,40 @@ object FloatNow {
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = (4 * d).toInt() })
         card!!.addView(timerRow)
 
+        // 点一下弹出的操作面板：计时 / 完成 / 打开 App
+        actionRow = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(0, (6 * d).toInt(), 0, 0)
+        }
+        fun chip(txt: String, primary: Boolean, onClick: () -> Unit): TextView =
+            TextView(c).apply {
+                text = txt
+                textSize = 11f
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(c, if (primary) R.color.primary else R.color.textDim))
+                background = roundBg(ContextCompat.getColor(c, R.color.panel), 10f * d)
+                setPadding((6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt())
+                setOnClickListener { onClick() }
+            }
+        val a1 = chip("⏱ 计时", true) { actionTimer() }
+        val a2 = chip("✓ 完成", false) { actionDone() }
+        val a3 = chip("↗ 打开", false) { openApp() }
+        btnAct1 = a1; btnAct2 = a2; btnAct3 = a3
+        val lpChip = { mStart: Int ->
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = mStart
+            }
+        }
+        actionRow!!.addView(a1, lpChip(0))
+        actionRow!!.addView(a2, lpChip((5 * d).toInt()))
+        actionRow!!.addView(a3, lpChip((5 * d).toInt()))
+        card!!.addView(actionRow)
+
         titleView = TextView(c).apply {
             setTextColor(ContextCompat.getColor(c, R.color.text))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -261,6 +305,11 @@ object FloatNow {
         subView = null
         timerRow = null
         timerText = null
+        actionRow = null
+        btnAct1 = null
+        btnAct2 = null
+        btnAct3 = null
+        expanded = false
         params = null
         shown = false
     }
@@ -357,7 +406,7 @@ object FloatNow {
                     if (moved) {
                         runCatching { appCtx?.let { Prefs.setFloatPos(it, p.x, p.y) } }
                     } else if (!collapsed) {
-                        openApp()
+                        toggleExpand()
                     }
                     return@setOnTouchListener true
                 }
@@ -376,6 +425,77 @@ object FloatNow {
             c.startActivity(Intent(c, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             })
+        }
+    }
+
+    // ---------- 操作面板 ----------
+
+    private fun toggleExpand() {
+        expanded = !expanded
+        actionRow?.visibility = if (expanded) View.VISIBLE else View.GONE
+        if (expanded) syncActions()
+    }
+
+    private fun collapse() {
+        if (!expanded) return
+        expanded = false
+        actionRow?.visibility = View.GONE
+    }
+
+    /** 按钮文案跟着「有没有任务 / 是不是正在给它计时」变 */
+    private fun syncActions() {
+        val c = appCtx ?: return
+        val a1 = btnAct1 ?: return
+        val a2 = btnAct2 ?: return
+        val a3 = btnAct3 ?: return
+        val active = TimerMan.isActive(c) && TimerMan.taskId(c) == curTaskId && curTaskId > 0
+        when {
+            !curHasTask -> {
+                a1.visibility = View.GONE
+                a2.visibility = View.GONE
+                a3.text = "↗ 打开 App"
+            }
+            active -> {
+                a1.visibility = View.VISIBLE
+                a2.visibility = View.VISIBLE
+                a1.text = if (TimerMan.isPaused(c)) "▶ 继续" else "⏸ 暂停"
+                a2.text = "✓ 完成"
+            }
+            else -> {
+                a1.visibility = View.VISIBLE
+                a2.visibility = View.VISIBLE
+                a1.text = "⏱ 计时"
+                a2.text = "✓ 完成"
+            }
+        }
+    }
+
+    private fun actionTimer() {
+        val c = appCtx ?: return
+        if (!curHasTask || curTaskId <= 0L) return
+        val active = TimerMan.isActive(c) && TimerMan.taskId(c) == curTaskId
+        when {
+            active && TimerMan.isPaused(c) -> TimerMan.resume(c)
+            active -> TimerMan.pause(c)
+            else -> TimerMan.start(c, curTaskId, curTitle)
+        }
+        syncActions()
+        renderTimer()
+        onTimerChanged?.invoke()
+    }
+
+    private fun actionDone() {
+        val c = appCtx ?: return
+        if (!curHasTask || curTaskId <= 0L) return
+        if (TimerMan.isActive(c) && TimerMan.taskId(c) == curTaskId) {
+            TimerMan.stop(c)
+        }
+        Store.of(c).setDone(curTaskId, true, curTitle)
+        collapse()
+        render()
+        onTimerChanged?.invoke()
+        runCatching {
+            android.widget.Toast.makeText(c, "已完成：$curTitle", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -464,6 +584,10 @@ object FloatNow {
             }
         }
 
+        curHasTask = (running ?: next) != null
+        curTaskId = (running ?: next)?.id ?: 0L
+        curTitle = (running ?: next)?.title ?: ""
+        syncActions()
         renderTimer()
 
         tagView?.text = tag
