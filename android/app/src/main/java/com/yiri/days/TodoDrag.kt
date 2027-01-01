@@ -43,6 +43,7 @@ class TodoDrag(
     private var ghostW = 0
     private var ghostH = 0
     private val rootLoc = IntArray(2)
+    private var lastAutoAt = 0L
 
     private fun dp(v: Float): Int = Ui.dp(act, v).toInt()
 
@@ -73,6 +74,8 @@ class TodoDrag(
         ghost = chip
         hoverZone = DropKind.NONE
         onDragState(true)
+        // 起拖瞬间待办区正在收起，scroll 高度还没更新，先别滚，等布局稳定
+        lastAutoAt = System.currentTimeMillis() + 160
         move(rawX, rawY)
         if (root.height > 0) chip.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
     }
@@ -86,15 +89,25 @@ class TodoDrag(
         lp.topMargin = (y - ghostH / 2f).toInt()
         g.layoutParams = lp
 
-        // 只在手指已经进入时间轴区域时，贴近上下边缘才自动滚动
-        if (hitTimeline(rawY)) {
-            val sc = IntArray(2)
-            scroll.getLocationOnScreen(sc)
-            val topEdge = sc[1] + dp(36f)
-            val bottomEdge = sc[1] + scroll.height - dp(36f)
-            when {
-                rawY < topEdge -> scroll.scrollBy(0, -dp(16f))
-                rawY > bottomEdge -> scroll.scrollBy(0, dp(16f))
+        // 只有手指真的在时间轴视口里、并且贴着它的上下边缘才滚。
+        // 这里必须用 scroll 自己的实时高度：刚起拖时待办区才刚收起，
+        // 用旧高度算边缘会让「还没进时间轴」的手势被当成到了底边，一下滑到底。
+        val sc = IntArray(2)
+        scroll.getLocationOnScreen(sc)
+        val vTop = sc[1].toFloat()
+        val vBottom = (sc[1] + scroll.height).toFloat()
+        if (scroll.height > 0 && rawY >= vTop && rawY <= vBottom) {
+            val edge = dp(44f).toFloat()
+            val up = (vTop + edge - rawY) / edge
+            val down = (rawY - (vBottom - edge)) / edge
+            val ratio = max(up, down).coerceIn(0f, 1f)
+            if (ratio > 0f) {
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastAutoAt >= 45) {
+                    lastAutoAt = nowMs
+                    val step = (dp(2f) + dp(6f) * ratio).toInt().coerceAtLeast(1)
+                    scroll.scrollBy(0, if (up > 0f) -step else step)
+                }
             }
         }
 

@@ -213,6 +213,7 @@ class TimelineView @JvmOverloads constructor(
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         onDragState?.invoke(true)
         onDragBegin?.invoke(lastRawX, lastRawY)
+        noScrollUntil = System.currentTimeMillis() + 160
         invalidate()
     }
 
@@ -604,10 +605,12 @@ class TimelineView @JvmOverloads constructor(
     }
 
     private var lastAutoAt = 0L
+    private var noScrollUntil = 0L
 
     /** 拖到上下边缘时慢慢滚：速度按「扎进去多深」线性变化，并且节流，避免一下滚过几个小时 */
     private fun autoScroll(rawX: Float, rawY: Float) {
         val sc = scrollHost ?: return
+        if (System.currentTimeMillis() < noScrollUntil) return
         if (zoneAt(rawX, rawY) != DropKind.NONE) return
         val loc = IntArray(2)
         sc.getLocationOnScreen(loc)
