@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
 
     companion object {
-        const val VERSION = 11
+        const val VERSION = 12
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -44,7 +44,9 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "memo_id INTEGER DEFAULT 0," +
                 "uuid TEXT," +
                 "created_ms INTEGER," +
-                "updated_ms INTEGER)"
+                "updated_ms INTEGER," +
+                "rev INTEGER DEFAULT 0," +
+                "rev_dev TEXT)"
         )
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS sessions(" +
@@ -55,7 +57,9 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "end_ms INTEGER," +
                 "paused_ms INTEGER DEFAULT 0," +
                 "paused_at INTEGER DEFAULT 0," +
-                "uuid TEXT)"
+                "uuid TEXT," +
+                "rev INTEGER DEFAULT 0," +
+                "rev_dev TEXT)"
         )
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS records(" +
@@ -65,7 +69,9 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "title TEXT," +
                 "ts_ms INTEGER," +
                 "detail TEXT," +
-                "uuid TEXT)"
+                "uuid TEXT," +
+                "rev INTEGER DEFAULT 0," +
+                "rev_dev TEXT)"
         )
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS memos(" +
@@ -74,7 +80,9 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
                 "body TEXT," +
                 "created_ms INTEGER," +
                 "updated_ms INTEGER," +
-                "uuid TEXT)"
+                "uuid TEXT," +
+                "rev INTEGER DEFAULT 0," +
+                "rev_dev TEXT)"
         )
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS tombstones(" +
@@ -85,6 +93,14 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_start ON tasks(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_start ON sessions(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_ts ON records(ts_ms)")
+        // v3.10：常用查询的索引，避免每次全表扫
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_quad ON tasks(is_body, quad)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_todo ON tasks(in_todo, done)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_done ON tasks(done)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_body ON tasks(is_body, done)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_task ON sessions(task_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_uuid ON sessions(uuid)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_task ON records(task_id)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -116,25 +132,36 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "yiri.db", null, VERSION) {
             "for_day" to "INTEGER DEFAULT 0", "last_done_ms" to "INTEGER DEFAULT 0",
             "memo_id" to "INTEGER DEFAULT 0",
             "uuid" to "TEXT",
-            "created_ms" to "INTEGER", "updated_ms" to "INTEGER"
+            "created_ms" to "INTEGER", "updated_ms" to "INTEGER",
+            "rev" to "INTEGER DEFAULT 0", "rev_dev" to "TEXT"
         ))
         ensure(db, "memos", mapOf(
             "title" to "TEXT", "body" to "TEXT",
-            "created_ms" to "INTEGER", "updated_ms" to "INTEGER", "uuid" to "TEXT"
+            "created_ms" to "INTEGER", "updated_ms" to "INTEGER", "uuid" to "TEXT",
+            "rev" to "INTEGER DEFAULT 0", "rev_dev" to "TEXT"
         ))
         ensure(db, "sessions", mapOf(
             "task_id" to "INTEGER DEFAULT 0", "title" to "TEXT",
             "start_ms" to "INTEGER", "end_ms" to "INTEGER", "paused_ms" to "INTEGER DEFAULT 0",
-            "paused_at" to "INTEGER DEFAULT 0", "uuid" to "TEXT"
+            "paused_at" to "INTEGER DEFAULT 0", "uuid" to "TEXT",
+            "rev" to "INTEGER DEFAULT 0", "rev_dev" to "TEXT"
         ))
         ensure(db, "records", mapOf(
             "kind" to "TEXT", "task_id" to "INTEGER DEFAULT 0",
             "title" to "TEXT", "ts_ms" to "INTEGER", "detail" to "TEXT",
-            "uuid" to "TEXT"
+            "uuid" to "TEXT", "rev" to "INTEGER DEFAULT 0", "rev_dev" to "TEXT"
         ))
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_start ON tasks(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_start ON sessions(start_ms)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_ts ON records(ts_ms)")
+        // v3.10：常用查询的索引，避免每次全表扫
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_quad ON tasks(is_body, quad)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_todo ON tasks(in_todo, done)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_done ON tasks(done)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_tasks_body ON tasks(is_body, done)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_task ON sessions(task_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_sess_uuid ON sessions(uuid)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_rec_task ON records(task_id)")
     }
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {

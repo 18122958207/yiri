@@ -11,6 +11,10 @@ import java.io.OutputStream
 
 class Store private constructor(appCtx: Context) {
 
+    /** 合并时用的「本地这一行」快照：id / 更新时间 / 修订号 / 写它的设备 */
+    private class LocalRow(val id: Long, val upd: Long, val rev: Long, val dev: String)
+
+
     /** 给蓝牙同步等地方取应用上下文用 */
     val ctx: Context = appCtx.applicationContext
 
@@ -31,6 +35,39 @@ class Store private constructor(appCtx: Context) {
                 write.execSQL("UPDATE $t SET uuid = ? WHERE _id = ?", arrayOf<Any>(T.uuid(), id))
             }
         }
+    }
+
+    // ---------------- 修订号 ----------------
+    // 同步排序不再看「谁的系统时间更晚」（两台时钟差几分钟就会一边完成、一边没完成），
+    // 改成每条记录带一个只增的修订号 rev + 写入它的设备号：比 (rev, 设备号) 的字典序。
+    // 两边各自 +1 后又撞在一起时，设备号大的那份胜出，两台算出来的结果一定一样。
+
+    private fun devId(): String = runCatching { Prefs.deviceTag(ctx) }.getOrDefault("dev")
+
+    /** 本机改了一行：内容更新 + 修订号 +1（按行加，不是整批统一） */
+    private fun upd(table: String, cv: ContentValues, where: String, args: Array<String>?) {
+        write.update(table, cv, where, args)
+        runCatching {
+            val a = ArrayList<Any?>()
+            a.add(devId())
+            args?.forEach { a.add(it) }
+            write.execSQL("UPDATE $table SET rev = IFNULL(rev,0) + 1, rev_dev = ? WHERE $where", a.toTypedArray())
+        }
+    }
+
+    /** 新插入的行：修订号从 1 起 */
+    private fun seeded(cv: ContentValues): ContentValues {
+        cv.put("rev", 1)
+        cv.put("rev_dev", devId())
+        return cv
+    }
+
+    private fun isNewer(
+        inRev: Long, inDev: String, lRev: Long, lDev: String, inUpd: Long, lUpd: Long
+    ): Boolean = when {
+        inRev != lRev -> inRev > lRev
+        inRev > 0L -> inDev > lDev
+        else -> inUpd > lUpd
     }
 
     /** 记一条删除墓碑：同步时另一台才知道这是"删了"，不会当成"它没有"又补回来 */
@@ -226,7 +263,7 @@ class Store private constructor(appCtx: Context) {
             put("updated_ms", now)
             put("uuid", uuid ?: T.uuid())
         }
-        val id = write.insert("tasks", null, cv)
+        val id = write.insert("tasks", null, seeded(cv))
         if (flag == 0) {
             addRecord("create", id, title, now, if (startMs == null) "加入待办" else "安排在 ${T.fmtTime(startMs)}")
         }
@@ -270,14 +307,14 @@ class Store private constructor(appCtx: Context) {
                 put("updated_ms", now)
                 put("uuid", T.uuid())
             }
-            write.insert("memos", null, cv)
+            write.insert("memos", null, seeded(cv))
         } else {
             val cv = ContentValues().apply {
                 put("title", title)
                 put("body", body)
                 put("updated_ms", now)
             }
-            write.update("memos", cv, "_id = ?", arrayOf(id.toString()))
+            upd("memos", cv, "_id = ?", arrayOf(id.toString()))
             addRecord("memo", 0, title, now, "修改备忘录")
             id
         }
@@ -354,7 +391,7 @@ class Store private constructor(appCtx: Context) {
             put("dur_min", t.durMin)
             put("updated_ms", System.currentTimeMillis())
         }
-        write.update("tasks", cv, "_id = ?", arrayOf(t.id.toString()))
+        upd("tasks", cv, "_id = ?", arrayOf(t.id.toString()))
         addRecord("edit", t.id, t.title, System.currentTimeMillis(), "修改为 " + (t.startMs?.let { T.fmtDate(it) + " " + T.fmtTime(it) } ?: "未安排"))
     }
 
@@ -376,7 +413,7 @@ class Store private constructor(appCtx: Context) {
             put("backdated", backdated)
             put("updated_ms", System.currentTimeMillis())
         }
-        write.update("tasks", cv, "_id = ?", arrayOf(id.toString()))
+        upd("tasks", cv, "_id = ?", arrayOf(id.toString()))
         addRecord("schedule", id, title, startMs, "安排到时间轴 ${T.fmtTime(startMs)}")
     }
 
@@ -404,7 +441,7 @@ class Store private constructor(appCtx: Context) {
         }
         val holders = ids.joinToString(",") { "?" }
         val args = ids.map { it.toString() }.toTypedArray()
-        write.update("tasks", cv, "_id IN ($holders)", args)
+        upd("tasks", cv, "_id IN ($holders)", args)
         addRecord("tag", ids.first(), "批量标记", now, (name?.let { "#$it" } ?: "清除标签") + " · ${ids.size} 条")
     }
 
@@ -415,7 +452,7 @@ class Store private constructor(appCtx: Context) {
             if (done) put("done_at", now) else putNull("done_at")
             put("updated_ms", now)
         }
-        write.update("tasks", cv, "_id = ?", arrayOf(id.toString()))
+        upd("tasks", cv, "_id = ?", arrayOf(id.toString()))
         addRecord(if (done) "done" else "undone", id, title, now, if (done) "完成" else "取消完成")
         if (done) {
             // 原任务完成了，它派生出来的红色待办就没必要留着
@@ -449,7 +486,7 @@ class Store private constructor(appCtx: Context) {
             put("backdated", t.backdated)
             put("updated_ms", System.currentTimeMillis())
         }
-        write.update("tasks", cv, "_id = ?", arrayOf(t.id.toString()))
+        upd("tasks", cv, "_id = ?", arrayOf(t.id.toString()))
         addRecord("undo", t.id, t.title, System.currentTimeMillis(), "撤销回原样")
     }
 
@@ -473,9 +510,9 @@ class Store private constructor(appCtx: Context) {
             put("updated_ms", now)
             put("uuid", T.uuid())
         }
-        var id = write.insert("tasks", null, cv(true))
-        if (id < 0) id = write.insert("tasks", null, cv(false))
-        if (id < 0) id = write.insert("tasks", null, cv(false))
+        var id = write.insert("tasks", null, seeded(cv(true)))
+        if (id < 0) id = write.insert("tasks", null, seeded(cv(false)))
+        if (id < 0) id = write.insert("tasks", null, seeded(cv(false)))
         addRecord("undo", id, t.title, now, "撤销删除")
         return id
     }
@@ -501,7 +538,7 @@ class Store private constructor(appCtx: Context) {
             if (done) put("done_at", now) else putNull("done_at")
             put("updated_ms", now)
         }
-        write.update("tasks", cv, "_id = ?", arrayOf(id.toString()))
+        upd("tasks", cv, "_id = ?", arrayOf(id.toString()))
         if (cascade) {
             val kids = childrenOf(id)
             kids.forEach { setDoneCascade(it.id, done, true) }
@@ -599,7 +636,7 @@ class Store private constructor(appCtx: Context) {
             put("paused_at", 0)
             put("uuid", T.uuid())
         }
-        return write.insert("sessions", null, cv)
+        return write.insert("sessions", null, seeded(cv))
     }
 
     fun endSession(id: Long, startMs: Long, elapsedMs: Long, pausedMs: Long) {
@@ -608,7 +645,7 @@ class Store private constructor(appCtx: Context) {
             put("end_ms", startMs + elapsedMs)
             put("paused_ms", pausedMs)
         }
-        write.update("sessions", cv, "_id = ?", arrayOf(id.toString()))
+        upd("sessions", cv, "_id = ?", arrayOf(id.toString()))
     }
 
     /** 所有还没收尾的计时（可以同时有多条：不同任务并行、或同一任务分多段） */
@@ -639,7 +676,7 @@ class Store private constructor(appCtx: Context) {
     fun pauseSession(id: Long) {
         val s = sessionById(id) ?: return
         if (!s.running || s.pausedAt > 0) return
-        write.update(
+        upd(
             "sessions",
             ContentValues().apply { put("paused_at", System.currentTimeMillis()) },
             "_id = ?", arrayOf(id.toString())
@@ -650,7 +687,7 @@ class Store private constructor(appCtx: Context) {
         val s = sessionById(id) ?: return
         if (!s.running || s.pausedAt <= 0) return
         val add = (System.currentTimeMillis() - s.pausedAt).coerceAtLeast(0L)
-        write.update(
+        upd(
             "sessions",
             ContentValues().apply {
                 put("paused_ms", s.pausedMs + add)
@@ -672,7 +709,7 @@ class Store private constructor(appCtx: Context) {
             put("paused_at", 0)
             put("uuid", java.util.UUID.randomUUID().toString())
         }
-        return runCatching { write.insert("sessions", null, v) }.getOrDefault(0L)
+        return runCatching { write.insert("sessions", null, seeded(v)) }.getOrDefault(0L)
     }
 
     /** 一日页右栏「调整记录」：标题、开始、结束一起改 */
@@ -682,7 +719,7 @@ class Store private constructor(appCtx: Context) {
             put("start_ms", startMs)
             if (endMs == null) putNull("end_ms") else put("end_ms", endMs)
         }
-        runCatching { write.update("sessions", cv, "_id = ?", arrayOf(id.toString())) }
+        runCatching { upd("sessions", cv, "_id = ?", arrayOf(id.toString())) }
     }
 
     /** 撤销删除记录：连 uuid 一起塞回去，同步时才不会被当成新记录 */
@@ -696,7 +733,7 @@ class Store private constructor(appCtx: Context) {
             put("paused_at", s.pausedAt)
             put("uuid", java.util.UUID.randomUUID().toString())
         }
-        return runCatching { write.insert("sessions", null, v) }.getOrDefault(0L)
+        return runCatching { write.insert("sessions", null, seeded(v)) }.getOrDefault(0L)
     }
 
     fun closeSession(id: Long): Long {
@@ -705,7 +742,33 @@ class Store private constructor(appCtx: Context) {
         val now = System.currentTimeMillis()
         val paused = s.pausedMs + if (s.pausedAt > 0) (now - s.pausedAt).coerceAtLeast(0L) else 0L
         val net = (now - s.startMs - paused).coerceAtLeast(0L)
-        write.update(
+        // 跨零点：一段计时切开成两段，前一天那截留在昨天、后一截算在今天，一日页统计才不会串天
+        val cut = T.dayStart(now)
+        if (s.startMs < cut && now > cut) {
+            val before = (cut - s.startMs).coerceAtLeast(0L)
+            val p1 = paused.coerceAtMost(before)
+            upd(
+                "sessions",
+                ContentValues().apply {
+                    put("end_ms", cut)
+                    put("paused_ms", p1)
+                    put("paused_at", 0)
+                },
+                "_id = ?", arrayOf(id.toString())
+            )
+            val v = ContentValues().apply {
+                put("task_id", s.taskId)
+                put("title", s.title)
+                put("start_ms", cut)
+                put("end_ms", now)
+                put("paused_ms", (paused - p1).coerceAtLeast(0L))
+                put("paused_at", 0)
+                put("uuid", T.uuid())
+            }
+            runCatching { write.insert("sessions", null, seeded(v)) }
+            return net
+        }
+        upd(
             "sessions",
             ContentValues().apply {
                 put("end_ms", now)
@@ -761,7 +824,7 @@ class Store private constructor(appCtx: Context) {
             put("start_ms", startMs)
             if (endMs == null) putNull("end_ms") else put("end_ms", endMs)
         }
-        write.update("sessions", cv, "_id = ?", arrayOf(id.toString()))
+        upd("sessions", cv, "_id = ?", arrayOf(id.toString()))
     }
 
     fun deleteSession(id: Long) {
@@ -810,7 +873,7 @@ class Store private constructor(appCtx: Context) {
             put("detail", detail)
             put("uuid", T.uuid())
         }
-        write.insert("records", null, cv)
+        write.insert("records", null, seeded(cv))
     }
 
     fun recordsOfDay(dayStart: Long): List<Rec> {
@@ -837,7 +900,7 @@ class Store private constructor(appCtx: Context) {
 
     fun updateRecordTime(id: Long, ts: Long) {
         val cv = ContentValues().apply { put("ts_ms", ts) }
-        write.update("records", cv, "_id = ?", arrayOf(id.toString()))
+        upd("records", cv, "_id = ?", arrayOf(id.toString()))
     }
 
     fun deleteRecord(id: Long) {
@@ -1002,6 +1065,8 @@ class Store private constructor(appCtx: Context) {
                     putCol(c, "dur_min")
                     put("done", c.getInt(c.getColumnIndexOrThrow("done")) == 1)
                     putCol(c, "done_at")
+                    putCol(c, "rev")
+                    putCol(c, "rev_dev")
                     putCol(c, "flag")
                     putCol(c, "src_id")
                     putCol(c, "resched")
@@ -1039,6 +1104,8 @@ class Store private constructor(appCtx: Context) {
                     put("paused_at", c.getColumnIndex("paused_at").let { if (it >= 0) c.getLong(it) else 0L })
                     put("uuid", c.getString(c.getColumnIndexOrThrow("uuid")) ?: "")
                     put("task_uuid", uuidMap[c.getLong(c.getColumnIndexOrThrow("task_id"))] ?: "")
+                    putCol(c, "rev")
+                    putCol(c, "rev_dev")
                 })
             }
         }
@@ -1056,6 +1123,8 @@ class Store private constructor(appCtx: Context) {
                     put("detail", c.getString(c.getColumnIndexOrThrow("detail")) ?: JSONObject.NULL)
                     put("uuid", c.getString(c.getColumnIndexOrThrow("uuid")) ?: "")
                     put("task_uuid", uuidMap[c.getLong(c.getColumnIndexOrThrow("task_id"))] ?: "")
+                    putCol(c, "rev")
+                    putCol(c, "rev_dev")
                 })
             }
         }
@@ -1071,6 +1140,8 @@ class Store private constructor(appCtx: Context) {
                     putCol(c, "body")
                     putCol(c, "created_ms")
                     putCol(c, "updated_ms")
+                    putCol(c, "rev")
+                    putCol(c, "rev_dev")
                 })
             }
         }
@@ -1112,16 +1183,20 @@ class Store private constructor(appCtx: Context) {
             while (c.moveToNext()) uuidToId[c.getString(1) ?: ""] = c.getLong(0)
         }
         val localUpd = HashMap<Long, Long>()
+        val localRev = HashMap<Long, Long>()
+        val localDev = HashMap<Long, String>()
         val localDoneAt = HashMap<Long, Long>()
         val localLastDone = HashMap<Long, Long>()
         read.rawQuery(
-            "SELECT _id, updated_ms, IFNULL(done_at,0), IFNULL(last_done_ms,0) FROM tasks", null
+            "SELECT _id, updated_ms, IFNULL(done_at,0), IFNULL(last_done_ms,0), IFNULL(rev,0), IFNULL(rev_dev,'') FROM tasks", null
         ).use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 localUpd[id] = c.getLong(1)
                 localDoneAt[id] = c.getLong(2)
                 localLastDone[id] = c.getLong(3)
+                localRev[id] = c.getLong(4)
+                localDev[id] = c.getString(5) ?: ""
             }
         }
         val tombMap = HashMap<String, Long>()
@@ -1203,21 +1278,33 @@ class Store private constructor(appCtx: Context) {
                 val tomb = tombMap[uuid] ?: 0L
                 if (tomb > 0 && incUpd <= tomb) continue
                 val localId = uuidToId[uuid]
+                val inRev = o.optLong("rev", 0L)
+                val inDev = o.optString("rev_dev", "")
                 if (localId == null) {
                     val cv = taskCv(o)
                     cv.put("uuid", uuid)
                     cv.put("src_id", 0)
                     cv.put("parent_id", 0)
                     cv.put("origin_id", 0)
+                    cv.put("rev", inRev)
+                    cv.put("rev_dev", inDev)
                     val newId = write.insert("tasks", null, cv)
                     if (newId > 0) {
                         uuidToId[uuid] = newId
                         localUpd[newId] = incUpd
+                        localRev[newId] = inRev
+                        localDev[newId] = inDev
                         added++
                     }
-                } else if (incUpd > (localUpd[localId] ?: 0L)) {
-                    write.update("tasks", taskCv(o), "_id = ?", arrayOf(localId.toString()))
+                } else if (isNewer(inRev, inDev, localRev[localId] ?: 0L, localDev[localId] ?: "", incUpd, localUpd[localId] ?: 0L)) {
+                    val cv = taskCv(o).apply {
+                        put("rev", inRev)
+                        put("rev_dev", inDev)
+                    }
+                    write.update("tasks", cv, "_id = ?", arrayOf(localId.toString()))
                     localUpd[localId] = incUpd
+                    localRev[localId] = inRev
+                    localDev[localId] = inDev
                     localDoneAt[localId] = o.optLong("done_at", 0L)
                     localLastDone[localId] = o.optLong("last_done_ms", 0L)
                     updated++
@@ -1264,11 +1351,14 @@ class Store private constructor(appCtx: Context) {
             }
 
             // 备忘录：同 uuid 取更新；对方删掉的按墓碑删
-            val memoLocal = HashMap<String, Pair<Long, Long>>()  // uuid -> (id, updated_ms)
-            read.rawQuery("SELECT _id, uuid, IFNULL(updated_ms,0) FROM memos", null).use { c ->
+            val memoLocal = HashMap<String, LocalRow>()   // uuid -> 本地这条备忘
+            read.rawQuery(
+                "SELECT _id, uuid, IFNULL(updated_ms,0), IFNULL(rev,0), IFNULL(rev_dev,'') FROM memos", null
+            ).use { c ->
                 while (c.moveToNext()) {
                     val u = c.getString(1) ?: ""
-                    if (u.isNotBlank()) memoLocal[u] = c.getLong(0) to c.getLong(2)
+                    if (u.isNotBlank()) memoLocal[u] =
+                        LocalRow(c.getLong(0), c.getLong(2), c.getLong(3), c.getString(4) ?: "")
                 }
             }
             val memosIn = root.optJSONArray("memos") ?: JSONArray()
@@ -1280,18 +1370,22 @@ class Store private constructor(appCtx: Context) {
                 val tomb = tombMap[uuid] ?: 0L
                 if (tomb > 0 && incUpd <= tomb) continue
                 val local = memoLocal[uuid]
+                val inRev = o.optLong("rev", 0L)
+                val inDev = o.optString("rev_dev", "")
                 val cv = ContentValues().apply {
                     put("title", o.optString("title", ""))
                     put("body", o.optString("body", ""))
                     put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
                     put("updated_ms", incUpd)
                     put("uuid", uuid)
+                    put("rev", inRev)
+                    put("rev_dev", inDev)
                 }
                 if (local == null) {
                     write.insert("memos", null, cv)
                     added++
-                } else if (incUpd > local.second) {
-                    write.update("memos", cv, "_id = ?", arrayOf(local.first.toString()))
+                } else if (isNewer(inRev, inDev, local.rev, local.dev, incUpd, local.upd)) {
+                    write.update("memos", cv, "_id = ?", arrayOf(local.id.toString()))
                     updated++
                 }
             }
@@ -1301,30 +1395,32 @@ class Store private constructor(appCtx: Context) {
                 val o = sessions.getJSONObject(i)
                 val uuid = o.optString("uuid", "")
                 if (uuid.isBlank()) continue
-                if ((tombMap[uuid] ?: 0L) > 0L) continue   // 这条已经被删过，别再补回来
+                if ((tombMap[uuid] ?: 0L) > 0L) continue   // 删过的别再补回来
                 val tid = uuidToId[o.optString("task_uuid", "")] ?: 0L
+                val inRev = o.optLong("rev", 0L)
+                val inDev = o.optString("rev_dev", "")
+                // 0 不是合法时间戳：老版本导出的进行中计时会写成 0，这里当「未结束」
+                val incEnd = if (o.isNull("end_ms")) null else o.optLong("end_ms", 0L).takeIf { it > 0L }
+                val incPausedAt = o.optLong("paused_at", 0)
+                val incPausedMs = o.optLong("paused_ms", 0)
+                val incStart = o.optLong("start_ms", 0)
                 var exists = false
+                var lRev = 0L
+                var lDev = ""
                 var localEnd: Long? = null
                 var localPausedAt = 0L
-                var localPausedMs = 0L
-                var localStart = 0L
                 read.rawQuery(
-                    "SELECT end_ms, IFNULL(paused_at,0), IFNULL(paused_ms,0), IFNULL(start_ms,0) FROM sessions WHERE uuid = ?",
+                    "SELECT end_ms, IFNULL(paused_at,0), IFNULL(rev,0), IFNULL(rev_dev,'') FROM sessions WHERE uuid = ?",
                     arrayOf(uuid)
                 ).use { c ->
                     if (c.moveToFirst()) {
                         exists = true
                         if (!c.isNull(0)) localEnd = c.getLong(0).takeIf { it > 0L }
                         localPausedAt = c.getLong(1)
-                        localPausedMs = c.getLong(2)
-                        localStart = c.getLong(3)
+                        lRev = c.getLong(2)
+                        lDev = c.getString(3) ?: ""
                     }
                 }
-                // 0 不是合法时间戳：老版本导出的进行中计时会写成 0，这里一并当「未结束」
-                val incEnd = if (o.isNull("end_ms")) null else o.optLong("end_ms", 0L).takeIf { it > 0L }
-                val incPausedAt = o.optLong("paused_at", 0)
-                val incPausedMs = o.optLong("paused_ms", 0)
-                val incStart = o.optLong("start_ms", 0)
                 if (!exists) {
                     val cv = ContentValues().apply {
                         put("task_id", tid)
@@ -1334,40 +1430,37 @@ class Store private constructor(appCtx: Context) {
                         put("paused_ms", incPausedMs)
                         put("paused_at", incPausedAt)
                         put("uuid", uuid)
+                        put("rev", inRev)
+                        put("rev_dev", inDev)
                     }
                     write.insert("sessions", null, cv)
                     added++
-                } else if (localEnd == null && incEnd != null) {
-                    // 对方已经收尾：跟着关掉，暂停时间以对方的为准
+                    continue
+                }
+                // 谁新以 (rev, 设备号) 为准；两边都还没有修订号（老数据）时才用原来的推断
+                val apply = when {
+                    inRev != lRev -> inRev > lRev
+                    inRev > 0L -> inDev > lDev
+                    inRev == 0L && lRev == 0L ->
+                        (localEnd == null && incEnd != null) ||
+                            (localEnd == null && incEnd == null &&
+                                incPausedAt != localPausedAt &&
+                                (incPausedAt > localPausedAt || (incPausedAt == 0L && incPausedMs == 0L)))
+                    else -> false
+                }
+                if (apply) {
                     val cv = ContentValues().apply {
                         put("task_id", tid)
-                        put("end_ms", incEnd)
+                        put("title", o.optString("title", ""))
+                        put("start_ms", incStart)
+                        if (incEnd == null) putNull("end_ms") else put("end_ms", incEnd)
                         put("paused_ms", incPausedMs)
-                        put("paused_at", 0)
+                        put("paused_at", incPausedAt)
+                        put("rev", inRev)
+                        put("rev_dev", inDev)
                     }
                     write.update("sessions", cv, "uuid = ?", arrayOf(uuid))
                     updated++
-                } else if (localEnd == null && incEnd == null) {
-                    // 两边都还在跑：谁最近「暂停/继续」过就以谁为准（暂停状态要跨设备一致）
-                    if (incPausedAt != localPausedAt && incPausedAt > 0L && incPausedAt > localPausedAt) {
-                        write.update(
-                            "sessions",
-                            ContentValues().apply {
-                                put("paused_at", incPausedAt)
-                                put("paused_ms", incPausedMs)
-                            },
-                            "uuid = ?", arrayOf(uuid)
-                        )
-                        updated++
-                    } else if (incPausedAt == 0L && localPausedAt > 0L && incPausedMs == 0L) {
-                        // 对方那侧没有暂停记录，说明它一直在跑：清掉本地的暂停
-                        write.update(
-                            "sessions",
-                            ContentValues().apply { put("paused_at", 0); put("paused_ms", incPausedMs) },
-                            "uuid = ?", arrayOf(uuid)
-                        )
-                        updated++
-                    }
                 }
             }
 
@@ -1399,6 +1492,44 @@ class Store private constructor(appCtx: Context) {
             write.endTransaction()
         }
         return "同步完成：新增 $added 条，更新 $updated 条" + if (removed > 0) "，删除 $removed 条" else ""
+    }
+
+    // ---------------- 本机自动备份 ----------------
+
+    /** 备份放在应用私有目录，最多留 7 天，每天一份 */
+    fun backupDir(): java.io.File = java.io.File(ctx.filesDir, "backup").apply { mkdirs() }
+
+    private fun backupName(day: Long): String = "yiri-" + T.dateOf(day).toString() + ".json"
+
+    fun backups(): List<java.io.File> {
+        val dir = backupDir()
+        val arr = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
+        return arr.sortedByDescending { it.name }
+    }
+
+    /** 今天还没备份过就写一份，并把超过 7 份的老备份删掉；返回写了没有 */
+    fun autoBackup(): Boolean {
+        val day = T.dayStart(System.currentTimeMillis())
+        val f = java.io.File(backupDir(), backupName(day))
+        if (f.exists() && f.length() > 0) return false
+        runCatching {
+            val tmp = java.io.File(backupDir(), f.name + ".part")
+            java.io.FileOutputStream(tmp).use { out -> exportJson(out); out.flush() }
+            if (!tmp.renameTo(f)) {
+                tmp.copyTo(f, overwrite = true)
+                tmp.delete()
+            }
+        }
+        backups().drop(7).forEach { runCatching { it.delete() } }
+        return f.exists()
+    }
+
+    fun restoreBackup(f: java.io.File): String {
+        val r = f.inputStream().use { importJson(it) }
+        // 恢复到某天的旧状态后，比备份更晚的墓碑会让"删掉的东西"永远补不回来，这里一并清掉，
+        // 代价只是这段时间内删除的记录可能被另一台同步回来一次。
+        runCatching { write.execSQL("DELETE FROM tombstones WHERE deleted_ms > ?", arrayOf<Any>(f.lastModified())) }
+        return r
     }
 
     fun importJson(input: InputStream): String {
@@ -1473,6 +1604,13 @@ class Store private constructor(appCtx: Context) {
             db.endTransaction()
         }
     }
+
+    /** 今天那条还没完成的「临时」任务（悬浮窗空档计时用） */
+    fun findTempTask(dayStart: Long, title: String): Task? =
+        query(
+            "SELECT * FROM tasks WHERE title = ? AND quad = 3 AND done = 0 AND start_ms IS NULL AND created_ms >= ? ORDER BY _id DESC LIMIT 1",
+            arrayOf(title, dayStart.toString())
+        ).firstOrNull()
 
     fun statsOfDay(dayStart: Long): Triple<Int, Int, Long> {
         val tasks = tasksOfDay(dayStart)

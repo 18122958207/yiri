@@ -113,7 +113,7 @@ object FloatNow {
         override fun run() {
             tickCount++
             runCatching { renderTimer() }.onFailure { android.util.Log.e("FloatNow", "renderTimer " + it) }
-            if (tickCount % 15 == 0) runCatching { render() }.onFailure { android.util.Log.e("FloatNow", "render " + it) }
+            if (tickCount % 30 == 0) runCatching { render() }.onFailure { android.util.Log.e("FloatNow", "render " + it) }
             handler.postDelayed(this, 1000)
         }
     }
@@ -951,7 +951,7 @@ object FloatNow {
     }
 
     private fun titleOf(c: Context, id: Long): String =
-        Store.of(c).allTasks().firstOrNull { it.id == id }?.title ?: "临时"
+        runCatching { Store.of(c).getTask(id)?.title }.getOrNull() ?: "临时"
 
     /**
      * 空档（今天没有正在做 / 接下来要做的）时用的「临时」任务：
@@ -964,10 +964,7 @@ object FloatNow {
             TimerMan.list(c).firstOrNull { it.taskId > 0L }?.let { return it.taskId }
         }
         val day = T.dayStart(System.currentTimeMillis())
-        st.allTasks().filter {
-            it.title == TEMP_TITLE && it.quad == 3 && !it.done &&
-                it.startMs == null && it.createdMs >= day
-        }.maxByOrNull { it.id }?.let { return it.id }
+        st.findTempTask(day, TEMP_TITLE)?.let { return it.id }
         return runCatching {
             st.addTask(
                 title = TEMP_TITLE,

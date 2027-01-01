@@ -266,6 +266,11 @@ class WatchActivity : AppCompatActivity() {
 
         val sv = ScrollView(this)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // 抬手就能看：今天专注多久 + 一键开始下一个
+        val focus = runCatching { store.statsOfDay(day).third }.getOrDefault(0L)
+        val next = list.firstOrNull { !it.done && !TimerMan.isRunning(this, it.id) && (it.startMs ?: 0L) >= now }
+            ?: list.firstOrNull { !it.done && !TimerMan.isRunning(this, it.id) }
+        inner.addView(focusBar(focus, next), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         sv.addView(inner)
         list.forEach { t ->
             inner.addView(taskRow(t, now), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
@@ -273,6 +278,36 @@ class WatchActivity : AppCompatActivity() {
         pageTasks.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
 
         refreshTiming()
+    }
+
+    /** 顶部一条：左边专注总时长，右边「▶ 下一个」点了直接开计时 */
+    private fun focusBar(focusMs: Long, next: Task?): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = round(0xFF141B26.toInt(), 12)
+        }
+        row.addView(TextView(this).apply {
+            text = "专注 " + if (focusMs < 60_000L) "0 分" else ((focusMs / 60_000L).toString() + " 分")
+            setTextColor(0xFF7C838F.toInt())
+            textSize = 10f
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val btn = TextView(this).apply {
+            val name = next?.title ?: "无任务"
+            text = "▶ " + if (name.length > 6) name.take(6) + "…" else name
+            setTextColor(if (next == null) 0xFF4A5260.toInt() else 0xFF7FB2FF.toInt())
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        btn.setOnClickListener {
+            val t = next ?: return@setOnClickListener
+            toggleTimer(t)
+        }
+        row.addView(btn, LinearLayout.LayoutParams(-2, -2))
+        return row
     }
 
     private fun taskRow(t: Task, now: Long): View {

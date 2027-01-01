@@ -243,6 +243,11 @@ class MainActivity : AppCompatActivity() {
         store = Store.of(this)
         T.startHour = Prefs.dayStartHour(this)
         day = T.dayStart(System.currentTimeMillis())
+        // 每天第一次打开先留一份本机备份（留 7 天），同步出错时不至于没得救
+        Thread {
+            runCatching { store.autoBackup() }
+        }.start()
+        maybeGuide()
         setContentView(R.layout.activity_main)
         Remind.ensureChannel(this)
 
@@ -3709,6 +3714,19 @@ class MainActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
+            addRow(c, "提醒提前量", Prefs.leadLabel(this), "remind_lead") {
+                val labels = arrayOf("关", "提前 3 分钟", "提前 5 分钟", "提前 10 分钟", "提前 15 分钟")
+                val vals = intArrayOf(0, 3, 5, 10, 15)
+                AlertDialog.Builder(this)
+                    .setTitle("到点前多久提醒")
+                    .setItems(labels) { _, which ->
+                        Prefs.setRemindLead(this, vals[which])
+                        runCatching { Remind.scheduleAll(this, store) }
+                        safeBuildSettings()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
             addRow(c, "一天的起始时间", Prefs.dayStartLabel(this), "day_start") {
                 val labels = (0..12).map { String.format(java.util.Locale.US, "%02d:00", it) }.toTypedArray()
                 AlertDialog.Builder(this)
@@ -3728,6 +3746,16 @@ class MainActivity : AppCompatActivity() {
 
         addSection("数据")
         addCard().also { c ->
+            addRow(c, "本机自动备份", "每天一份 · 留 7 天", "auto_bak") { showBackups() }
+            addRow(c, "立刻备份一份", "", "bak_now") {
+                Thread {
+                    runCatching {
+                        val f = java.io.File(store.backupDir(), "yiri-manual-" + System.currentTimeMillis() + ".json")
+                        java.io.FileOutputStream(f).use { out -> store.exportJson(out); out.flush() }
+                    }
+                    runOnUiThread { Toast.makeText(this, "已备份到本机", Toast.LENGTH_SHORT).show() }
+                }.start()
+            }
             addRow(c, "导出备份（JSON）", "", "export") {
                 exportLauncher.launch("yiri-backup-${T.dateOf(System.currentTimeMillis())}.json")
             }
@@ -3738,7 +3766,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.9.3", "ver") { about() }
+            addRow(c, "版本", "3.10.0", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
@@ -4077,6 +4105,57 @@ class MainActivity : AppCompatActivity() {
                 Prefs.setNightMode(this, which)
             }
             .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 从本机备份恢复：列出最近几份，点哪份覆盖恢复哪份 */
+    private fun showBackups() {
+        val list = store.backups()
+        if (list.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("本机备份")
+                .setMessage("还没有备份。每次打开 App 会自动备份一份，最多留 7 天。")
+                .setPositiveButton("知道了", null)
+                .show()
+            return
+        }
+        val names = list.map { f ->
+            val kb = (f.length() / 1024).coerceAtLeast(1)
+            f.name.replace(".json", "") + "  ·  $kb KB"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("从本机备份恢复")
+            .setItems(names) { _, which ->
+                val f = list[which]
+                AlertDialog.Builder(this)
+                    .setTitle("恢复 " + f.name)
+                    .setMessage("会用这份备份覆盖当前全部数据，确定继续？")
+                    .setPositiveButton("恢复") { _, _ ->
+                        val r = runCatching { store.restoreBackup(f) }.getOrNull()
+                        refresh(); safeBuildSettings()
+                        Toast.makeText(this, r ?: "恢复失败", Toast.LENGTH_LONG).show()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 首次打开（或大改动后第一次）给一次手势说明，只弹一次 */
+    private fun maybeGuide() {
+        if (Prefs.flag(this, "seen_guide")) return
+        Prefs.setFlag(this, "seen_guide", true)
+        val msg = "\n待办：长按任务条最左端拖动，拖到右方圈圈上松手\n" +
+            "　· 上＝删除　右＝复制　下＝放回待办　左＝取消\n\n" +
+            "时间轴：拖动任务改时间；已完成的任务可长按拖动复制到待办\n\n" +
+            "悬浮窗（卡片态）：按住 0.75 秒后卡片锁住，上滑＝完成、下滑＝开始/结束计时\n" +
+            "　滑太远＝不操作；拖到屏幕中间松手＝打开 App 并定位当前任务\n\n" +
+            "所有「完成」都要再确认一次，误触不会把任务结掉"
+        AlertDialog.Builder(this)
+            .setTitle("几处手势")
+            .setMessage(msg)
+            .setPositiveButton("开始用", null)
             .show()
     }
 

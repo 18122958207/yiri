@@ -91,6 +91,20 @@ object Prefs {
 
     fun positionLabel(c: Context): String = if (bottomOnTop(c)) "待办区在前" else "时间轴在前"
 
+    /** 通用的「只弹一次」标记 */
+    fun flag(c: Context, key: String): Boolean = sp(c).getBoolean(key, false)
+
+    fun setFlag(c: Context, key: String, v: Boolean) = sp(c).edit().putBoolean(key, v).apply()
+
+    /** 提前几分钟提醒：0 = 不提前，只到点提醒 */
+    fun remindLead(c: Context): Int = sp(c).getInt("remind_lead", 5).coerceIn(0, 60)
+
+    fun setRemindLead(c: Context, m: Int) {
+        sp(c).edit().putInt("remind_lead", m.coerceIn(0, 60)).apply()
+    }
+
+    fun leadLabel(c: Context): String = remindLead(c).let { if (it <= 0) "关" else "提前 $it 分钟" }
+
     fun remindOn(c: Context): Boolean = sp(c).getBoolean("remind", true)
 
     fun setRemindOn(c: Context, on: Boolean) {

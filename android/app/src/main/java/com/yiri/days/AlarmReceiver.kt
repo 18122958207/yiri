@@ -12,6 +12,15 @@ class AlarmReceiver : BroadcastReceiver() {
         if (!Prefs.remindOn(ctx)) return
         val t = Store.of(ctx).getTask(id) ?: return
         if (t.done || t.startMs == null) return
-        Remind.showDue(ctx, t.id, t.title)
+        // 已经在计时就别打扰（提前提醒同理）
+        if (TimerMan.isRunning(ctx, t.id)) return
+        val lead = intent.getIntExtra("lead", 0)
+        if (lead > 0) {
+            val left = (((t.startMs!! - System.currentTimeMillis()) + 59_999L) / 60_000L).toInt()
+            if (left > lead + 1) return   // 任务被往后挪了，这条提前提醒已经过期
+            Remind.showLead(ctx, t.id, t.title, left.coerceAtLeast(0))
+        } else {
+            Remind.showDue(ctx, t.id, t.title)
+        }
     }
 }
