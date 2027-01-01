@@ -51,11 +51,10 @@ class MainActivity : AppCompatActivity() {
     internal var lanStatusView: TextView? = null
     internal var btPending: (() -> Unit)? = null
     internal lateinit var adapter: TodoAdapter
+    /** 左下「今日待办」用的列表适配器：和自由区同一套交互（点/长按/计时/完成/拖动） */
+    internal lateinit var todayAdapter: TodoAdapter
     internal lateinit var rv: RecyclerView
     internal lateinit var rvPlan: RecyclerView
-    internal lateinit var planAdapter: PlanAdapter
-    internal lateinit var groupAdapter: PlanGroupAdapter
-    internal lateinit var btnPlanMode: TextView
     internal var planModeApplied: Boolean? = null
     internal lateinit var btnEdit: TextView
     internal lateinit var btnNow: TextView
@@ -329,34 +328,14 @@ class MainActivity : AppCompatActivity() {
         runCatching { todoDrag.prepare() }
         runCatching { ensureRing() }
 
-        adapter = TodoAdapter(
-            onClick = { t ->
-                if (selMode) toggleSel(t)
-                else TaskDialog.show(this, store, t, day, ::onDataChanged, onLocateMemo = ::locateMemo)
-            },
-            onLongClick = { t -> todoMenu(t) },
-            onTimer = { t -> startTimerFor(t) },
-            onDone = { t -> completeTask(t) },
-            dragHandler = object : DragHandler {
-                override fun onDown(v: View, t: Task, rawX: Float, rawY: Float) {
-                    showDropUi(true)
-                    showRing(rawX, rawY)
-                    todoDrag.begin(t, rawX, rawY)
-                }
-                override fun onMove(rawX: Float, rawY: Float) = todoDrag.move(rawX, rawY)
-                override fun onUp(rawX: Float, rawY: Float) = todoDrag.end(rawX, rawY)
-                override fun onCancel() = todoDrag.cancel()
-            }
-        )
+        adapter = newTodoAdapter(true)
         adapter.titleOf = { t -> pathTitle(t) }
         rv.layoutManager = LinearLayoutManager(this)
         rv.adapter = adapter
-        planAdapter = PlanAdapter({ t -> taskActions(t) }, { t -> locateTask(t) })
-        planAdapter.titleOf = { t -> pathTitle(t) }
-        groupAdapter = PlanGroupAdapter({ t -> taskActions(t) }, { t -> locateTask(t) })
-        groupAdapter.titleOf = { t -> pathTitle(t) }
+        todayAdapter = newTodoAdapter(false)
+        todayAdapter.titleOf = { t -> pathTitle(t) }
         rvPlan.layoutManager = LinearLayoutManager(this)
-        rvPlan.adapter = planAdapter
+        rvPlan.adapter = todayAdapter
 
         timeline.onBlockClick = { blockActions(it) }
         timeline.onEmptyLongPress = { minute -> quickCreate(minute) }
@@ -451,7 +430,7 @@ class MainActivity : AppCompatActivity() {
             } else if (dp == "todo") {
                 handler.postDelayed({
                     switchPage(Page.TODO)
-                    dayView = 1
+                    dayView = 2
                     applyDayView()
                     refreshTodo()
                 }, 700)
@@ -562,18 +541,6 @@ class MainActivity : AppCompatActivity() {
         rvPlan = findViewById(R.id.rvPlan)
         tvPlanTitle = findViewById(R.id.tvPlanTitle)
         tvPlanEmpty = findViewById(R.id.tvPlanEmpty)
-        btnPlanMode = findViewById(R.id.btnPlanMode)
-        btnPlanMode.setOnClickListener {
-            val toGrouped = !Prefs.planGrouped(this)
-            Prefs.setPlanGrouped(this, toGrouped)
-            planModeApplied = null
-            refresh()
-            Toast.makeText(
-                this,
-                if (toGrouped) "已安排区按标签分类" else "已安排区按时间排序",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
         rv = findViewById(R.id.rvTodo)
         pageTodo = findViewById(R.id.pageTodo)
         pageReview = findViewById(R.id.pageReview)
@@ -598,19 +565,16 @@ class MainActivity : AppCompatActivity() {
             )
         }
         findViewById<View>(R.id.btnViewDay).setOnClickListener { dayView = 0; applyDayView(); refreshTodo() }
-        findViewById<View>(R.id.btnViewWeek).setOnClickListener { dayView = 1; applyDayView(); refreshTodo() }
-        findViewById<View>(R.id.btnViewMonth).setOnClickListener { dayView = 2; applyDayView(); refreshTodo() }
-        findViewById<View>(R.id.btnPlanScope).setOnClickListener {
-            planScope = if (planScope == 0) 1 else 0
-            refreshTodo()
-        }
+        findViewById<View>(R.id.btnView3).setOnClickListener { dayView = 1; applyDayView(); refreshTodo() }
+        findViewById<View>(R.id.btnViewWeek).setOnClickListener { dayView = 2; applyDayView(); refreshTodo() }
+        findViewById<View>(R.id.btnViewMonth).setOnClickListener { dayView = 3; applyDayView(); refreshTodo() }
         findViewById<WeekView>(R.id.weekView).onPickDay = { d ->
             day = T.dayStart(d); dayView = 0; applyDayView(); refresh()
         }
         findViewById<MonthView>(R.id.monthView).onPickDay = { d ->
             day = T.dayStart(d); dayView = 0; applyDayView(); refresh()
         }
-        findViewById<View>(R.id.btnCopy).setOnClickListener { copyToNextDay() }
+        findViewById<View>(R.id.btnCopy).setOnClickListener { showPlanStatsPanel() }
         findViewById<View>(R.id.btnMore).setOnClickListener { showMore(it) }
         btnEdit = findViewById(R.id.btnEdit)
         btnEdit.setOnClickListener {
@@ -904,6 +868,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- 刷新 ----------------
+
+    /** 待办列表适配器：自由区和今日待办共用同一套交互（点击、长按菜单、计时、完成、拖到时间轴/投放框） */
+    internal fun newTodoAdapter(allowSel: Boolean): TodoAdapter = TodoAdapter(
+        onClick = { t ->
+            if (allowSel && selMode) toggleSel(t)
+            else TaskDialog.show(this, store, t, day, ::onDataChanged, onLocateMemo = ::locateMemo)
+        },
+        onLongClick = { t -> todoMenu(t) },
+        onTimer = { t -> startTimerFor(t) },
+        onDone = { t -> completeTask(t) },
+        dragHandler = object : DragHandler {
+            override fun onDown(v: View, t: Task, rawX: Float, rawY: Float) {
+                showDropUi(true)
+                showRing(rawX, rawY)
+                todoDrag.begin(t, rawX, rawY)
+            }
+            override fun onMove(rawX: Float, rawY: Float) = todoDrag.move(rawX, rawY)
+            override fun onUp(rawX: Float, rawY: Float) = todoDrag.end(rawX, rawY)
+            override fun onCancel() = todoDrag.cancel()
+        }
+    )
 
     internal fun onDataChanged() {
         refresh()
@@ -1458,11 +1443,8 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "「${t.title}」已放回待办区", Toast.LENGTH_SHORT).show()
     }
 
-    /** 待办页时间轴当前视图：0 日 / 1 周 / 2 月 */
+    /** 待办页时间轴当前视图：0 日 / 1 三日 / 2 周 / 3 月 */
     internal var dayView = 0
-
-    /** 待办页左下卡片：0 已安排 / 1 今日待办 */
-    internal var planScope = 0
 
     internal var lastGoDayAt = 0L
 

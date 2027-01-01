@@ -528,8 +528,9 @@ internal fun MainActivity.goDay(delta: Long) {
         if (now - lastGoDayAt < 450) return
         lastGoDayAt = now
         day = when (dayView) {
-            1 -> T.addDays(day, delta * 7)
-            2 -> {
+            1 -> T.addDays(day, delta * 3)
+            2 -> T.addDays(day, delta * 7)
+            3 -> {
                 val d = T.dateOf(day)
                 T.dayStartOf(d.plusMonths(delta))
             }
@@ -930,15 +931,7 @@ internal fun MainActivity.showMore(anchor: View) {
     }
 
 internal fun MainActivity.copyToNextDay() {
-        val target = T.addDays(day, 1)
-        val n = store.copyDay(day, target)
-        refresh()
-        Remind.scheduleAll(this, store)
-        Toast.makeText(
-            this,
-            if (n == 0) "这一天还没有日程可复制" else "已把 $n 项日程复制到 ${T.fmtDate(target)}",
-            Toast.LENGTH_SHORT
-        ).show()
+        copyDayWithPicker(day, T.addDays(day, 1))
     }
 
 internal fun MainActivity.copyFromPast() {
@@ -951,10 +944,36 @@ internal fun MainActivity.copyFromPast() {
         AlertDialog.Builder(this)
             .setTitle("把哪一天的日程复制到 ${T.fmtDate(day)}？")
             .setItems(labels) { _, which ->
-                val n = store.copyDay(days[which].first, day)
+                copyDayWithPicker(days[which].first, day)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+/** 复制日程前先挑：把来源那天排了时间的任务列出来，默认全选，可逐条勾掉（v3.17.1） */
+internal fun MainActivity.copyDayWithPicker(fromDay: Long, toDay: Long) {
+        val src = store.tasksOfDay(fromDay).filter { it.startMs != null }
+        if (src.isEmpty()) {
+            Toast.makeText(this, "这一天还没有日程可复制", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = src.map {
+            T.fmtTime(it.startMs ?: 0L) + "  " + it.title + (if (it.done) "（已完成）" else "")
+        }.toTypedArray()
+        val checked = BooleanArray(src.size) { true }
+        AlertDialog.Builder(this)
+            .setTitle("选择要复制到 ${T.fmtDate(toDay)} 的日程")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("复制") { _, _ ->
+                val ids = src.indices.filter { checked[it] }.map { src[it].id }.toSet()
+                if (ids.isEmpty()) {
+                    Toast.makeText(this, "没有勾选日程", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val n = store.copyDaySelected(fromDay, toDay, ids)
                 refresh()
                 Remind.scheduleAll(this, store)
-                Toast.makeText(this, "已复制 $n 项", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "已复制 $n 项到 ${T.fmtDate(toDay)}", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("取消", null)
             .show()

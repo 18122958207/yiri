@@ -4,6 +4,8 @@ import com.yiri.days.MainActivity.Page
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -54,34 +56,12 @@ internal fun MainActivity.refreshTodo() {
         tvTodoTitle.text = "自由 ${pending.size}"
         tvTodoEmpty.visibility = if (pending.isEmpty()) View.VISIBLE else View.GONE
 
-        if (planScope == 1) {
-            // 今日待办：安排了今天、还没定时间的活儿
-            val td = store.todayTodo(day)
-            rvPlan.adapter = planAdapter
-            planAdapter.submit(td)
-            tvPlanTitle.text = "今日待办 ${td.size}"
-            findViewById<TextView>(R.id.btnPlanScope).text = "今日"
-            btnPlanMode.visibility = View.GONE
-            tvPlanEmpty.text = "今天没有不定时的待办"
-            tvPlanEmpty.visibility = if (td.isEmpty()) View.VISIBLE else View.GONE
-        } else {
-            val plan = store.scheduledOfDay(day)
-            val grouped = Prefs.planGrouped(this)
-            findViewById<TextView>(R.id.btnPlanScope).text = "已安排"
-            btnPlanMode.visibility = View.VISIBLE
-            tvPlanEmpty.text = "时间轴还空着"
-            btnPlanMode.text = if (grouped) "时间" else "分类"
-            val want = if (grouped) groupAdapter else planAdapter
-            if (rvPlan.adapter !== want) rvPlan.adapter = want
-            if (grouped) {
-                groupAdapter.submit(plan)
-                tvPlanTitle.text = "已安排 ${plan.size}"
-            } else {
-                planAdapter.submit(plan)
-                tvPlanTitle.text = "已安排 ${plan.size}"
-            }
-            tvPlanEmpty.visibility = if (plan.isEmpty()) View.VISIBLE else View.GONE
-        }
+        // 左下卡片：只有「今日待办」（安排了今天、还没定时间的活），交互和自由区一致
+        val td = store.todayTodo(day)
+        todayAdapter.submit(td)
+        tvPlanTitle.text = "今日待办 ${td.size}"
+        tvPlanEmpty.text = "今天没有不定时的待办"
+        tvPlanEmpty.visibility = if (td.isEmpty()) View.VISIBLE else View.GONE
         applyDayView()
 
         // 过去时段也能排（补记），时间轴不再限制落点
@@ -461,28 +441,251 @@ internal fun MainActivity.todoMenu(t: Task) {
 
     // ---------------- 一日回看 ----------------
 
-/** 待办页时间轴：日 / 周 / 月 三视图切换（标题行固定在三栏顶部，不随内容走） */
+/** 待办页时间轴：日 / 三 / 周 / 月 四视图切换（标签在时间轴框内左上角） */
 internal fun MainActivity.applyDayView() {
     val dim = ContextCompat.getColor(this, R.color.textDim)
     val accent = Prefs.accentColor(this)
     findViewById<View>(R.id.scroll).visibility = if (dayView == 0) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.scrollWeek).visibility = if (dayView == 1) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.monthView).visibility = if (dayView == 2) View.VISIBLE else View.GONE
-    listOf(R.id.btnCopy, R.id.btnNow, R.id.btnEdit).forEach {
+    findViewById<View>(R.id.scrollWeek).visibility =
+        if (dayView == 1 || dayView == 2) View.VISIBLE else View.GONE
+    findViewById<View>(R.id.monthView).visibility = if (dayView == 3) View.VISIBLE else View.GONE
+    // 回到现在 / 编辑 只对日视图有意义
+    listOf(R.id.btnNow, R.id.btnEdit).forEach {
         findViewById<View>(it).visibility = if (dayView == 0) View.VISIBLE else View.GONE
     }
     listOf(
-        R.id.btnViewDay to 0, R.id.btnViewWeek to 1, R.id.btnViewMonth to 2
+        R.id.btnViewDay to 0, R.id.btnView3 to 1, R.id.btnViewWeek to 2, R.id.btnViewMonth to 3
     ).forEach { (id, i) ->
-        findViewById<TextView>(id).setTextColor(if (dayView == i) accent else dim)
+        val tv = findViewById<TextView>(id)
+        tv.setTextColor(if (dayView == i) accent else dim)
+        if (dayView == i) {
+            tv.background = ContextCompat.getDrawable(this, R.drawable.bg_chip_sel)
+        } else {
+            tv.background = ContextCompat.getDrawable(this, R.drawable.bg_chip)
+        }
     }
-    if (dayView == 1) {
+    if (dayView == 1 || dayView == 2) {
         val wv = findViewById<WeekView>(R.id.weekView)
+        wv.span = if (dayView == 1) 3 else 7
         wv.dataOf = { d -> store.tasksOfDay(d) }
         wv.setDay(day)
-    } else if (dayView == 2) {
+    } else if (dayView == 3) {
         val mv = findViewById<MonthView>(R.id.monthView)
         mv.dataOf = { d -> store.tasksOfDay(d) }
         mv.setDay(day)
     }
+}
+
+// ---------------- 时间轴右上角：已安排 · 统计（透明浮层） ----------------
+
+private var planPanelDlg: android.app.Dialog? = null
+
+private fun withAlpha(color: Int, alpha: Int): Int =
+    (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
+
+/**
+ * 原来左下卡片的「已安排（按时间 / 按分类）」和「统计」挪到这里：
+ * 点时间轴右上角的「已安排 · 统计」，无蒙层弹出一个半透明面板，点外面就收。
+ */
+internal fun MainActivity.showPlanStatsPanel() {
+    planPanelDlg?.dismiss()
+    val ctx = this
+    val d = resources.displayMetrics.density
+    fun dp(v: Int): Int = (v * d).toInt()
+    val dim = ContextCompat.getColor(ctx, R.color.textDim)
+    val textColor = ContextCompat.getColor(ctx, R.color.text)
+    val accent = Prefs.accentColor(ctx)
+
+    val dlg = android.app.Dialog(ctx)
+    dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+    dlg.setCanceledOnTouchOutside(true)
+    val panel = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setColor(withAlpha(ContextCompat.getColor(ctx, R.color.panel), 230))
+            setStroke(dp(1), withAlpha(ContextCompat.getColor(ctx, R.color.line), 140))
+        }
+        elevation = dp(8).toFloat()
+    }
+
+    fun textRow(label: String, value: String): View {
+        val l = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        val tv = TextView(ctx).apply {
+            text = label
+            textSize = 11.5f
+            setTextColor(textColor)
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val tv2 = TextView(ctx).apply {
+            text = value
+            textSize = 11f
+            setTextColor(dim)
+            isSingleLine = true
+        }
+        l.addView(tv)
+        l.addView(tv2)
+        return l
+    }
+
+    fun taskRow(t: Task): View {
+        val l = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(5), 0, dp(5))
+        }
+        val time = TextView(ctx).apply {
+            text = T.fmtTime(t.startMs ?: 0L)
+            textSize = 11f
+            setTextColor(if (t.done) dim else accent)
+            layoutParams = LinearLayout.LayoutParams(dp(42), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val name = TextView(ctx).apply {
+            text = pathTitle(t)
+            textSize = 12.5f
+            setTextColor(if (t.done) dim else textColor)
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val mark = TextView(ctx).apply {
+            text = if (t.done) "✓" else ""
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(ctx, R.color.doneGreen))
+        }
+        l.addView(time)
+        l.addView(name)
+        l.addView(mark)
+        l.setOnClickListener {
+            dlg.dismiss()
+            taskActions(t)
+        }
+        return l
+    }
+
+    fun header(labels: String): View = TextView(ctx).apply {
+        text = labels
+        textSize = 11f
+        setTextColor(accent)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(0, dp(8), 0, dp(4))
+    }
+
+    fun build() {
+        panel.removeAllViews()
+        val plan = store.scheduledOfDay(day)
+        val grouped = Prefs.planGrouped(ctx)
+
+        // 标题行：已安排 N 项 + 按分类 / 按时间 切换 + 关闭
+        val head = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(TextView(ctx).apply {
+            text = "已安排 ${plan.size}"
+            textSize = 14.5f
+            setTextColor(textColor)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        head.addView(TextView(ctx).apply {
+            text = if (grouped) "按时间" else "按分类"
+            textSize = 10.5f
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = ContextCompat.getDrawable(ctx, R.drawable.bg_chip)
+            setTextColor(accent)
+            setOnClickListener {
+                Prefs.setPlanGrouped(ctx, !grouped)
+                planModeApplied = null
+                build()
+            }
+        })
+        head.addView(TextView(ctx).apply {
+            text = "✕"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(dim)
+            setPadding(dp(10), dp(2), dp(2), dp(2))
+            setOnClickListener { dlg.dismiss() }
+        })
+        panel.addView(head)
+
+        // 已安排列表
+        val listBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        if (plan.isEmpty()) {
+            listBox.addView(TextView(ctx).apply {
+                text = "时间轴还空着"
+                textSize = 11.5f
+                setTextColor(dim)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(16), 0, dp(16))
+            })
+        } else if (grouped) {
+            plan.groupBy { it.tag?.trim()?.takeIf { s -> s.isNotEmpty() } ?: "未分类" }.forEach { (tag, list) ->
+                listBox.addView(TextView(ctx).apply {
+                    text = "#$tag · ${list.size} 项"
+                    textSize = 11f
+                    setTextColor(dim)
+                    setPadding(0, dp(6), 0, dp(2))
+                })
+                list.forEach { listBox.addView(taskRow(it)) }
+            }
+        } else {
+            plan.forEach { listBox.addView(taskRow(it)) }
+        }
+        val sv = ScrollView(ctx).apply {
+            addView(listBox)
+            isVerticalScrollBarEnabled = false
+        }
+        panel.addView(
+            sv,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (plan.size > 6) dp(220) else ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        // 统计
+        panel.addView(header("统计"))
+        val tasks = store.tasksOfDay(day)
+        val doneN = tasks.count { it.done }
+        val focus = runCatching { store.statsOfDay(day).third }.getOrDefault(0L)
+        panel.addView(textRow("计划 ${tasks.size} 项 · 完成 $doneN 项", "专注 " + T.fmtDurCn(focus)))
+        val byTag = plan.groupBy { it.tag?.trim()?.takeIf { s -> s.isNotEmpty() } ?: "未分类" }
+        byTag.entries.sortedByDescending { it.value.size }.take(4).forEach { e ->
+            val durMs = e.value.filter { it.startMs != null }.sumOf { it.durMin.toLong() * 60000L }
+            panel.addView(textRow("  #${e.key}  ${e.value.size} 项", T.fmtDurCn(durMs)))
+        }
+        if (plan.isEmpty() && tasks.isEmpty()) {
+            panel.addView(TextView(ctx).apply {
+                text = "这一天还没有安排"
+                textSize = 11f
+                setTextColor(dim)
+            })
+        }
+    }
+
+    build()
+    dlg.setContentView(panel)
+    dlg.show()
+    dlg.window?.apply {
+        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        attributes = attributes.apply {
+            gravity = Gravity.TOP or Gravity.END
+            dimAmount = 0f
+            x = dp(6)
+            y = dp(40)
+            width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+            height = android.view.WindowManager.LayoutParams.WRAP_CONTENT
+        }
+    }
+    planPanelDlg = dlg
 }

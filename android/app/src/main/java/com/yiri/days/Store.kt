@@ -668,8 +668,14 @@ class Store private constructor(appCtx: Context) {
     }
 
     fun moveToPending(id: Long, title: String) {
-        write.execSQL("UPDATE tasks SET start_ms = NULL, updated_ms = ? WHERE _id = ?",
-            arrayOf<Any>(System.currentTimeMillis(), id))
+        // 从时间轴挪回待办的，默认落自由区（for_day 清零）；
+        // 周期任务生成的实例保留 for_day，免得当天再被补生成一张重复的
+        write.execSQL(
+            "UPDATE tasks SET start_ms = NULL, " +
+                "for_day = CASE WHEN origin_id > 0 AND origin_id IN (SELECT _id FROM tasks WHERE cycle > 0) " +
+                "THEN for_day ELSE 0 END, updated_ms = ? WHERE _id = ?",
+            arrayOf<Any>(System.currentTimeMillis(), id)
+        )
         addRecord("schedule", id, title, System.currentTimeMillis(), "移回待办区")
     }
 
@@ -1542,8 +1548,14 @@ class Store private constructor(appCtx: Context) {
     }
 
     fun copyDay(fromDay: Long, toDay: Long): Int {
+        val ids = tasksOfDay(fromDay).filter { it.startMs != null }.map { it.id }.toSet()
+        return copyDaySelected(fromDay, toDay, ids)
+    }
+
+    /** 只复制选中的那些日程（v3.17.1 起「复制日程」可勾选） */
+    fun copyDaySelected(fromDay: Long, toDay: Long, onlyIds: Set<Long>): Int {
         val diff = T.dateOf(toDay).toEpochDay() - T.dateOf(fromDay).toEpochDay()
-        val src = tasksOfDay(fromDay).filter { it.startMs != null }
+        val src = tasksOfDay(fromDay).filter { it.startMs != null && (onlyIds.isEmpty() || it.id in onlyIds) }
         src.forEach { t ->
             addTask(t.title, t.note, t.prio, t.startMs!! + diff * T.DAY, t.durMin, tag = t.tag)
         }

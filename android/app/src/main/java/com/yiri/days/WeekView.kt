@@ -21,7 +21,10 @@ class WeekView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     var dataOf: ((Long) -> List<Task>)? = null
     var onPickDay: ((Long) -> Unit)? = null
 
-    private var weekStart: Long = 0L
+    /** 一次显示几天：3 = 三日视图，7 = 周视图（课表） */
+    var span: Int = 7
+
+    private var startDay: Long = 0L
     private val padTop = dp(26f)
     private val hourH = dp(30f)
     private val labelW = dp(26f)
@@ -37,8 +40,13 @@ class WeekView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
 
     fun setDay(dayMs: Long) {
         val d = T.dayStart(dayMs)
-        val dow = T.dateOf(d).dayOfWeek.value // 1=周一
-        weekStart = T.addDays(d, -(dow - 1).toLong())
+        startDay = if (span <= 3) {
+            // 三日视图：当前日期就是最左边这一列
+            d
+        } else {
+            val dow = T.dateOf(d).dayOfWeek.value // 1=周一
+            T.addDays(d, -(dow - 1).toLong())
+        }
         requestLayout()
         invalidate()
     }
@@ -56,15 +64,16 @@ class WeekView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
-        val colW = (w - labelW) / 7f
+        val n = span.coerceAtLeast(1)
+        val colW = (w - labelW) / n
         val today = T.dayStart(System.currentTimeMillis())
         val accent = Prefs.accentColor(context)
         val dim = ContextCompat.getColor(context, R.color.textDim)
         val text = ContextCompat.getColor(context, R.color.text)
 
         // 表头：周几 + 日期；今天高亮
-        for (i in 0 until 7) {
-            val d = T.addDays(weekStart, i.toLong())
+        for (i in 0 until n) {
+            val d = T.addDays(startDay, i.toLong())
             val x = labelW + colW * i
             val isToday = d == today
             if (isToday) {
@@ -92,15 +101,15 @@ class WeekView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
                 canvas.drawText(String.format("%02d", h), dp(2f), y + dp(8f), pText)
             }
         }
-        for (i in 0..7) {
+        for (i in 0..n) {
             val x = labelW + colW * i
             canvas.drawLine(x, padTop, x, height.toFloat(), pLine)
         }
 
         // 任务块
         val dataOf = dataOf ?: return
-        for (i in 0 until 7) {
-            val d = T.addDays(weekStart, i.toLong())
+        for (i in 0 until n) {
+            val d = T.addDays(startDay, i.toLong())
             val x = labelW + colW * i + dp(1f)
             val list = runCatching { dataOf(d) }.getOrDefault(emptyList())
             list.forEach { t ->
@@ -131,9 +140,10 @@ class WeekView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_UP) {
-            val colW = (width - labelW) / 7f
-            val i = ((event.x - labelW) / colW).toInt().coerceIn(0, 6)
-            onPickDay?.invoke(T.addDays(weekStart, i.toLong()))
+            val n = span.coerceAtLeast(1)
+            val colW = (width - labelW) / n
+            val i = ((event.x - labelW) / colW).toInt().coerceIn(0, n - 1)
+            onPickDay?.invoke(T.addDays(startDay, i.toLong()))
             return true
         }
         return true

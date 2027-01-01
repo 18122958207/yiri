@@ -149,7 +149,7 @@ private fun MainActivity.taskRow(t: Task, level: Int, hasKids: Boolean): View {
 
     // √
     val btnDone = TextView(this)
-    btnDone.text = "√"
+    btnDone.text = "✓"
     btnDone.textSize = 12f
     btnDone.gravity = Gravity.CENTER
     btnDone.setTextColor(if (t.done) Color.WHITE else ContextCompat.getColor(this, R.color.doneGreen))

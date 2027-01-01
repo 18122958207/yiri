@@ -252,28 +252,46 @@
                 android:paddingStart="@dimen/split_pad"
                 android:paddingEnd="@dimen/split_pad">
 
+                <FrameLayout
+                    android:id="@+id/boxTimeline"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginBottom="6dp">
+
                     <LinearLayout
-                        android:layout_width="match_parent"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:gravity="end"
-                        android:layout_marginBottom="4dp"
+                        android:layout_gravity="top|start"
+                        android:layout_margin="6dp"
                         android:orientation="horizontal">
 
                         <TextView
                             android:id="@+id/btnViewDay"
-                            android:layout_width="30dp"
+                            android:layout_width="28dp"
                             android:layout_height="22dp"
                             android:gravity="center"
-                            android:background="@drawable/bg_chip"
+                            android:background="@drawable/bg_chip_sel"
                             android:text="日"
                             android:textSize="10sp"
                             android:textColor="@color/primary" />
 
                         <TextView
-                            android:id="@+id/btnViewWeek"
-                            android:layout_width="30dp"
+                            android:id="@+id/btnView3"
+                            android:layout_width="28dp"
                             android:layout_height="22dp"
-                            android:layout_marginStart="4dp"
+                            android:layout_marginStart="3dp"
+                            android:gravity="center"
+                            android:background="@drawable/bg_chip"
+                            android:text="三"
+                            android:textSize="10sp"
+                            android:textColor="@color/textDim" />
+
+                        <TextView
+                            android:id="@+id/btnViewWeek"
+                            android:layout_width="28dp"
+                            android:layout_height="22dp"
+                            android:layout_marginStart="3dp"
                             android:gravity="center"
                             android:background="@drawable/bg_chip"
                             android:text="周"
@@ -282,22 +300,15 @@
 
                         <TextView
                             android:id="@+id/btnViewMonth"
-                            android:layout_width="30dp"
+                            android:layout_width="28dp"
                             android:layout_height="22dp"
-                            android:layout_marginStart="4dp"
+                            android:layout_marginStart="3dp"
                             android:gravity="center"
                             android:background="@drawable/bg_chip"
                             android:text="月"
                             android:textSize="10sp"
                             android:textColor="@color/textDim" />
                     </LinearLayout>
-
-                <FrameLayout
-                    android:id="@+id/boxTimeline"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:layout_marginBottom="6dp">
 
                     <ScrollView
                         android:id="@+id/scroll"
@@ -346,10 +357,9 @@
                         android:paddingEnd="10dp"
                         android:gravity="center"
                         android:background="@drawable/bg_chip"
-                        android:text="复制→明天"
+                        android:text="已安排 · 统计"
                         android:textSize="10sp"
-                        android:textColor="@color/primary"
-                        android:visibility="gone" />
+                        android:textColor="@color/primary" />
 
                     <LinearLayout
                         android:layout_width="wrap_content"
@@ -395,7 +405,7 @@
                     android:layout_weight="1"
                     android:orientation="horizontal">
 
-                    <!-- 左：已安排 -->
+                    <!-- 左：今日待办 -->
                     <LinearLayout
                         android:id="@+id/cardPlan"
                         android:layout_width="0dp"
@@ -419,37 +429,10 @@
                                 android:layout_weight="1"
                                 android:singleLine="true"
                                 android:ellipsize="end"
-                                android:text="已安排"
+                                android:text="今日待办"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
                                 android:textColor="@color/text" />
-
-                            <TextView
-                                android:id="@+id/btnPlanScope"
-                                android:layout_width="wrap_content"
-                                android:layout_height="22dp"
-                                android:layout_marginEnd="4dp"
-                                android:gravity="center"
-                                android:paddingStart="8dp"
-                                android:paddingEnd="8dp"
-                                android:background="@drawable/bg_chip"
-                                android:text="已安排"
-                                android:textSize="10sp"
-                                android:textColor="@color/primary" />
-
-                            <TextView
-                                android:id="@+id/btnPlanMode"
-                                android:layout_width="wrap_content"
-                                android:layout_height="22dp"
-                                android:layout_marginEnd="4dp"
-                                android:gravity="center"
-                                android:paddingStart="8dp"
-                                android:paddingEnd="8dp"
-                                android:background="@drawable/bg_chip"
-                                android:text="分类"
-                                android:textSize="10sp"
-                                android:textColor="@color/primary" />
-
 
                         </LinearLayout>
 
@@ -472,7 +455,7 @@
                                 android:gravity="center"
                                 android:paddingStart="8dp"
                                 android:paddingEnd="8dp"
-                                android:text="时间轴还空着"
+                                android:text="今天没有不定时的待办"
                                 android:textSize="11sp"
                                 android:textColor="@color/textDim" />
                         </FrameLayout>
