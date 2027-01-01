@@ -82,6 +82,14 @@ class TimelineView @JvmOverloads constructor(
 
     var scrollHost: ScrollView? = null
 
+    /** 编辑模式：此时才能长按拖动 / 拉上下边缘；平时点一下只看详情 */
+    var editMode: Boolean = false
+        set(v) {
+            field = v
+            if (!v) resetDrag()
+            invalidate()
+        }
+
     /** 待办区的屏幕矩形；拖到这里松手就放回待办 */
     var pendingRect: android.graphics.Rect? = null
 
@@ -176,6 +184,8 @@ class TimelineView @JvmOverloads constructor(
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         invalidate()
     }
+
+    fun isDragging(): Boolean = mode != 0
 
     private fun dp(v: Float): Float = v * resources.displayMetrics.density
 
@@ -276,7 +286,8 @@ class TimelineView @JvmOverloads constructor(
         for (h in 0..24) {
             val y = yOf(h * 60)
             canvas.drawText(
-                String.format(java.util.Locale.US, "%02d:00", h % 24).let { if (h == 24) "" else it },
+                String.format(java.util.Locale.US, "%02d:00", (T.startHour + h) % 24)
+                    .let { if (h == 24) "" else it },
                 dp(4f), y + dp(4f), labelPaint
             )
             if (h < 24) canvas.drawLine(left, y, right, y, gridPaint)
@@ -375,7 +386,7 @@ class TimelineView @JvmOverloads constructor(
             canvas.drawLine(textLeft, ly, min(rect.right - dp(6f), textLeft + titlePaint.measureText(text)), ly, p)
         }
 
-        if (editable && !b.done && rect.height() > dp(30f) && rect.width() > dp(64f)) {
+        if (editMode && editable && !b.done && rect.height() > dp(30f) && rect.width() > dp(64f)) {
             handlePaint.color = darker(blockPaint.color, 0.72f)
             handlePaint.alpha = 150
             val inset = dp(18f)
@@ -433,7 +444,11 @@ class TimelineView @JvmOverloads constructor(
                 mode = 0
                 pendingResize = 0
                 active = null
-                if (hit != null && editable && !hit.second.done) {
+                // 编辑模式按在块上：先别让外层 ScrollView 把手势抢去当滚动
+                if (hit != null && editMode && editable) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (hit != null && editMode && editable && !hit.second.done) {
                     val (rect, b) = hit
                     val topDist = e.y - rect.top
                     val botDist = rect.bottom - e.y
@@ -492,6 +507,7 @@ class TimelineView @JvmOverloads constructor(
                 pressed = null
                 pressedRect = null
                 pendingResize = 0
+                parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
 

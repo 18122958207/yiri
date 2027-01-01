@@ -83,6 +83,22 @@ object Prefs {
         sp(c).edit().putBoolean("remind", on).apply()
     }
 
+    /** 逾期任务是否自动在待办区生成红色同名项 */
+    fun overdueAuto(c: Context): Boolean = sp(c).getBoolean("overdue_auto", true)
+
+    fun setOverdueAuto(c: Context, on: Boolean) {
+        sp(c).edit().putBoolean("overdue_auto", on).apply()
+    }
+
+    /** 一天从几点开始（0–12），默认 0 点 */
+    fun dayStartHour(c: Context): Int = sp(c).getInt("day_start", 0)
+
+    fun setDayStartHour(c: Context, h: Int) {
+        sp(c).edit().putInt("day_start", h).apply()
+    }
+
+    fun dayStartLabel(c: Context): String = String.format(java.util.Locale.US, "%02d:00", dayStartHour(c))
+
     fun applyNight(c: Context) {
         AppCompatDelegate.setDefaultNightMode(
             when (nightMode(c)) {

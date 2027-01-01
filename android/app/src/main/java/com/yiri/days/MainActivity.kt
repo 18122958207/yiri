@@ -44,6 +44,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rv: RecyclerView
     private lateinit var rvPlan: RecyclerView
     private lateinit var planAdapter: PlanAdapter
+    private lateinit var btnEdit: TextView
+    private var editOn = false
     private lateinit var tvPlanTitle: TextView
     private lateinit var tvPlanEmpty: TextView
 
@@ -134,6 +136,7 @@ class MainActivity : AppCompatActivity() {
         Prefs.applyNight(this)
         super.onCreate(savedInstanceState)
         store = Store.of(this)
+        T.startHour = Prefs.dayStartHour(this)
         day = T.dayStart(System.currentTimeMillis())
         setContentView(R.layout.activity_main)
         Remind.ensureChannel(this)
@@ -158,7 +161,7 @@ class MainActivity : AppCompatActivity() {
             scroll = scroll,
             timeline = timeline,
             onDrop = { t, minute ->
-                if (T.isToday(day) && minute < T.minutesOf(System.currentTimeMillis())) {
+                if (T.at(day, minute) < System.currentTimeMillis()) {
                     Toast.makeText(this, "已经过去的时间不能安排，请选现在之后", Toast.LENGTH_SHORT).show()
                     return@TodoDrag
                 }
@@ -256,8 +259,8 @@ class MainActivity : AppCompatActivity() {
 
         val prev = listOf<View>(findViewById(R.id.btnPrev), findViewById(R.id.btnPrevR))
         val next = listOf<View>(findViewById(R.id.btnNext), findViewById(R.id.btnNextR))
-        prev.forEach { it.setOnClickListener { day = T.addDays(day, -1); refresh() } }
-        next.forEach { it.setOnClickListener { day = T.addDays(day, 1); refresh() } }
+        prev.forEach { it.setOnClickListener { goDay(-1) } }
+        next.forEach { it.setOnClickListener { goDay(1) } }
         listOf<View>(findViewById(R.id.btnToday), findViewById(R.id.btnTodayR)).forEach {
             it.setOnClickListener { day = T.dayStart(System.currentTimeMillis()); refresh() }
         }
@@ -269,6 +272,21 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.btnCopy).setOnClickListener { copyToNextDay() }
         findViewById<View>(R.id.btnMore).setOnClickListener { showMore(it) }
+        btnEdit = findViewById(R.id.btnEdit)
+        btnEdit.setOnClickListener {
+            if (!canEditDay()) {
+                Toast.makeText(this, "过去的日期只能查看，不能安排或修改", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            editOn = !editOn
+            timeline.editMode = editOn
+            applyEditUi()
+            Toast.makeText(
+                this,
+                if (editOn) "编辑模式：长按任务可拖动，点任务调时间" else "已退出编辑模式",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
         btnDueDone.setOnClickListener { finishDue() }
 
         navInds = listOf(
@@ -526,6 +544,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        applyEditUi()
         updateDueBanner()
 
         if (firstLoad) {
@@ -673,6 +692,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkOverdue() {
+        if (!Prefs.overdueAuto(this)) return
         val n = store.ensureOverdue()
         if (n > 0) refresh()
     }
@@ -694,8 +714,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun moveBlock(b: TimelineView.Block, startMin: Int) {
         val t = store.getTask(b.id) ?: return
-        val floor = if (T.isToday(day)) T.minutesOf(System.currentTimeMillis()) else 0
-        val s = T.at(day, startMin.coerceIn(floor, 1439))
+        val s = T.at(day, startMin.coerceIn(0, 1439))
+        if (s + 60000L < System.currentTimeMillis()) {
+            Toast.makeText(this, "已经过去的时间不能安排", Toast.LENGTH_SHORT).show()
+            refresh()
+            return
+        }
         store.schedule(t.id, s, t.durMin, t.title)
         refresh()
         Remind.scheduleAll(this, store)
@@ -704,10 +728,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun resizeBlock(b: TimelineView.Block, startMin: Int, endMin: Int) {
         val t = store.getTask(b.id) ?: return
-        val floor = if (T.isToday(day)) T.minutesOf(System.currentTimeMillis()) else 0
-        val st = startMin.coerceIn(floor, 1439)
+        val st = startMin.coerceIn(0, 1439)
         val dur = (endMin - st).coerceIn(5, 1440)
         val s = T.at(day, st)
+        if (s + 60000L < System.currentTimeMillis()) {
+            Toast.makeText(this, "已经过去的时间不能安排", Toast.LENGTH_SHORT).show()
+            refresh()
+            return
+        }
         store.schedule(t.id, s, dur, t.title)
         refresh()
         Remind.scheduleAll(this, store)
@@ -726,7 +754,98 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "「${t.title}」已放回待办区", Toast.LENGTH_SHORT).show()
     }
 
+    private fun goDay(delta: Long) {
+        day = T.addDays(day, delta)
+        refresh()
+    }
+
+    /** 页面左右滑动切昨天 / 明天（拖块过程中不触发） */
+    private var swDownX = 0f
+    private var swDownY = 0f
+    private var swDownT = 0L
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                swDownX = ev.x
+                swDownY = ev.y
+                swDownT = System.currentTimeMillis()
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                val dx = ev.x - swDownX
+                val dy = ev.y - swDownY
+                if (!timeline.isDragging() &&
+                    System.currentTimeMillis() - swDownT < 700 &&
+                    Math.abs(dx) > dp(60) && Math.abs(dx) > Math.abs(dy) * 1.8
+                ) {
+                    goDay(if (dx > 0) -1 else 1)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun canEditDay(): Boolean = day >= T.dayStart(System.currentTimeMillis())
+
+    private fun applyEditUi() {
+        btnEdit.text = if (editOn) "完成" else "编辑"
+        btnEdit.setTextColor(if (editOn) Color.WHITE else Prefs.accentColor(this))
+        btnEdit.setBackgroundResource(if (editOn) R.drawable.bg_chip_sel else R.drawable.bg_chip)
+        val show = canEditDay()
+        btnEdit.visibility = if (show) View.VISIBLE else View.GONE
+        timeline.editMode = editOn && show
+        if (!show) editOn = false
+    }
+
+    /** 正常模式点任务：先看它几点到几点、多久、什么状态 */
+    private fun blockInfo(b: TimelineView.Block) {
+        val task = store.getTask(b.id) ?: return
+        val startMs = task.startMs ?: return
+        val endMs = startMs + task.durMin.toLong() * 60000
+        val mins = (endMs - startMs) / 60000
+        val state = when {
+            task.done -> "已完成"
+            task.resched == 1 -> "逾期后已重排"
+            task.flag == 1 -> "逾期未完成"
+            endMs < System.currentTimeMillis() -> "已过时间，未完成"
+            startMs <= System.currentTimeMillis() -> "正在进行"
+            else -> "待开始"
+        }
+        val msg = StringBuilder()
+            .append("时间：").append(T.fmtTime(startMs)).append("–").append(T.fmtTime(endMs)).append("\n")
+            .append("时长：").append(mins).append(" 分钟\n")
+            .append("状态：").append(state).append("\n")
+            .append("优先级：").append(Ui.prioLabel(task.prio))
+        if (!task.note.isNullOrBlank()) msg.append("\n备注：").append(task.note)
+        AlertDialog.Builder(this)
+            .setTitle(task.title)
+            .setMessage(msg.toString())
+            .setPositiveButton("计时") { _, _ -> startTimerFor(task) }
+            .setNeutralButton(if (task.done) "取消完成" else "完成") { _, _ ->
+                if (task.done) {
+                    store.setDone(task.id, false, task.title)
+                    refresh()
+                } else {
+                    completeTask(task)
+                }
+            }
+            .setNegativeButton("修改") { _, _ ->
+                TaskDialog.show(this, store, task, day, ::onDataChanged)
+            }
+            .show()
+    }
+
     private fun blockActions(b: TimelineView.Block) {
+        if (!editOn) {
+            blockInfo(b)
+            return
+        }
+        val task = store.getTask(b.id) ?: return
+        val startMs = task.startMs ?: return
+        TaskDialog.show(this, store, task, day, ::onDataChanged)
+    }
+
+    private fun blockActionsOld(b: TimelineView.Block) {
         val task = store.getTask(b.id) ?: return
         val startMs = task.startMs ?: return
         val labels = arrayOf("计时", if (task.done) "取消完成" else "完成", "修改", "删除")
@@ -758,6 +877,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun quickCreate(minute: Int) {
         val start = T.at(day, minute)
+        if (start + 60000L < System.currentTimeMillis()) {
+            Toast.makeText(this, "已经过去的时间不能新建，请选现在之后", Toast.LENGTH_SHORT).show()
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle("在 ${T.fmtTime(start)} 新建任务？")
             .setPositiveButton("新建") { _, _ ->
@@ -966,9 +1089,10 @@ class MainActivity : AppCompatActivity() {
             .setTitle("一日 · 使用说明")
             .setMessage(
                 "上：时间轴（整天 24 小时）；下：待办区。\n\n" +
-                    "· 按住待办右侧 ⋮⋮ 拖到时间轴即排程，松手处就是开始时间\n" +
-                    "· 时间轴上的块：长按拖动改时间，拖上下边缘改时长，拖到下方松手回待办区\n" +
-                    "· 点块：计时 / 完成 / 修改 / 删除\n" +
+                    "· 按住待办行拖到时间轴即排程，松手处就是开始时间\n" +
+                    "· 时间轴右下角「编辑」：进入编辑模式后可长按拖动、拉上下边缘改时长，拖回待办区\n" +
+                    "· 平时点块：看时间段 / 时长 / 状态，并可计时、完成、修改\n" +
+                    "· 页面左右滑动可切到昨天 / 明天\n" +
                     "· 到计划时间会提醒；过点还没完成会在待办区自动生成红色同名项\n" +
                     "· 底部「一日」看当天做了什么（计时段与完成项都在时间轴上），记录可改可删\n" +
                     "· 底部「设置」换主题色、深浅色、提醒开关、导出导入\n\n" +
@@ -1069,7 +1193,29 @@ class MainActivity : AppCompatActivity() {
                 }
                 buildSettings()
             }
-            addRow(c, "逾期自动进待办", "固定开启（红色）", "info") { }
+            addRow(
+                c, "逾期自动进待办",
+                if (Prefs.overdueAuto(this)) "开" else "关",
+                "overdue"
+            ) {
+                val on = !Prefs.overdueAuto(this)
+                Prefs.setOverdueAuto(this, on)
+                if (on) checkOverdue()
+                buildSettings()
+            }
+            addRow(c, "一天的起始时间", Prefs.dayStartLabel(this), "day_start") {
+                val labels = (0..12).map { String.format(java.util.Locale.US, "%02d:00", it) }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("一天从几点开始")
+                    .setItems(labels) { _, which ->
+                        Prefs.setDayStartHour(this, which)
+                        T.startHour = which
+                        refresh()
+                        buildSettings()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
         }.let { settingsBox.addView(it) }
 
         addSection("数据")
@@ -1084,7 +1230,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "1.2", "ver") { about() }
+            addRow(c, "版本", "1.4", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 

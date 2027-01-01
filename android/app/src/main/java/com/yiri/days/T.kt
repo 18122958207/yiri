@@ -11,24 +11,32 @@ object T {
     val zone: ZoneId = ZoneId.systemDefault()
     const val DAY: Long = 24L * 60 * 60 * 1000
 
+    /** 一天从几点开始（设置里改，0 点 = 自然日） */
+    var startHour: Int = 0
+
     fun dateOf(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
 
-    fun dayStart(ms: Long): Long = dateOf(ms).atStartOfDay(zone).toInstant().toEpochMilli()
+    fun dayStart(ms: Long): Long {
+        val z = Instant.ofEpochMilli(ms).atZone(zone)
+        val d = if (z.hour < startHour) z.toLocalDate().minusDays(1) else z.toLocalDate()
+        return dayStartOf(d)
+    }
 
     fun addDays(dayStartMs: Long, delta: Long): Long =
         dayStartOf(dateOf(dayStartMs).plusDays(delta))
 
-    fun dayStartOf(d: LocalDate): Long = d.atStartOfDay(zone).toInstant().toEpochMilli()
+    fun dayStartOf(d: LocalDate): Long =
+        d.atTime(startHour, 0).atZone(zone).toInstant().toEpochMilli()
 
+    /** 距离这一天开始过了多少分钟（0 点起算时为自然时间） */
     fun minutesOf(ms: Long): Int {
-        val t = Instant.ofEpochMilli(ms).atZone(zone).toLocalTime()
-        return t.hour * 60 + t.minute
+        val mins = ((ms - dayStart(ms)) / 60000L).toInt()
+        return mins.coerceIn(0, 1439)
     }
 
     fun at(dayStartMs: Long, minute: Int): Long {
         val m = minute.coerceIn(0, 1439)
-        val d = dateOf(dayStartMs)
-        return d.atTime(m / 60, m % 60).atZone(zone).toInstant().toEpochMilli()
+        return dayStartMs + m * 60000L
     }
 
     fun fmtTime(ms: Long): String =
