@@ -217,6 +217,19 @@
   .task-row.drag-child { outline: 2px solid var(--green); outline-offset: -2px; background: #ecf9f2; }
   .task-row.drag-before { box-shadow: inset 0 3px 0 var(--accent); }
   .task-row.drag-after { box-shadow: inset 0 -3px 0 var(--accent); }
+  .task-done-group {
+    display: flex; align-items: center; gap: 8px; min-height: 36px; background: #fff;
+    padding: 5px 10px 5px calc(8px + var(--level, 0) * 22px + 20px); cursor: pointer; color: var(--dim);
+    border-top: 1px solid #f0f3f8; font-size: 12px; user-select: none;
+  }
+  .task-done-group:hover { background: #fafcff; }
+  .task-done-group .stack { position: relative; width: 20px; height: 16px; flex: none; }
+  .task-done-group .stack i { position: absolute; left: 0; width: 14px; height: 8px; border-radius: 3px; background: #dfe4ee; border: 1px solid #fff; display: block; }
+  .task-done-group .stack i:nth-child(1) { top: 0; }
+  .task-done-group .stack i:nth-child(2) { top: 3px; left: 3px; background: #cdd4e1; }
+  .task-done-group .stack i:nth-child(3) { top: 6px; left: 6px; background: #b9c2d2; }
+  .task-done-group .txt { flex: 1; min-width: 0; font-weight: 600; }
+  .task-done-group .chev { font-size: 10px; color: #9aa4b4; }
   .task-arrow {
     width: 30px; height: 36px; flex: none; border: none; background: transparent; color: var(--accent);
     font-size: 14px; display: grid; place-items: center; border-radius: 8px;
@@ -289,6 +302,35 @@
   .rv-marker { position: absolute; left: 3px; right: auto; width: calc(100% - 6px); height: 18px; display: flex; align-items: center; gap: 4px; font-size: 10px; color: #3a4658; white-space: nowrap; overflow: hidden; box-sizing: border-box; }
   .rv-marker i { width: 6px; height: 6px; border-radius: 50%; background: #22a06b; flex: none; }
   .rv-usage-empty { position: absolute; left: 0; right: 0; top: 12px; text-align: center; font-size: 10.5px; color: #a6afbe; padding: 0 4px; line-height: 1.6; }
+  .rv-usage { position: absolute; border-radius: 6px; padding: 2px 5px; overflow: hidden; border-left: 3px solid; cursor: pointer; box-sizing: border-box; transition: filter .15s; }
+  .rv-usage:hover { filter: brightness(.97); }
+  .rv-usage .t { font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+  .rv-track.clickable { cursor: pointer; }
+  .rv-track.clickable:hover { filter: brightness(.97); }
+  .rv-wusage { position: absolute; right: 2px; width: calc(50% - 4px); border-radius: 3px; pointer-events: none; opacity: .8; }
+  .st-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin: 8px 0 14px; }
+  .st-card { background: #f6f8fc; border-radius: 10px; padding: 8px 10px; }
+  .st-card b { display: block; font-size: 16px; font-weight: 800; line-height: 1.45; }
+  .st-card span { font-size: 11px; color: var(--dim); }
+  .st-month-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #fff; }
+  .st-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .st-head b { font-size: 14px; }
+  .st-nav { display: flex; gap: 6px; }
+  .st-nav button { border: none; background: #f1f4f9; color: #556176; border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .st-nav button:hover { background: #e7ecf5; }
+  .st-week { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 11px; color: var(--dim); margin-bottom: 4px; }
+  .st-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+  .st-day { height: 38px; border-radius: 9px; display: grid; place-items: center; font-size: 12px; font-weight: 600; border: 1.5px solid transparent; cursor: pointer; color: var(--text); }
+  .st-day:hover { border-color: #cdd9ef; }
+  .st-day.empty { visibility: hidden; cursor: default; }
+  .st-day.today { border-color: var(--line); }
+  .st-day.sel { border-color: var(--accent); }
+  .st-month-sum { margin-top: 8px; font-size: 11.5px; color: var(--dim); }
+  .st-list-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 12px; background: #fff; }
+  .st-list-head { font-size: 12.5px; color: var(--dim); font-weight: 600; margin-bottom: 4px; }
+  .st-day-head { font-size: 12.5px; font-weight: 700; padding: 8px 0 3px; }
+  .st-row { font-size: 12px; padding: 3px 2px; color: var(--dim); }
+  .st-row.done { color: var(--green-dark); }
   .rv-now { position: absolute; left: 52px; right: 0; height: 0; border-top: 2px solid #ef4b4b; z-index: 4; pointer-events: none; }
   .rv-now::before { content: ""; position: absolute; left: -4px; top: -4px; width: 7px; height: 7px; border-radius: 50%; background: #ef4b4b; }
   .rv-week-head { display: grid; grid-template-columns: 34px repeat(7, 1fr); padding: 2px 0 4px; }
@@ -337,6 +379,29 @@
   .bf-item.on { border-color: var(--accent); background: rgba(var(--accent-rgb), .08); color: var(--accent); font-weight: 600; }
   .bf-item small { display: block; font-weight: 500; color: var(--dim); font-size: 10.5px; }
   .task-fab { position: fixed; right: 34px; bottom: 30px; z-index: 30; width: 50px; height: 50px; border-radius: 50%; padding: 0; font-size: 26px; font-weight: 500; line-height: 1; box-shadow: 0 8px 22px rgba(var(--accent-rgb), .32); }
+  .ts-sheet .ts-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .ts-sheet h2 { font-size: 18px; line-height: 1.4; word-break: break-word; }
+  .ts-sheet .ts-state { flex: none; font-size: 11.5px; font-weight: 600; padding: 4px 9px; border-radius: 99px; background: #f1f4f9; color: var(--dim); white-space: nowrap; }
+  .ts-sheet .ts-state.done { background: #e7f7ef; color: var(--green-dark); }
+  .ts-sheet .ts-state.marked { background: rgba(var(--accent-rgb), .1); color: var(--accent); }
+  .ts-sheet .ts-state.overdue { background: #fff1ef; color: #d9473f; }
+  .ts-sheet .ts-info { margin-top: 12px; font-size: 13px; line-height: 1.85; color: #445066; }
+  .ts-sheet .ts-info .row { margin-top: 3px; }
+  .ts-sheet .ts-info .accent { color: var(--accent); font-weight: 600; }
+  .ts-sheet .ts-info .strong { color: var(--text); font-weight: 700; }
+  .ts-sheet .ts-info .dim { color: var(--dim); }
+  .ts-sheet .ts-block { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #f6f8fc; line-height: 1.75; }
+  .ts-sheet .ts-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+  .ts-sheet .ts-actions.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ts-btn { border: none; border-radius: 10px; padding: 10px 4px; font-size: 12.5px; font-weight: 600; cursor: pointer; background: rgba(var(--accent-rgb), .1); color: var(--accent); white-space: nowrap; }
+  .ts-btn:hover { background: rgba(var(--accent-rgb), .17); }
+  .ts-btn.primary { background: var(--accent); color: #fff; }
+  .ts-btn.primary:hover { filter: brightness(1.04); }
+  .ts-btn.danger { background: #fff1ef; color: #d9473f; }
+  .ts-btn.ok { background: #e7f7ef; color: var(--green-dark); }
+  .ts-sheet .ts-foot { display: flex; justify-content: center; margin-top: 12px; }
+  .ts-sheet .ts-foot button { border: none; background: transparent; color: var(--dim); font-size: 12.5px; padding: 6px 18px; cursor: pointer; border-radius: 8px; }
+  .ts-sheet .ts-foot button:hover { background: #f1f4f9; }
 
   /* ---------------- 笔记 ---------------- */
   .search-box {
@@ -509,7 +574,7 @@
       </button>
     </nav>
     <div class="side-foot">
-      <div class="row"><b>一日 · 电脑版</b><span id="verLabel">v1.3.0</span></div>
+      <div class="row"><b>一日 · 电脑版</b><span id="verLabel">v1.4.0</span></div>
       <div class="row"><span>数据保存在本机</span><span id="saveDot">●</span></div>
     </div>
   </aside>
@@ -538,7 +603,8 @@ let S = null;
 let page = 'todo';
 let selDay = null;
 let noteQuery = '';
-let taskCollapsed = new Set();
+let taskExpanded = new Set();
+let taskDoneExpanded = new Set();
 let dragTask = null;
 let saveTimer = null;
 let lastRenderPage = null;
@@ -566,7 +632,7 @@ function esc(s) {
 function pad2(n) { return String(n).padStart(2, '0'); }
 function uid() {
   let max = 0;
-  for (const arr of [S.tasks, S.notes, S.records, S.sessions]) {
+  for (const arr of [S.tasks, S.notes, S.records, S.sessions, S.appUsage || []]) {
     for (const x of arr) if (typeof x.id === 'number' && x.id > max) max = x.id;
   }
   S.nextId = Math.max(S.nextId || 1, max + 1);
@@ -653,6 +719,9 @@ function syncUuid() {
 function ensureSyncEnv() {
   if (!S.settings) S.settings = {};
   if (typeof S.settings.overdueAuto !== 'boolean') S.settings.overdueAuto = true;
+  if (typeof S.settings.keepAlive !== 'boolean') S.settings.keepAlive = true;
+  if (typeof S.settings.autoStart !== 'boolean') S.settings.autoStart = true;
+  if (!Array.isArray(S.appUsage)) S.appUsage = [];
   if (!S.settings.sync || typeof S.settings.sync !== 'object') S.settings.sync = {};
   const sc = S.settings.sync;
   if (!/^\d{4}$/.test(String(sc.pairCode || ''))) sc.pairCode = String(1000 + Math.floor(Math.random() * 9000));
@@ -1554,7 +1623,7 @@ function bodySubText(t) {
 }
 function taskRowHtml(t, level, hasKids) {
   const prog = taskProgress(t);
-  const collapsed = taskCollapsed.has(t.id);
+  const collapsed = !taskExpanded.has(t.id);
   return `<div class="task-row ${t.done ? 'done' : ''} ${t.marked ? 'marked' : ''}" data-task-id="${t.id}" style="--level:${level}">
     <div class="fill" style="width:${(prog * 100).toFixed(1)}%"></div>
     <button class="task-arrow ${hasKids ? '' : 'blank'}" data-action="toggle-collapse" data-id="${t.id}">${hasKids ? (collapsed ? '▶' : '▼') : ''}</button>
@@ -1563,12 +1632,31 @@ function taskRowHtml(t, level, hasKids) {
     <button class="mini-plus" data-action="add-sub" data-id="${t.id}" title="加子任务">+</button>
   </div>`;
 }
+function taskDoneGroupHtml(parentId, n, open, level) {
+  return `<div class="task-done-group" data-action="toggle-done-group" data-id="${parentId}" style="--level:${level}" title="${open ? '收起已完成的子任务' : '展开已完成的子任务'}">
+    <span class="stack"><i></i><i></i><i></i></span>
+    <span class="txt">${open ? '收起这 ' + n + ' 项' : '已完成 ' + n + ' 项'}</span>
+    <span class="chev">${open ? '▾' : '▸'}</span>
+  </div>`;
+}
 function flattenBodiesForColumns() {
   const roots = rootsOrdered();
   // 按组估算行数，整行尽量对半分到两列
   const countRows = (id) => {
-    if (taskCollapsed.has(id)) return 1;
-    return 1 + childrenOf(id).reduce((s, k) => s + countRows(k.id), 0);
+    if (!taskExpanded.has(id)) return 1;
+    let n = 1;
+    const kids = childrenOf(id);
+    kids.filter(k => !k.done).forEach(k => { n += countRows(k.id); });
+    const done = kids.filter(k => k.done);
+    if (done.length) {
+      const open = taskDoneExpanded.has(id);
+      if (done.length > 2 && !open) n += 1;
+      else {
+        done.forEach(k => { n += countRows(k.id); });
+        if (done.length > 2) n += 1;
+      }
+    }
+    return n;
   };
   const sizes = roots.map(r => countRows(r.id));
   const total = sizes.reduce((a, b) => a + b, 0);
@@ -1594,7 +1682,17 @@ function pageTaskHtml() {
       const addRows = (t, level) => {
         const kids = childrenOf(t.id);
         rows += taskRowHtml(t, level, kids.length > 0);
-        if (kids.length && !taskCollapsed.has(t.id)) kids.forEach(k => addRows(k, level + 1));
+        if (!kids.length || !taskExpanded.has(t.id)) return;
+        kids.filter(k => !k.done).forEach(k => addRows(k, level + 1));
+        const done = kids.filter(k => k.done);
+        if (!done.length) return;
+        const open = taskDoneExpanded.has(t.id);
+        if (done.length > 2 && !open) {
+          rows += taskDoneGroupHtml(t.id, done.length, false, level + 1);
+        } else {
+          done.forEach(k => addRows(k, level + 1));
+          if (done.length > 2) rows += taskDoneGroupHtml(t.id, done.length, true, level + 1);
+        }
       };
       addRows(root, 0);
       return `<div class="task-group" data-root-id="${root.id}">${rows}</div>`;
@@ -1608,7 +1706,7 @@ function pageTaskHtml() {
   <div class="page-head">
     <div>
       <h1>任务</h1>
-      <div class="page-sub">${undone} 项未完成 · 已标记 ${marked} 项 · 右滑标记/取消 · 左滑待办 · 长按拖动</div>
+      <div class="page-sub">${undone} 项未完成 · 已标记 ${marked} 项 · 点任务看详情 · 右滑标记 · 左滑待办 · 长按拖动</div>
     </div>
   </div>
   ${colsHtml}
@@ -1684,6 +1782,44 @@ function reviewSessionsForDay(day) {
   return S.sessions.filter(x => x.startMs != null && Math.max(x.startMs, day) < Math.min(x.endMs != null ? x.endMs : now, day + DAY))
     .sort((a, b) => a.startMs - b.startMs);
 }
+function hsvToHex(h, sat, val) {
+  const c = val * sat;
+  const hp = ((h % 360) + 360) % 360 / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r = 0, g = 0, b = 0;
+  if (hp < 1) { r = c; g = x; } else if (hp < 2) { r = x; g = c; } else if (hp < 3) { g = c; b = x; }
+  else if (hp < 4) { g = x; b = c; } else if (hp < 5) { r = x; b = c; } else { r = c; b = x; }
+  const m = val - c;
+  const h2 = (v) => Math.max(0, Math.min(255, Math.round((v + m) * 255))).toString(16).padStart(2, '0');
+  return '#' + h2(r) + h2(g) + h2(b);
+}
+function usageColorOf(i) {
+  const hue = (i * 137.508) % 360;
+  return hsvToHex(hue, 0.52, i < 12 ? 0.84 : 0.68);
+}
+function usageInkOf(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const r = Math.round(((n >> 16) & 255) * 0.58), g = Math.round(((n >> 8) & 255) * 0.58), b = Math.round((n & 255) * 0.58);
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
+function reviewUsageForDay(day) {
+  const end = day + DAY;
+  const list = (S.appUsage || []).filter(u => u && u.startMs != null && u.endMs != null && u.endMs > day && u.startMs < end)
+    .map(u => {
+      const st = Math.max(Number(u.startMs) || 0, day);
+      const en = Math.min(Number(u.endMs) || 0, end);
+      const durMin = Math.round((en - st) / 60000);
+      const label = u.label || u.pkg || '未知应用';
+      const deviceName = u.deviceName || '未知设备';
+      return { id: u.id, device: u.device || '', deviceName, pkg: u.pkg || '', label, title: label + '·' + deviceName, startMs: st, endMs: en, durMin,
+        sMin: Math.max(0, Math.min(1439, Math.round((st - day) / 60000))), eMin: Math.max(1, Math.min(1440, Math.round((en - day) / 60000))) };
+    })
+    .filter(u => u.durMin >= 5)
+    .sort((a, b) => a.startMs - b.startMs);
+  const keys = [...new Set(list.map(u => u.device + '|' + u.pkg))].sort();
+  list.forEach(u => { u.color = usageColorOf(Math.max(0, keys.indexOf(u.device + '|' + u.pkg))); });
+  return list;
+}
 function reviewDoneTasksForDay(day) {
   return S.tasks.filter(t => t.done && t.doneAt != null && t.doneAt >= day && t.doneAt < day + DAY)
     .sort((a, b) => (a.doneAt - b.doneAt) || (a.id - b.id));
@@ -1703,7 +1839,7 @@ function reviewTracksForDay(day) {
     const end = s.endMs != null ? s.endMs : nowMs();
     const sMin = Math.max(0, Math.min(24 * 60, Math.round((Math.max(s.startMs, day) - day) / 60000)));
     const eMin = Math.max(sMin + 4, Math.min(24 * 60, Math.round((Math.min(end, day + DAY) - day) / 60000)));
-    tracks.push({ kind: 'focus', startMin: sMin, endMin: eMin, durMin: Math.max(1, Math.round(reviewSessionMs(s, day) / 60000)), title: s.title || '专注', taskId: s.taskId });
+    tracks.push({ kind: 'focus', startMin: sMin, endMin: eMin, durMin: Math.max(1, Math.round(reviewSessionMs(s, day) / 60000)), title: s.title || '专注', taskId: s.taskId, sessionId: s.id });
     if (s.taskId) timedIds.add(s.taskId);
   }
   for (const t of reviewDoneTasksForDay(day)) {
@@ -1767,7 +1903,7 @@ function reviewDayHtml(day) {
     const laneStyle = `left:calc(${left.toFixed(2)}% + 3px);width:calc(${w.toFixed(2)}% - 6px);`;
     const hgt = Math.max(18, (tr.endMin - tr.startMin) / 60 * HOUR_PX - 2);
     const sTs = day + tr.startMin * 60000, eTs = day + tr.endMin * 60000;
-    return `<div class="rv-track" style="top:${top}px;height:${hgt}px;${laneStyle}" title="${esc(tr.title)} · ${fmtTime(sTs)}–${fmtTime(eTs)} · ${fmtDur(tr.durMin)}"><div class="t">${esc(tr.title)}</div><div class="s">${fmtTime(sTs)}–${fmtTime(eTs)} · ${fmtDur(tr.durMin)}</div></div>`;
+    return `<div class="rv-track clickable" ${tr.sessionId ? `data-action="review-session" data-id="${tr.sessionId}"` : ''} style="top:${top}px;height:${hgt}px;${laneStyle}" title="${esc(tr.title)} · ${fmtTime(sTs)}–${fmtTime(eTs)} · ${fmtDur(tr.durMin)}"><div class="t">${esc(tr.title)}</div><div class="s">${fmtTime(sTs)}–${fmtTime(eTs)} · ${fmtDur(tr.durMin)}</div></div>`;
   }).join('');
   const dotsHtml = dotsPlaced.map(it => {
     const tr = it.tr;
@@ -1780,6 +1916,17 @@ function reviewDayHtml(day) {
     return `<div class="rv-marker" style="top:${top}px;${laneStyle}" title="已完成 ${ts} ${esc(tr.title)}"><i></i><span>${narrow ? ts : '✓ ' + ts + ' ' + esc(tr.title)}</span></div>`;
   }).join('');
   const tracksHtml = barsHtml + dotsHtml;
+  const usage = reviewUsageForDay(day);
+  const usagePlaced = reviewLayoutLanes(usage.map(u => ({ u, sMin: u.sMin, eMin: u.eMin })));
+  const usageHtml = usagePlaced.map(it => {
+    const u = it.u;
+    const top = it.sMin / 60 * HOUR_PX;
+    const w = 100 / it.lanes;
+    const left = it.lane * w;
+    const laneStyle = `left:calc(${left.toFixed(2)}% + 3px);width:calc(${w.toFixed(2)}% - 6px);`;
+    const hgt = Math.max(18, (u.eMin - u.sMin) / 60 * HOUR_PX - 2);
+    return `<div class="rv-usage" data-action="review-usage" data-id="${u.id}" style="top:${top}px;height:${hgt}px;${laneStyle}background:${u.color}2b;border-left-color:${u.color};color:${usageInkOf(u.color)}" title="${esc(u.title)} · ${fmtTime(u.startMs)}–${fmtTime(u.endMs)} · ${fmtDur(u.durMin)}"><div class="t">${esc(u.title)}</div></div>`;
+  }).join('');
   const now = nowMs();
   const nowHtml = (dayStart(now) === day && now >= day && now < day + DAY) ? `<div class="rv-now" style="top:${((now - day) / 3600000) * HOUR_PX}px"></div>` : '';
   return `<div class="rv-col-head"><span></span><span>计划</span><span>专注 · 完成</span><span>使用</span></div>
@@ -1788,7 +1935,7 @@ function reviewDayHtml(day) {
       <div class="rv-cols">
         <div class="rv-col">${planHtml}</div>
         <div class="rv-col">${tracksHtml}</div>
-        <div class="rv-col"><div class="rv-usage-empty">电脑端暂无使用记录</div></div>
+        <div class="rv-col">${usageHtml || '<div class="rv-usage-empty">暂无使用记录<br>手机端同步后显示 app·设备</div>'}</div>
       </div>
       ${nowHtml}
     </div></div>`;
@@ -1814,6 +1961,10 @@ function reviewWeekHtml(day) {
       const top = tr.startMin / 60 * HOUR_PX;
       if (tr.marker) marks += `<div class="rv-wdot" style="top:${top}px"></div>`;
       else marks += `<div class="rv-wtrack" style="top:${top}px;height:${Math.max(4, (tr.endMin - tr.startMin) / 60 * HOUR_PX - 1)}px"></div>`;
+    }
+    for (const u of reviewUsageForDay(d)) {
+      const top = (Math.round((u.startMs - d) / 60000) / 60) * HOUR_PX;
+      marks += `<div class="rv-wusage" style="top:${top}px;height:${Math.max(3, (u.durMin / 60) * HOUR_PX - 1)}px;background:${u.color}" title="${esc(u.title)}"></div>`;
     }
     const nowLine = (d === today && now >= d && now < d + DAY) ? `<div class="rv-wnow" style="top:${((now - d) / 3600000) * HOUR_PX}px"></div>` : '';
     return `<div class="rv-week-col ${d === today ? 'today' : ''}" data-action="review-pick-day" data-day="${d}" title="${fmtDate(d)}">${cells}<div class="rv-wcol-line"></div>${marks}${nowLine}</div>`;
@@ -1968,21 +2119,23 @@ function maybeScrollReview(force = false) {
     }
   });
 }
-function openReviewBackfill() {
+function openReviewBackfill(preset) {
   if (selDay == null) selDay = dayStart(nowMs());
   const day = selDay;
   const planned = todoTlTasks(day);
   const target = planned.find(t => !t.done) || null;
   const now = nowMs();
   const today = dayStart(now);
-  const baseOff = target ? Math.max(0, Math.min(1439, Math.round((target.startMs - day) / 60000)))
-    : (today === day ? Math.max(0, Math.min(1439, Math.round((now - day) / 60000))) : 8 * 60);
+  const pTitle = preset && preset.title ? String(preset.title) : '';
+  const baseOff = preset && preset.startMin != null ? Math.max(0, Math.min(1439, Math.round(preset.startMin)))
+    : (target ? Math.max(0, Math.min(1439, Math.round((target.startMs - day) / 60000)))
+    : (today === day ? Math.max(0, Math.min(1439, Math.round((now - day) / 60000))) : 8 * 60));
   const startVal = fmtTime(day + baseOff * 60000);
-  const durVal = target ? Math.max(5, Number(target.durMin) || 60) : 30;
+  const durVal = preset && preset.durMin ? Math.max(1, Number(preset.durMin)) : (target ? Math.max(5, Number(target.durMin) || 60) : 30);
   const listHtml = planned.length
     ? planned.map(t => {
         const dur = Math.max(5, Number(t.durMin) || 60);
-        return `<button class="bf-item ${target && t.id === target.id ? 'on' : ''}" data-task-id="${t.id}" data-time="${fmtTime(t.startMs)}" data-dur="${dur}" data-title="${esc(t.title)}">${esc(t.title)}<small>${fmtTime(t.startMs)} · ${dur} 分钟</small></button>`;
+        return `<button class="bf-item" data-task-id="${t.id}" data-time="${fmtTime(t.startMs)}" data-dur="${dur}" data-title="${esc(t.title)}">${esc(t.title)}<small>${fmtTime(t.startMs)} · ${dur} 分钟</small></button>`;
       }).join('')
     : '<div class="empty-state" style="padding:22px 6px">当天没有已排任务，直接在右侧填写即可</div>';
   openModal(`<h2>补录 / 添加记录</h2>
@@ -1990,7 +2143,7 @@ function openReviewBackfill() {
     <div class="bf-grid">
       <div class="bf-list">${listHtml}</div>
       <div>
-        <div class="field" style="margin-bottom:10px"><label>任务名</label><input type="text" id="bfTitle" maxlength="60" placeholder="这段时间做了什么" value="${esc(target ? target.title : '')}"></div>
+        <div class="field" style="margin-bottom:10px"><label>任务名</label><input type="text" id="bfTitle" maxlength="60" placeholder="这段时间做了什么" value="${esc(pTitle || (target ? target.title : ''))}"></div>
         <div class="form-row">
           <div class="field"><label>开始时间</label><input type="time" id="bfStart" value="${startVal}"></div>
           <div class="field"><label>时长（分钟）</label><input type="number" id="bfDur" min="1" max="1440" value="${durVal}"></div>
@@ -1998,7 +2151,11 @@ function openReviewBackfill() {
       </div>
     </div>
     <div class="m-actions"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn primary" id="bfSave">保存记录</button></div>`);
-  let picked = target ? target.id : 0;
+  let picked = (!pTitle && target) ? target.id : 0;
+  if (!pTitle && target) {
+    const on = document.querySelector('.bf-item[data-task-id="' + target.id + '"]');
+    if (on) on.classList.add('on');
+  }
   document.querySelectorAll('.bf-item').forEach(btn => {
     btn.onclick = () => {
       document.querySelectorAll('.bf-item').forEach(b => b.classList.remove('on'));
@@ -2034,6 +2191,162 @@ function openReviewBackfill() {
     closeModal();
     render();
     toast('已补录：' + title + ' · ' + dur + ' 分钟');
+  };
+}
+
+/* ---------------- 同名统计 / 应用使用详情 / 专注记录菜单 ---------------- */
+function statsDateKey(ts) {
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function statsKeyDate(key) {
+  const [y, m, d] = String(key).split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0, 0);
+}
+function openTaskStats(rawTitle) {
+  const title = String(rawTitle || '');
+  const focusOfDay = new Map(), doneOfDay = new Map(), byDay = new Map();
+  const addItem = (key, item) => { if (!byDay.has(key)) byDay.set(key, []); byDay.get(key).push(item); };
+  for (const s of S.sessions) {
+    if ((s.title || '') !== title) continue;
+    const end = s.endMs != null ? s.endMs : nowMs();
+    const dur = Math.max(0, end - s.startMs - (Number(s.pausedMs) || 0));
+    if (dur <= 0) continue;
+    const key = statsDateKey(s.startMs);
+    addItem(key, { ts: s.startMs, kind: 0, text: fmtTime(s.startMs) + '–' + fmtTime(end) + ' · 专注 ' + fmtDur(Math.max(1, Math.round(dur / 60000))) });
+    focusOfDay.set(key, (focusOfDay.get(key) || 0) + dur);
+  }
+  for (const t of S.tasks) {
+    if ((t.title || '') !== title || !t.done || t.doneAt == null) continue;
+    const key = statsDateKey(t.doneAt);
+    addItem(key, { ts: t.doneAt, kind: 1, text: fmtTime(t.doneAt) + ' · 完成' });
+    doneOfDay.set(key, (doneOfDay.get(key) || 0) + 1);
+  }
+  let totalFocus = 0, totalDone = 0;
+  for (const v of focusOfDay.values()) totalFocus += v;
+  for (const v of doneOfDay.values()) totalDone += v;
+  const totalDays = byDay.size;
+  openModal(`<h2>同名统计</h2>
+    <div class="m-sub">${esc(title)} · 同名任务与专注记录合并统计</div>
+    <div id="statsRoot"></div>
+    <div class="m-actions"><button class="btn ghost" onclick="closeModal()">关闭</button></div>`, { wide: true });
+  const root = document.getElementById('statsRoot');
+  let month = new Date(nowMs());
+  month = new Date(month.getFullYear(), month.getMonth(), 1, 12, 0, 0, 0);
+  let selKey = '';
+  let renderedMonthFocus = 0, renderedMonthDone = 0, renderedMonthDays = 0;
+  const rebuild = () => {
+    const y = month.getFullYear(), m = month.getMonth();
+    const first = new Date(y, m, 1, 12, 0, 0, 0);
+    const lead = (first.getDay() + 6) % 7;
+    const days = new Date(y, m + 1, 0).getDate();
+    const todayKey = statsDateKey(nowMs());
+    let cells = '';
+    for (let i = 0; i < lead; i++) cells += '<div class="st-day empty"></div>';
+    for (let d = 1; d <= days; d++) {
+      const dt = new Date(y, m, d, 12, 0, 0, 0);
+      const key = statsDateKey(dt.getTime());
+      const focus = focusOfDay.get(key) || 0;
+      const doneN = doneOfDay.get(key) || 0;
+      const lv = focus >= 120 * 60000 ? 170 : focus >= 60 * 60000 ? 120 : focus >= 30 * 60000 ? 80 : focus > 0 ? 46 : doneN > 0 ? 30 : 0;
+      let style = '';
+      if (lv) style += 'background:rgba(var(--accent-rgb),' + (lv / 255).toFixed(3) + ');';
+      if (lv >= 120) style += 'color:#fff;';
+      cells += `<div class="st-day ${key === todayKey ? 'today' : ''} ${key === selKey ? 'sel' : ''}" data-key="${key}" style="${style}" title="${focus ? '专注 ' + fmtDur(Math.round(focus / 60000)) : ''}${doneN ? ' 完成 ' + doneN + ' 项' : ''}">${d}</div>`;
+    }
+    renderedMonthFocus = 0; renderedMonthDone = 0; renderedMonthDays = 0;
+    for (const [k, v] of focusOfDay) if (k.startsWith(y + '-' + pad2(m + 1) + '-')) { renderedMonthFocus += v; if (v > 0) renderedMonthDays++; }
+    for (const [k, v] of doneOfDay) if (k.startsWith(y + '-' + pad2(m + 1) + '-')) renderedMonthDone += v;
+    const dayKeys = selKey ? [selKey] : [...byDay.keys()].sort().reverse();
+    let listHtml = '';
+    if (!dayKeys.length) {
+      listHtml = '<div class="st-list-head">全部记录 · 0 天</div><div class="st-empty">还没有记录。开始计时，或者把任务标记完成，这里就会长出来。</div>';
+    } else {
+      for (const key of dayKeys) {
+        const items = (byDay.get(key) || []).slice().sort((a, b) => a.ts - b.ts);
+        if (!items.length) continue;
+        const dt = statsKeyDate(key);
+        const f = focusOfDay.get(key) || 0;
+        const dn = doneOfDay.get(key) || 0;
+        const label = fmtDate(dt.getTime()) + ' ' + WEEK_CN[dt.getDay()] + (f > 0 ? ' · 专注 ' + fmtDur(Math.round(f / 60000)) : '') + (dn > 0 ? ' · 完成 ' + dn + ' 项' : '');
+        listHtml += `<div class="st-day-head">${label}</div>` + items.map(r => `<div class="st-row ${r.kind === 1 ? 'done' : ''}">${esc(r.text)}</div>`).join('');
+      }
+    }
+    const listHead = selKey ? (fmtDate(statsKeyDate(selKey).getTime()) + ' · 这一天') : ('全部记录 · ' + totalDays + ' 天');
+    root.innerHTML = `<div class="st-summary">
+        <div class="st-card"><b>${fmtDur(Math.round(totalFocus / 60000))}</b><span>累计专注</span></div>
+        <div class="st-card"><b>${totalDone} 项</b><span>完成次数</span></div>
+        <div class="st-card"><b>${totalDays} 天</b><span>有记录</span></div>
+        <div class="st-card"><b>${fmtDur(Math.round(renderedMonthFocus / 60000))}</b><span>本月专注</span></div>
+      </div>
+      <div class="st-month-card">
+        <div class="st-head"><b>${y} 年 ${m + 1} 月</b><div class="st-nav"><button data-st="prev">‹</button><button data-st="now">本月</button><button data-st="next">›</button></div></div>
+        <div class="st-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+        <div class="st-grid">${cells}</div>
+        <div class="st-month-sum">本月 专注 ${fmtDur(Math.round(renderedMonthFocus / 60000))} · 完成 ${renderedMonthDone} 项 · 有记录 ${renderedMonthDays} 天</div>
+      </div>
+      <div class="st-list-card"><div class="st-list-head">${listHead}</div>${listHtml}</div>`;
+    root.querySelectorAll('[data-st]').forEach(btn => btn.onclick = () => {
+      const act = btn.dataset.st;
+      if (act === 'prev') month = new Date(month.getFullYear(), month.getMonth() - 1, 1, 12, 0, 0, 0);
+      else if (act === 'next') month = new Date(month.getFullYear(), month.getMonth() + 1, 1, 12, 0, 0, 0);
+      else { month = new Date(nowMs()); month = new Date(month.getFullYear(), month.getMonth(), 1, 12, 0, 0, 0); selKey = ''; }
+      rebuild();
+    });
+    root.querySelectorAll('[data-key]').forEach(cell => cell.onclick = () => { selKey = selKey === cell.dataset.key ? '' : cell.dataset.key; rebuild(); });
+  };
+  rebuild();
+}
+function openUsageDetail(id) {
+  const u = (S.appUsage || []).find(x => x.id === id);
+  if (!u) return;
+  const durMin = Math.max(1, Math.round((u.endMs - u.startMs) / 60000));
+  const label = u.label || u.pkg || '未知应用';
+  const device = u.deviceName || '未知设备';
+  openModal(`<div class="ts-sheet">
+    <div class="ts-head"><h2>${esc(label)}·${esc(device)}</h2><span class="ts-state done">应用使用</span></div>
+    <div class="ts-info">
+      <div class="row">应用：<span class="strong">${esc(label)}</span></div>
+      <div class="row">设备：${esc(device)}</div>
+      <div class="row">开始：${fmtDate(u.startMs)} ${fmtTime(u.startMs)}</div>
+      <div class="row">结束：${fmtDate(u.endMs)} ${fmtTime(u.endMs)}</div>
+      <div class="row">时长：<span class="strong">${fmtDur(durMin)}</span></div>
+    </div>
+    <div class="ts-foot"><button onclick="closeModal()">关闭</button></div>
+  </div>`);
+}
+function openSessionMenu(s) {
+  if (!s) return;
+  const end = s.endMs != null ? s.endMs : nowMs();
+  const durMs = Math.max(0, end - s.startMs - (Number(s.pausedMs) || 0));
+  const durMin = Math.max(1, Math.round(durMs / 60000));
+  openModal(`<div class="ts-sheet">
+    <div class="ts-head"><h2>${esc(s.title || '专注')}</h2><span class="ts-state done">专注记录</span></div>
+    <div class="ts-info">
+      <div class="row">时间：${fmtDate(s.startMs)} ${fmtTime(s.startMs)}–${fmtTime(end)}</div>
+      <div class="row">时长：<span class="strong">${fmtDur(durMin)}</span></div>
+    </div>
+    <div class="ts-actions three">
+      <button class="ts-btn primary" id="ssStats">同名统计</button>
+      <button class="ts-btn" id="ssAgain">在同一点再补一条</button>
+      <button class="ts-btn danger" id="ssDelete">删除这条记录</button>
+    </div>
+    <div class="ts-foot"><button onclick="closeModal()">关闭</button></div>
+  </div>`);
+  document.getElementById('ssStats').onclick = () => { closeModal(); openTaskStats(s.title); };
+  document.getElementById('ssAgain').onclick = () => {
+    closeModal();
+    const d0 = dayStart(s.startMs);
+    const startMin = Math.max(0, Math.min(1439, Math.round((s.startMs - d0) / 60000)));
+    selDay = d0;
+    openReviewBackfill({ title: s.title || '', startMin, durMin });
+  };
+  document.getElementById('ssDelete').onclick = () => {
+    closeModal();
+    confirmModal('删除这条记录？', (s.title || '专注') + ' · ' + fmtDur(durMin) + '\n删掉后专注时长与统计会一起减掉。', '删除', async () => {
+      S.sessions = S.sessions.filter(x => x.id !== s.id);
+      await persist(); render(); toast('已删除记录');
+    }, true);
   };
 }
 
@@ -2161,7 +2474,7 @@ function syncCardHtml() {
         </div>
         <div class="set-ctrl"><button class="btn small primary" data-action="sync-now">立即同步</button></div>
       </div>
-      <div class="hint-note" style="margin-top:2px">手机端：设置 → 打开「自动同步（WiFi）」，并把「本机配对码」改成和这里相同的 4 位数字。电脑端打开开关后两端会自动发现并互传；两端数据双向合并，删除也会互相同步，首次同步会把两端各自已有的数据合并在一起。手机系统专属的「屏幕控制」和旧备忘录不同步。</div>
+      <div class="hint-note" style="margin-top:2px">手机端：设置 → 打开「自动同步（WiFi）」，并把「本机配对码」改成和这里相同的 4 位数字。电脑端打开开关后两端会自动发现并互传；两端数据双向合并，删除也会互相同步，首次同步会把两端各自已有的数据合并在一起。手机「屏幕控制」里的监督/锁机配置和旧备忘录不同步，但手机和平板的应用使用记录会同步过来，显示在一日时间轴的「使用」列（app·设备）。</div>
     </div>`;
 }
 function updateSyncStatusDom() {
@@ -2179,7 +2492,7 @@ async function refreshSyncStatus() {
 }
 
 function pageSettingsHtml() {
-  const info = window.__yiriInfo || { version: '1.3.0', dataDir: '' };
+  const info = window.__yiriInfo || { version: '1.4.0', dataDir: '' };
   const s = S.settings;
   return `
   <div class="page-head"><div><h1>设置</h1><div class="page-sub">一日 · 电脑版 v${esc(info.version)}</div></div></div>
@@ -2202,8 +2515,6 @@ function pageSettingsHtml() {
       </div>
     </div>
 
-    ${syncCardHtml()}
-
     <div class="card set-card">
       <h3>悬浮窗</h3>
       <div class="set-row">
@@ -2219,6 +2530,25 @@ function pageSettingsHtml() {
         <div class="set-ctrl"><input type="range" id="floatOpacity" min="0.4" max="1" step="0.02" value="${Number(s.floatOpacity) || 0.96}" style="width:140px;accent-color:var(--accent)"><span class="range-val" id="floatOpacityVal">${Math.round((Number(s.floatOpacity) || 0.96) * 100)}%</span></div>
       </div>
     </div>
+
+    <div class="card set-card">
+      <h3>自启动与保活</h3>
+      <div class="set-row">
+        <div><div class="lbl">后台保活</div><div class="desc">关闭主窗口时最小化到系统托盘继续运行，悬浮窗、计时、到点提醒和 WiFi 同步保持工作</div></div>
+        <div class="set-ctrl"><label class="switch"><input type="checkbox" id="keepAlive" ${s.keepAlive !== false ? 'checked' : ''}><span class="slider"></span></label></div>
+      </div>
+      <div class="set-row">
+        <div><div class="lbl">开机自启动</div><div class="desc">登录 Windows 后自动在托盘启动，不弹主窗口；可在托盘右键菜单随时开关</div></div>
+        <div class="set-ctrl"><label class="switch"><input type="checkbox" id="autoStart" ${s.autoStart !== false ? 'checked' : ''}><span class="slider"></span></label></div>
+      </div>
+      <div class="set-row">
+        <div><div class="lbl">常驻状态</div><div class="desc" id="keepAliveStatusText">${s.keepAlive !== false ? '主窗口关闭后仍在托盘运行；托盘右键菜单可以打开主窗口或真正退出' : '关闭主窗口时会直接退出程序'}</div></div>
+        <div class="set-ctrl"><span class="ts-state done" id="keepAliveTag" style="display:inline-block;padding:4px 10px;border-radius:99px;font-size:11.5px;font-weight:700;background:#e7f7ef;color:#16935f">${s.keepAlive !== false ? '常驻运行中' : '未常驻'}</span></div>
+      </div>
+      <div class="hint-note" style="margin-top:2px">开机自启动会登记到 Windows 的「启动应用」里；如果被安全软件拦截，请在系统启动管理里允许「一日」。托盘图标右键可以「打开一日 / 显示或隐藏悬浮窗 / 开机自启动 / 退出」。</div>
+    </div>
+
+    ${syncCardHtml()}
 
     <div class="card set-card">
       <h3>数据与备份</h3>
@@ -2239,7 +2569,7 @@ function pageSettingsHtml() {
     <div class="card set-card">
       <h3>关于一日 · 电脑版</h3>
       <div class="set-row">
-        <div><div class="lbl">一日 v${esc(info.version)}</div><div class="desc">任务（本体任务 · 子任务 · 标记）、待办（今日待办 / 自由区 / 待办时间轴编辑）、一日（回看 · 三栏时间轴 · 周视图 · 统计 · 补录计时）、笔记、悬浮窗、WiFi 局域网同步。电脑版数据独立保存在本机，可通过导出 / 导入 JSON 备份迁移。</div></div>
+        <div><div class="lbl">一日 v${esc(info.version)}</div><div class="desc">与手机端 v3.28.1 对齐：任务（默认收起 · 已完成子任务折叠 · 同款信息框与周期信息 · 长按拖动箭头提示 · 标记/待办/完成）、待办（今日待办 / 自由区 / 时间轴四视图与编辑）、一日（回看 · 三栏时间轴 · 应用使用 app·设备 · 专注同名统计 · 周视图 · 补录计时）、笔记、悬浮窗、WiFi 局域网同步、开机自启动与托盘保活。</div></div>
       </div>
     </div>
   </div>`;
@@ -2317,7 +2647,7 @@ function bindTaskInteractions() {
       if (row._suppressClick) { row._suppressClick = false; return; }
       if (e.target.closest('button')) return;
       const t = S.tasks.find(x => x.id === id);
-      if (t) openTaskMenu(t, e.clientX, e.clientY);
+      if (t) openTaskMenu(t);
     });
 
     row.addEventListener('pointerdown', (e) => {
@@ -2493,7 +2823,7 @@ async function applyTaskMove(srcId, info) {
     const kids = childrenOf(target.id).filter(k => k.id !== src.id);
     src.ord = kids.length ? Math.max(...kids.map(k => k.ord || 0)) + 10 : 0;
     src.treeRoot = 0;
-    taskCollapsed.delete(target.id);
+    taskExpanded.add(target.id);
     await persist(); render();
     toast('「' + src.title + '」已变成「' + target.title + '」的子任务');
   } else if (info.kind === 'order') {
@@ -2511,22 +2841,135 @@ async function applyTaskMove(srcId, info) {
 }
 
 /* ---------------- 任务菜单与编辑 ---------------- */
-function openTaskMenu(t, x, y) {
+function cycleDue(t, d) {
+  if (!t || !(t.cycle > 0)) return false;
+  if (t.cycle === 1) return true;
+  if (t.cycle === 2) {
+    const days = String(t.cycleDays || '').split(',').filter(Boolean).map(Number);
+    const wd = new Date(d).getDay() === 0 ? 7 : new Date(d).getDay();
+    return days.includes(wd);
+  }
+  if (t.cycle === 3 || t.cycle === 4) {
+    if (!t.lastDoneMs) return true;
+    return (d - dayStart(t.lastDoneMs)) / DAY >= Math.max(1, t.cycleN || 1);
+  }
+  return false;
+}
+function cycleNextDay(t) {
+  if (!(t.cycle > 0)) return null;
+  const today = dayStart(nowMs());
+  let d = bodyDoneInPeriod(t) ? today + DAY : today;
+  for (let i = 0; i < 400; i++) {
+    if (cycleDue(t, d)) return d;
+    d += DAY;
+  }
+  return null;
+}
+function cycleNextText(t) {
+  const d = cycleNextDay(t);
+  if (!d) return '不再重复';
+  const today = dayStart(nowMs());
+  const diff = Math.round((d - today) / DAY);
+  const w = diff === 0 ? '今天' : diff === 1 ? '明天' : diff === 2 ? '后天' : diff + ' 天后';
+  return w + '（' + fmtDate(d) + ' ' + WEEK_CN[new Date(d).getDay()] + '）';
+}
+function cycleOccurrenceText(t) {
+  if (t.cycInto === 2) return '自由待办';
+  if (t.bodyTime >= 0) return '时间轴 ' + pad2(Math.floor(t.bodyTime / 60)) + ':' + pad2(t.bodyTime % 60);
+  return '今日待办';
+}
+function taskPathTitle(t) {
+  const names = [t.title];
+  let cur = t, guard = 0;
+  while (cur && cur.parentId && guard++ < 50) {
+    cur = S.tasks.find(x => x.id === cur.parentId);
+    if (cur) names.unshift(cur.title);
+  }
+  return names.join(' > ');
+}
+function leafProgress(t) {
+  let ok = 0, total = 0;
+  const walk = (x) => {
+    const kids = childrenOf(x.id);
+    if (!kids.length) { total++; if (x.done || x.marked) ok++; return; }
+    kids.forEach(walk);
+  };
+  walk(t);
+  return { ok, total };
+}
+function openTaskMenu(t) {
   const latest = S.tasks.find(a => a.id === t.id) || t;
   const doneNow = latest.cycle > 0 ? bodyDoneInPeriod(latest) : latest.done;
-  const menu = [
-    { label: '修改任务', fn: () => openTaskEditor(latest) },
-    { label: '加子任务', fn: () => openTaskEditor(null, latest.id) },
-    { label: '安排到今天', fn: async () => { pushBodyToToday(latest); await persist(); render(); toast('「' + latest.title + '」今天要做'); } },
-    { label: '放到时间轴', fn: () => openScheduleBodyDialog(latest) },
-    { label: doneNow ? '取消完成' : '完成', fn: () => {
-      if (doneNow) toggleBodyDone(latest);
-      else confirmModal('确认完成', '「' + latest.title + '」\n完成后可以马上撤销。', '完成', () => toggleBodyDone(latest));
-    } },
-    'sep',
-    { label: '删除', danger: true, fn: () => deleteBodyAsk(latest) }
-  ];
-  openPopup(menu, x, y);
+  const today = dayStart(nowMs());
+  let stateCls = '', stateText = '未完成';
+  if (latest.done) { stateCls = 'done'; stateText = '已完成'; }
+  else if (latest.flag === 1) { stateCls = 'overdue'; stateText = '逾期未完成'; }
+  else if (latest.cycle > 0 && bodyDoneInPeriod(latest)) { stateCls = 'done'; stateText = '本轮已完成'; }
+  else if (latest.marked) { stateCls = 'marked'; stateText = '已标记'; }
+  const info = [];
+  info.push(`<div class="row dim">位置：${esc(taskPathTitle(latest))}</div>`);
+  if (latest.flag === 1 && !latest.done) {
+    info.push('<div class="row" style="color:#d9473f">逾期：已超过计划时段，仍未完成</div>');
+  }
+  if (latest.marked && !latest.done) {
+    info.push('<div class="row">标记：已标记（不上时间轴，也不算完成）</div>');
+  }
+  if (latest.cycle > 0) {
+    const pendingN = S.tasks.filter(x => x.isBody !== 1 && x.originId === latest.id && !x.done).length;
+    info.push(`<div class="ts-block">
+      <div class="row">周期：<span class="accent">${esc(cycleLabel(latest) || '周期任务')}</span></div>
+      <div class="row">下一次：<span class="accent strong">${esc(cycleNextText(latest))}</span></div>
+      <div class="row">每次出现在：${esc(cycleOccurrenceText(latest))}${pendingN ? ' <span class="dim">· 当前还有 ' + pendingN + ' 条待办未完成</span>' : ''}</div>
+      ${latest.lastDoneMs > 0 ? `<div class="row dim">上次完成：${fmtDate(latest.lastDoneMs)} ${fmtTime(latest.lastDoneMs)}</div>` : ''}
+    </div>`);
+  } else {
+    const instToday = S.tasks.find(x => x.isBody !== 1 && x.originId === latest.id && x.forDay === today);
+    let where = '还没进待办';
+    if (instToday && instToday.startMs != null) {
+      where = '今天已排时间轴 ' + fmtTime(instToday.startMs) + '–' + fmtTime(instToday.startMs + (Number(instToday.durMin) || 60) * 60000);
+    } else if (instToday) where = '今天在今日待办';
+    else if (pendingTodos().some(x => x.originId === latest.id && !x.forDay)) where = '在自由区';
+    info.push(`<div class="ts-block"><div class="row">周期：<span class="dim">不重复（临时 / 长期任务）</span></div><div class="row">当前：${esc(where)}</div></div>`);
+  }
+  const kids = childrenOf(latest.id);
+  if (kids.length) {
+    const doneN = kids.filter(k => k.done).length;
+    const leaf = leafProgress(latest);
+    info.push(`<div class="row">子任务：${kids.length} 条，已完成 ${doneN} 条（${leaf.ok}/${leaf.total}）</div>`);
+  }
+  if (kids.length === 0) {
+    const leaf = leafProgress(latest);
+    info.push(`<div class="row">子任务：无（进度 ${leaf.ok}/${leaf.total}）</div>`);
+  }
+  info.push(`<div class="row">优先级：${['低', '中', '高'][todoPrio(latest)]}${latest.tag ? ' · 标签：' + esc(latest.tag) : ''}</div>`);
+  if (latest.note) info.push(`<div class="row">备注：${esc(latest.note)}</div>`);
+  openModal(`<div class="ts-sheet">
+    <div class="ts-head"><h2>${esc(latest.title)}</h2><span class="ts-state ${stateCls}">${stateText}</span></div>
+    <div class="ts-info">${info.join('')}</div>
+    <div class="ts-actions">
+      <button class="ts-btn" id="tsEdit">修改任务</button>
+      <button class="ts-btn" id="tsAddSub">加子任务</button>
+      <button class="ts-btn" id="tsToday">安排到今天</button>
+      <button class="ts-btn" id="tsSchedule">放到时间轴</button>
+    </div>
+    <div class="ts-actions three">
+      <button class="ts-btn ${doneNow ? 'ok' : 'primary'}" id="tsDone">${doneNow ? '取消完成' : '完成'}</button>
+      <button class="ts-btn" id="tsStats">统计</button>
+      <button class="ts-btn danger" id="tsDelete">删除</button>
+    </div>
+    <div class="ts-foot"><button onclick="closeModal()">关闭</button></div>
+  </div>`);
+  document.getElementById('tsEdit').onclick = () => { closeModal(); openTaskEditor(latest); };
+  document.getElementById('tsAddSub').onclick = () => { closeModal(); taskExpanded.add(latest.id); openTaskEditor(null, latest.id); };
+  document.getElementById('tsToday').onclick = async () => { closeModal(); pushBodyToToday(latest); await persist(); render(); toast('「' + latest.title + '」今天要做'); };
+  document.getElementById('tsSchedule').onclick = () => { closeModal(); openScheduleBodyDialog(latest); };
+  document.getElementById('tsDone').onclick = () => {
+    closeModal();
+    if (doneNow) toggleBodyDone(latest);
+    else confirmModal('确认完成', '「' + latest.title + '」\n完成后可以马上撤销。', '完成', () => toggleBodyDone(latest));
+  };
+  document.getElementById('tsStats').onclick = () => { closeModal(); openTaskStats(latest.title); };
+  document.getElementById('tsDelete').onclick = () => { closeModal(); deleteBodyAsk(latest); };
 }
 
 function weekChecks(selected) {
@@ -2609,6 +3052,7 @@ function openTaskEditor(src, parentId = 0) {
         quad: data.quad, cycle: data.cycle, cycleDays: data.cycleDays, cycleN: data.cycleN,
         bodyTime: data.bodyTime, forDay: 0, lastDoneMs: 0, tag: data.tag, memoId: 0, ord: ord, cycInto: data.cycInto
       });
+      if (pid) taskExpanded.add(pid);
     }
     closeModal();
     if (!edit) await ensureCycles();
@@ -2618,6 +3062,12 @@ function openTaskEditor(src, parentId = 0) {
   };
   document.getElementById('teSave').onclick = save;
   document.getElementById('teTitle').addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+  if (!edit) {
+    requestAnimationFrame(() => {
+      const el = document.getElementById('teTitle');
+      if (el) { el.focus(); el.select(); }
+    });
+  }
 }
 
 function openScheduleBodyDialog(body) {
@@ -3239,6 +3689,35 @@ function bindSettingControls() {
       toast('悬浮窗透明度已调整');
     });
   }
+  const ka = document.getElementById('keepAlive');
+  const as = document.getElementById('autoStart');
+  const refreshKeepDom = () => {
+    const on = S.settings.keepAlive !== false;
+    const txt = document.getElementById('keepAliveStatusText');
+    const tag = document.getElementById('keepAliveTag');
+    if (txt) txt.textContent = on ? '主窗口关闭后仍在托盘运行；托盘右键菜单可以打开主窗口或真正退出' : '关闭主窗口时会直接退出程序';
+    if (tag) { tag.textContent = on ? '常驻运行中' : '未常驻'; tag.style.background = on ? '#e7f7ef' : '#f1f4f9'; tag.style.color = on ? '#16935f' : 'var(--dim)'; }
+  };
+  const pushKeepSettings = async () => {
+    try { if (window.yiri && window.yiri.setKeepAlive) await window.yiri.setKeepAlive({ keepAlive: S.settings.keepAlive !== false, autoStart: S.settings.autoStart !== false }); } catch (e) {}
+  };
+  if (ka) {
+    ka.addEventListener('change', async () => {
+      S.settings.keepAlive = ka.checked;
+      await persist();
+      await pushKeepSettings();
+      refreshKeepDom();
+      toast(ka.checked ? '后台保活已开启：关闭主窗口后会留在托盘继续运行' : '后台保活已关闭：关闭主窗口会直接退出');
+    });
+  }
+  if (as) {
+    as.addEventListener('change', async () => {
+      S.settings.autoStart = as.checked;
+      await persist();
+      await pushKeepSettings();
+      toast(as.checked ? '开机自启动已开启：登录 Windows 后自动在托盘启动' : '开机自启动已关闭');
+    });
+  }
   const se = document.getElementById('syncEnabled');
   if (se) {
     se.addEventListener('change', async () => {
@@ -3387,12 +3866,19 @@ document.addEventListener('click', async (e) => {
   if (act === 'add-task') { openTaskEditor(null); return; }
   if (act === 'toggle-collapse') {
     const id = Number(el.dataset.id);
-    if (taskCollapsed.has(id)) taskCollapsed.delete(id); else taskCollapsed.add(id);
+    if (taskExpanded.has(id)) taskExpanded.delete(id); else taskExpanded.add(id);
+    renderPageOnly();
+    return;
+  }
+  if (act === 'toggle-done-group') {
+    const id = Number(el.dataset.id);
+    if (taskDoneExpanded.has(id)) taskDoneExpanded.delete(id); else taskDoneExpanded.add(id);
     renderPageOnly();
     return;
   }
   if (act === 'add-sub') {
     const id = Number(el.dataset.id);
+    taskExpanded.add(id);
     openTaskEditor(null, id);
     return;
   }
@@ -3424,6 +3910,12 @@ document.addEventListener('click', async (e) => {
     if (t) openDayBlockMenu(t, e.clientX, e.clientY);
     return;
   }
+  if (act === 'review-session') {
+    const s = S.sessions.find(x => x.id === Number(el.dataset.id));
+    if (s) openSessionMenu(s);
+    return;
+  }
+  if (act === 'review-usage') { openUsageDetail(Number(el.dataset.id)); return; }
   if (act === 'review-backfill') { openReviewBackfill(); return; }
   if (act === 'schedule-new') {
     openTodoEditor(null, { schedule: true, day: selDay || dayStart(nowMs()), time: fmtTime(nowMs()), zone: 'today' });
@@ -3461,7 +3953,7 @@ document.addEventListener('click', async (e) => {
       if (ownSync) S.settings.sync = ownSync;
       pendingSkipTombstone = true;
       await persist();
-      page = 'todo'; selDay = dayStart(nowMs()); taskCollapsed = new Set();
+      page = 'todo'; selDay = dayStart(nowMs()); taskExpanded = new Set(); taskDoneExpanded = new Set();
       await ensureCycles();
       render(); toast('已载入示例数据，可以逛逛各页面了');
     });
@@ -3472,7 +3964,7 @@ document.addEventListener('click', async (e) => {
       const ownSync = S && S.settings && S.settings.sync ? { ...S.settings.sync } : null;
       S = emptyData(); if (ownSync) S.settings.sync = ownSync;
       pendingSkipTombstone = true;
-      await persist(); page = 'todo'; selDay = dayStart(nowMs()); taskCollapsed = new Set(); render(); toast('数据已清空');
+      await persist(); page = 'todo'; selDay = dayStart(nowMs()); taskExpanded = new Set(); taskDoneExpanded = new Set(); render(); toast('数据已清空');
     }, true);
     return;
   }
@@ -3481,8 +3973,8 @@ document.addEventListener('click', async (e) => {
 /* ---------------- 示例数据 / 空数据 ---------------- */
 function emptyData() {
   return {
-    version: 1, nextId: 1, tasks: [], notes: [], sessions: [], records: [], timer: null,
-    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96, overdueAuto: true },
+    version: 1, nextId: 1, tasks: [], notes: [], sessions: [], records: [], appUsage: [], timer: null,
+    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96, overdueAuto: true, keepAlive: true, autoStart: true },
     ui: { lastPage: 'todo' }
   };
 }
@@ -3527,10 +4019,16 @@ function demoData() {
     { id: nid(), title: '考研政治 · 肖四背诵要点', body: '先把马原部分的四套卷做一遍，错题按考点归档。\n重点：矛盾的普遍性与特殊性、实践与认识的辩证关系。', attachments: [], createdMs: now - 2 * 3600000, updatedMs: now - 2 * 3600000 },
     { id: nid(), title: '数学一 · 易错公式', body: '1. 泰勒展开常用阶数\n2. 二次型配方法\n3. 假设检验拒绝域', attachments: [], createdMs: now - 3600000, updatedMs: now - 3600000 }
   ];
+  const clockAt = (h, m) => today + (h - 6) * 3600000 + (m || 0) * 60000;
+  const appUsage = [
+    { id: nid(), device: 'phone', deviceName: '小江的一加', pkg: 'com.ss.android.ugc.aweme', label: '抖音', startMs: clockAt(7, 20), endMs: clockAt(7, 48) },
+    { id: nid(), device: 'phone', deviceName: '小江的一加', pkg: 'tv.danmaku.bili', label: '哔哩哔哩', startMs: clockAt(10, 10), endMs: clockAt(10, 46) },
+    { id: nid(), device: 'tablet', deviceName: '小江的平板', pkg: 'com.ss.android.ugc.aweme', label: '抖音', startMs: clockAt(11, 0), endMs: clockAt(11, 32) }
+  ];
   return {
     version: 1, nextId: id, tasks: [b1, c1, c2, c3, b2, b3, b4, b5, b6, t1, t2, t3, t4, t5, t7, t8, t9],
-    notes, sessions: [], records, timer: null,
-    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96, overdueAuto: true },
+    notes, sessions: [], records, appUsage, timer: null,
+    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96, overdueAuto: true, keepAlive: true, autoStart: true },
     ui: { lastPage: 'todo' }
   };
 }
@@ -3567,7 +4065,7 @@ function demoData() {
   setInterval(overdueTick, 30000);
 
   // 调试 / 自动化截图钩子
-  window.__yiriDemo = async () => { const ownSync = S && S.settings && S.settings.sync ? { ...S.settings.sync } : null; S = demoData(); if (ownSync) S.settings.sync = ownSync; pendingSkipTombstone = true; await persist(); page = 'todo'; selDay = dayStart(nowMs()); todoTlDay = dayStart(nowMs()); todoTlView = 0; todoTlScrolledKey = ''; await ensureCycles(); render(); };
+  window.__yiriDemo = async () => { const ownSync = S && S.settings && S.settings.sync ? { ...S.settings.sync } : null; S = demoData(); if (ownSync) S.settings.sync = ownSync; pendingSkipTombstone = true; await persist(); page = 'todo'; selDay = dayStart(nowMs()); todoTlDay = dayStart(nowMs()); todoTlView = 0; todoTlScrolledKey = ''; taskExpanded = new Set(); taskDoneExpanded = new Set(); await ensureCycles(); render(); };
   window.__yiriGo = (p) => { page = p; if (p === 'day') selDay = dayStart(nowMs()); render(); };
   window.__yiriState = () => S;
 })();

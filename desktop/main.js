@@ -7,7 +7,7 @@ const sync = require('./sync');
 const { SyncEngine, ensureSyncData, addDiffTombstones, maxUpdatedMs, exportSyncJson, mergeSyncJson, findAttachment, genUuid } = sync;
 
 const APP_NAME = '一日';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }
@@ -21,6 +21,7 @@ let dataFile = '';
 let attachDir = '';
 let floatState = { visible: false };
 let syncEngine = null;
+let trayBalloonShown = false;
 
 if (process.env.YIRI_USERDATA) {
   try { app.setPath('userData', process.env.YIRI_USERDATA); } catch (e) {}
@@ -36,6 +37,7 @@ function defaultData() {
     notes: [],
     sessions: [],
     records: [],
+    appUsage: [],
     tombstones: [],
     timer: null,
     settings: {
@@ -45,6 +47,8 @@ function defaultData() {
       floatWidth: 380,
       floatOpacity: 0.96,
       overdueAuto: true,
+      keepAlive: true,
+      autoStart: true,
       sync: { enabled: false, pairCode: '', deviceName: '电脑', deviceTag: '', manualPeer: '' }
     },
     ui: { lastPage: 'todo' }
@@ -59,8 +63,11 @@ function normalizeData(raw) {
   out.notes = Array.isArray(out.notes) ? out.notes : [];
   out.sessions = Array.isArray(out.sessions) ? out.sessions : [];
   out.records = Array.isArray(out.records) ? out.records : [];
+  out.appUsage = Array.isArray(out.appUsage) ? out.appUsage : [];
   out.settings = Object.assign(d.settings, raw.settings || {});
   if (typeof out.settings.overdueAuto !== 'boolean') out.settings.overdueAuto = true;
+  if (typeof out.settings.keepAlive !== 'boolean') out.settings.keepAlive = true;
+  if (typeof out.settings.autoStart !== 'boolean') out.settings.autoStart = true;
   out.ui = Object.assign(d.ui, raw.ui || {});
   // 兼容：补齐历史数据里没有的字段
   out.tasks.forEach(t => {
@@ -87,7 +94,7 @@ function normalizeData(raw) {
   });
   let maxId = 0;
   const scan = arr => arr.forEach(x => { if (typeof x.id === 'number' && x.id > maxId) maxId = x.id; });
-  scan(out.tasks); scan(out.notes); scan(out.records); scan(out.sessions);
+  scan(out.tasks); scan(out.notes); scan(out.records); scan(out.sessions); scan(out.appUsage);
   if (!out.nextId || out.nextId <= maxId) out.nextId = maxId + 1;
   out.tombstones = Array.isArray(out.tombstones) ? out.tombstones : [];
   delete out._skipTombstoneOnce;
@@ -233,12 +240,14 @@ function showMainWindow() {
 
 
 function createMainWindow() {
+  const startHidden = process.argv.includes('--hidden') && !process.env.YIRI_SHOT_DIR && !process.env.YIRI_SYNC_SHOT_DIR;
   mainWin = new BrowserWindow({
     width: 1180,
     height: 840,
     minWidth: 980,
     minHeight: 660,
     title: APP_NAME,
+    show: !startHidden,
     backgroundColor: '#f3f6fb',
     autoHideMenuBar: true,
     icon: path.join(__dirname, 'assets', 'icon.png'),
@@ -267,7 +276,24 @@ function createMainWindow() {
   }
   mainWin.loadFile(path.join(__dirname, 'index.html'));
   mainWin.webContents.once('dom-ready', () => { if (process.env.YIRI_DEBUG) console.log('DOM_READY'); });
-  mainWin.on('closed', () => { mainWin = null; });
+  mainWin.on('close', (e) => {
+    if (app.isQuitting) return;
+    let keep = true;
+    try { keep = loadData().settings.keepAlive !== false; } catch (_) {}
+    if (!keep) return;
+    e.preventDefault();
+    mainWin.hide();
+    if (!trayBalloonShown && tray && typeof tray.displayBalloon === 'function') {
+      trayBalloonShown = true;
+      try { tray.displayBalloon({ title: '一日仍在后台运行', content: '悬浮窗、计时、到点提醒和 WiFi 同步会继续工作。右键托盘图标可以退出。' }); } catch (_) {}
+    }
+  });
+  mainWin.on('closed', () => {
+    mainWin = null;
+    let keep = true;
+    try { keep = loadData().settings.keepAlive !== false; } catch (_) {}
+    if (!app.isQuitting && !keep) app.quit();
+  });
 }
 
 function createFloatWindow() {
@@ -334,6 +360,38 @@ function broadcastData(data, includeMain = true) {
   if (floatWin && !floatWin.isDestroyed() && floatWin.webContents) floatWin.webContents.send('data:changed', data);
 }
 
+function applyLoginItem(autoStart) {
+  if (process.platform !== 'win32' && process.platform !== 'darwin') return;
+  try {
+    const args = app.isPackaged ? ['--hidden'] : [app.getAppPath(), '--hidden'];
+    app.setLoginItemSettings({ openAtLogin: !!autoStart, path: process.execPath, args });
+  } catch (e) { /* 系统不支持时忽略 */ }
+}
+
+function rebuildTrayMenu() {
+  if (!tray) return;
+  try {
+    const data = loadData();
+    const auto = data.settings.autoStart !== false;
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '打开一日', click: () => showMainWindow() },
+      { label: '显示悬浮窗', click: () => setFloatVisible(true, true) },
+      { label: '隐藏悬浮窗', click: () => setFloatVisible(false, true) },
+      { type: 'separator' },
+      { label: '开机自启动', type: 'checkbox', checked: auto, click: (item) => {
+        const d = loadData();
+        d.settings.autoStart = !!item.checked;
+        const saved = writeData(d);
+        applyLoginItem(saved.settings.autoStart);
+        broadcastData(saved, true);
+        rebuildTrayMenu();
+      } },
+      { type: 'separator' },
+      { label: '退出', click: () => { app.isQuitting = true; app.quit(); } }
+    ]));
+  } catch (e) { /* 忽略 */ }
+}
+
 function setupTray() {
   try {
     const iconPath = path.join(__dirname, 'assets', 'icon.png');
@@ -341,13 +399,7 @@ function setupTray() {
     const img = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
     tray = new Tray(img);
     tray.setToolTip('一日 · 电脑版');
-    tray.setContextMenu(Menu.buildFromTemplate([
-      { label: '打开一日', click: () => showMainWindow() },
-      { label: '显示悬浮窗', click: () => setFloatVisible(true, true) },
-      { label: '隐藏悬浮窗', click: () => setFloatVisible(false, true) },
-      { type: 'separator' },
-      { label: '退出', click: () => { app.isQuitting = true; app.quit(); } }
-    ]));
+    rebuildTrayMenu();
     tray.on('double-click', () => showMainWindow());
   } catch (e) { /* 无托盘环境忽略 */ }
 }
@@ -383,6 +435,21 @@ function setupIpc() {
   ipcMain.handle('sync:now', () => (syncEngine ? syncEngine.syncNow() : false));
 
   ipcMain.handle('float:setEnabled', (event, on) => setFloatVisible(on, true));
+
+  ipcMain.handle('app:keepAliveStatus', () => {
+    const st = loadData().settings;
+    return { keepAlive: st.keepAlive !== false, autoStart: st.autoStart !== false, tray: !!tray, platform: process.platform };
+  });
+
+  ipcMain.handle('app:setKeepAlive', (event, opts) => {
+    const data = loadData();
+    if (opts && typeof opts.keepAlive === 'boolean') data.settings.keepAlive = opts.keepAlive;
+    if (opts && typeof opts.autoStart === 'boolean') data.settings.autoStart = opts.autoStart;
+    const saved = writeData(data);
+    applyLoginItem(saved.settings.autoStart !== false);
+    rebuildTrayMenu();
+    return { ok: true, keepAlive: saved.settings.keepAlive !== false, autoStart: saved.settings.autoStart !== false, tray: !!tray, platform: process.platform };
+  });
 
   ipcMain.on('float:complete', (event, taskId) => {
     const before = loadData();
@@ -948,8 +1015,30 @@ async function runAutomation(outDir) {
 
   // 任务页
   await exec(`window.__yiriGo('task')`);
-  await wait(500);
+  await wait(1600);
   await cap('3-任务页');
+
+  // 多级任务默认全部收起；新建任务自动聚焦并选中标题
+  const taskDefaultRes = await exec(`(async () => {
+    const s = window.__yiriState();
+    const high = s.tasks.find(x => x.isBody === 1 && x.title.startsWith('高数'));
+    const b1 = s.tasks.find(x => x.isBody === 1 && x.title.startsWith('考研数学'));
+    const rootCount = s.tasks.filter(x => x.isBody === 1 && x.flag === 0 && !x.parentId).length;
+    const shownRoots = document.querySelectorAll('.task-row').length;
+    const highHidden = !document.querySelector('.task-row[data-task-id="' + high.id + '"]');
+    document.querySelector('.task-row[data-task-id="' + b1.id + '"] .task-arrow').click();
+    await new Promise(r => setTimeout(r, 300));
+    const highShown = !!document.querySelector('.task-row[data-task-id="' + high.id + '"]');
+    const c3 = s.tasks.find(x => x.isBody === 1 && x.title.startsWith('二次型'));
+    const grandHidden = !document.querySelector('.task-row[data-task-id="' + c3.id + '"]');
+    document.querySelector('[data-action="add-task"]').click();
+    await new Promise(r => setTimeout(r, 300));
+    const activeId = document.activeElement ? document.activeElement.id : '';
+    closeModal();
+    return { ok: highHidden && highShown && grandHidden && shownRoots === rootCount && activeId === 'teTitle', highHidden, highShown, grandHidden, shownRoots, rootCount, activeId };
+  })()`);
+  log('TASKDEFAULT', taskDefaultRes);
+  await cap('3b-任务页-展开考研数学');
 
   // 右滑叶子任务 = 标记（带提示），不写 done、不写完成记录
   const swipeRes = await exec(`(async () => {
@@ -992,23 +1081,79 @@ async function runAutomation(outDir) {
     await new Promise(r => setTimeout(r, 300));
     const s2 = window.__yiriState();
     const sub = s2.tasks.filter(t => t.isBody === 1 && ['考研数学','高数','线代','二次型'].some(k => t.title.startsWith(k)));
-    const today = dayStart(Date.now());
     const recs = s2.records.filter(r => r.kind === 'done' && r.taskId === parent.id);
     return { allMarked: sub.every(t => t.marked && !t.done), count: sub.length, progress: taskProgress(s2.tasks.find(t => t.id === parent.id)), doneRecs: recs.length };
   })()`);
   log('CASCADE', cascadeRes);
   await cap('6-任务页-父任务标记全部子任务');
 
-  // 菜单完成本体任务
+  // 已完成子任务超过 2 个折叠成一行，可展开 / 收起（与手机端一致）
+  const doneGroupRes = await exec(`(async () => {
+    const s = window.__yiriState();
+    const parent = s.tasks.find(t => t.isBody === 1 && t.title.startsWith('考研数学'));
+    const added = [];
+    for (let i = 1; i <= 3; i++) {
+      const id = uid();
+      added.push(id);
+      s.tasks.push({ id, title: '已完成子任务 ' + i, note: null, prio: 1, startMs: null, durMin: 0, done: true, doneAt: Date.now() - i * 60000, marked: false, createdMs: Date.now(), flag: 0, srcId: 0, resched: 0, backdated: 0, parentId: parent.id, inTodo: 0, treeRoot: 0, isBody: 1, originId: 0, quad: 1, cycle: 0, cycleDays: null, cycleN: 1, bodyTime: -1, forDay: 0, lastDoneMs: 0, tag: null, memoId: 0, ord: 100 + i * 10, cycInto: 0 });
+    }
+    await persist(); render();
+    await new Promise(r => setTimeout(r, 350));
+    const group = [...document.querySelectorAll('.task-done-group')].find(x => x.dataset.id === String(parent.id));
+    const foldedText = group ? group.textContent : '';
+    const hiddenWhenFold = added.every(id => !document.querySelector('.task-row[data-task-id="' + id + '"]'));
+    if (group) group.click();
+    await new Promise(r => setTimeout(r, 300));
+    const openGroup = [...document.querySelectorAll('.task-done-group')].find(x => x.dataset.id === String(parent.id));
+    const openText = openGroup ? openGroup.textContent : '';
+    const shownWhenOpen = added.every(id => !!document.querySelector('.task-row[data-task-id="' + id + '"]'));
+    if (openGroup) openGroup.click();
+    await new Promise(r => setTimeout(r, 300));
+    const foldedAgain = !!document.querySelector('.task-done-group') && added.every(id => !document.querySelector('.task-row[data-task-id="' + id + '"]'));
+    return { foldedOk: foldedText.includes('已完成 3 项') && hiddenWhenFold, openOk: openText.includes('收起这 3 项') && shownWhenOpen, foldedAgain, added };
+  })()`);
+  log('DONEGROUP', { foldedOk: doneGroupRes.foldedOk, openOk: doneGroupRes.openOk, foldedAgain: doneGroupRes.foldedAgain });
+  await cap('6b-任务页-已完成子任务折叠');
+  const doneGroupCleanRes = await exec(`(async () => {
+    const s = window.__yiriState();
+    const removed = s.tasks.filter(x => (x.title || '').startsWith('已完成子任务 '));
+    const ids = new Set(removed.map(x => x.id));
+    s.tasks = s.tasks.filter(x => !ids.has(x.id));
+    await persist(); render();
+    await new Promise(r => setTimeout(r, 300));
+    return { foldedBack: !!document.querySelector('.task-done-group') };
+  })()`);
+  log('DONEGROUPCLEAN', doneGroupCleanRes);
+
+  // 点击周期任务 → 手机端同款信息框（周期规则 / 下一次 / 每次出现在）
+  const infoRes = await exec(`(async () => {
+    const s = window.__yiriState();
+    const t = s.tasks.find(x => x.isBody === 1 && x.title.startsWith('英语 · 二轮'));
+    const row = document.querySelector('.task-row[data-task-id="' + t.id + '"]');
+    row.click();
+    await new Promise(r => setTimeout(r, 300));
+    const sheet = document.querySelector('.ts-sheet');
+    const txt = sheet ? sheet.textContent.replace(/\s+/g, ' ') : '';
+    const labels = sheet ? [...sheet.querySelectorAll('.ts-btn')].map(b => b.textContent.trim()) : [];
+    const ok = !!(sheet && txt.includes('周期：每天') && txt.includes('下一次：') && txt.includes('每次出现在：今日待办') && txt.includes('上次完成：') &&
+      labels.includes('修改任务') && labels.includes('加子任务') && labels.includes('安排到今天') && labels.includes('放到时间轴') && labels.some(x => x === '完成' || x === '取消完成') && labels.includes('统计') && labels.includes('删除') && !labels.includes('标记'));
+    return { ok, labels, txt: txt.slice(0, 180) };
+  })()`);
+  log('TASKINFO', infoRes);
+  await cap('7b-任务页-周期任务信息框');
+  await exec(`closeModal()`);
+  await wait(200);
+
+  // 信息框里完成本体任务
   const menuRes = await exec(`(async () => {
     const s = window.__yiriState();
     const t = s.tasks.find(x => x.isBody === 1 && x.title.startsWith('信号与系统'));
     const row = document.querySelector('.task-row[data-task-id="' + t.id + '"]');
     row.click();
-    await new Promise(r => setTimeout(r, 250));
-    const pop = document.querySelector('.popup');
-    const labels = pop ? [...pop.querySelectorAll('button')].map(b => b.textContent) : [];
-    const doneBtn = pop ? [...pop.querySelectorAll('button')].find(b => b.textContent === '完成') : null;
+    await new Promise(r => setTimeout(r, 300));
+    const sheet = document.querySelector('.ts-sheet');
+    const labels = sheet ? [...sheet.querySelectorAll('.ts-btn')].map(b => b.textContent.trim()) : [];
+    const doneBtn = document.getElementById('tsDone');
     if (doneBtn) doneBtn.click();
     await new Promise(r => setTimeout(r, 300));
     const hasConfirm = !!document.getElementById('confirmOk');
@@ -1021,7 +1166,7 @@ async function runAutomation(outDir) {
   log('MENUDONE', menuRes);
   await cap('7-任务页-菜单完成本体');
 
-  // 长按拖动：把「错题 · 概率论假设检验」拖成「英语 · 二轮真题精读」的子任务
+  // 长按拖动：把「错题 · 概率论假设检验」拖成「英语 · 二轮真题精读」的子任务（带箭头 hint）
   const dragTaskRes = await exec(`(async () => {
     const s = window.__yiriState();
     const src = s.tasks.find(t => t.isBody === 1 && t.title.startsWith('错题'));
@@ -1035,13 +1180,15 @@ async function runAutomation(outDir) {
     window.dispatchEvent(new PointerEvent('pointermove', opt(b.left + b.width/2, b.top + b.height/2)));
     await new Promise(r => setTimeout(r, 150));
     const hint = document.getElementById('dragHint').textContent;
+    const ghost = document.getElementById('dragGhost');
+    const ghostText = ghost ? ghost.textContent : '';
     window.dispatchEvent(new PointerEvent('pointerup', opt(b.left + b.width/2, b.top + b.height/2)));
     await new Promise(r => setTimeout(r, 500));
     const s2 = window.__yiriState();
     const src2 = s2.tasks.find(x => x.id === src.id);
     const dst2 = s2.tasks.find(x => x.id === dst.id);
     const drow = document.querySelector('.task-row[data-task-id="' + dst.id + '"]');
-    return { parentId: src2.parentId, expected: dst.id, hint, srcMarked: src2.marked, dstMarked: dst2.marked, prog: taskProgress(dst2), fillW: drow ? drow.querySelector('.fill').style.width : null, bg: drow ? getComputedStyle(drow).backgroundColor : null, cls: drow ? drow.className : null };
+    return { parentId: src2.parentId, expected: dst.id, hint, ghostText, srcMarked: src2.marked, dstMarked: dst2.marked, prog: taskProgress(dst2), fillW: drow ? drow.querySelector('.fill').style.width : null, bg: drow ? getComputedStyle(drow).backgroundColor : null, cls: drow ? drow.className : null };
   })()`);
   log('DRAGTASK', dragTaskRes);
   await cap('8-任务页-拖成子任务');
@@ -1143,7 +1290,18 @@ async function runAutomation(outDir) {
     const cols = [...document.querySelectorAll('.rv-col-head span')].map(x => x.textContent);
     const planBlocks = document.querySelectorAll('.rv-plan').length;
     const tracks = document.querySelectorAll('.rv-track, .rv-marker').length;
-    const usage = !!document.querySelector('.rv-usage-empty');
+    const usageEls = [...document.querySelectorAll('.rv-usage')];
+    const usageLabels = usageEls.map(x => (x.querySelector('.t') || {}).textContent || '');
+    const usageOk = usageEls.length >= 3 && usageLabels.includes('抖音·小江的一加') && usageLabels.includes('哔哩哔哩·小江的一加') && usageLabels.includes('抖音·小江的平板') && !document.querySelector('.rv-usage-empty');
+    // 点应用使用色块看详情（标题 app·设备）
+    let usageDetailOk = false;
+    if (usageEls[0]) {
+      usageEls[0].click(); await wait(220);
+      const sm = document.querySelector('.modal');
+      const st = sm ? sm.textContent : '';
+      usageDetailOk = !!(sm && (sm.querySelector('h2') || {}).textContent.includes('·') && st.includes('应用：') && st.includes('设备：') && st.includes('时长：'));
+      closeModal(); await wait(200);
+    }
     const hasOldEdit = !!document.querySelector('[data-action="day-edit"]');
     const hasEditInReview = !!document.querySelector('.todo-tl-scroll .tl-block.editing');
     // 统计切换：完成任务 + 按优先级
@@ -1178,6 +1336,22 @@ async function runAutomation(outDir) {
     }
     const sAfter = window.__yiriState().sessions;
     const savedSession = sAfter.length === sBefore + 1 && sAfter.some(x => x.title === '补录专注测试' && Number(x.durMs) === 20 * 60000);
+    // 点专注记录 → 同名统计（月历热力图 + 记录清单）
+    const stEl = [...document.querySelectorAll('.rv-track.clickable')].find(x => x.textContent.includes('补录专注测试'));
+    let sessionMenuOk = false, statsOk = false;
+    if (stEl) {
+      stEl.click(); await wait(240);
+      const sheet = document.querySelector('.ts-sheet');
+      const ss = document.getElementById('ssStats');
+      sessionMenuOk = !!(sheet && ss && document.getElementById('ssAgain') && document.getElementById('ssDelete') && sheet.textContent.includes('同名统计'));
+      if (ss) {
+        ss.click(); await wait(380);
+        const stRoot = document.getElementById('statsRoot');
+        const listTxt = document.querySelector('.st-list-card') ? document.querySelector('.st-list-card').textContent : '';
+        statsOk = !!(document.querySelector('.st-month-card') && document.querySelectorAll('.st-day:not(.empty)').length >= 28 && listTxt.includes('专注 20 分钟') && stRoot && stRoot.textContent.includes('累计专注'));
+        closeModal(); await wait(260);
+      }
+    }
     // 周视图
     const weekBtn = document.querySelector('[data-action="review-view"][data-view="1"]');
     if (weekBtn) weekBtn.click();
@@ -1187,13 +1361,14 @@ async function runAutomation(outDir) {
     const weekBackfill = !!document.querySelector('[data-action="review-backfill"]');
     const weekStat = (document.querySelector('.rv-stat-head b') || {}).textContent || '';
     const weekTracks = document.querySelectorAll('.rv-wtrack, .rv-wdot').length;
+    const weekUsage = document.querySelectorAll('.rv-wusage').length;
     return {
-      ok: cols.join('|') === '|计划|专注 · 完成|使用' && planBlocks > 0 && tracks > 0 && usage && !hasOldEdit && !hasEditInReview &&
+      ok: cols.join('|') === '|计划|专注 · 完成|使用' && planBlocks > 0 && tracks > 0 && usageOk && usageDetailOk && !hasOldEdit && !hasEditInReview &&
         statTitle === '今日统计' && rows.some(x => x.includes('优先级')) && donutBg.includes('gradient') &&
-        modalTitle.includes('补录') && bfItems > 0 && bfDefault.length > 0 && savedSession &&
-        weekCols === 7 && weekHint.includes('每列左') && weekTracks > 0 && !weekBackfill && weekStat === '本周统计',
-      cols, planBlocks, tracks, usage, hasOldEdit, hasEditInReview, statTitle, rows, donutBg: donutBg.slice(0, 48),
-      modalTitle, bfItems, bfDefault, savedSession, weekCols, weekHint, weekTracks, weekBackfill, weekStat
+        modalTitle.includes('补录') && bfItems > 0 && bfDefault.length > 0 && savedSession && sessionMenuOk && statsOk &&
+        weekCols === 7 && weekHint.includes('每列左') && weekTracks > 0 && weekUsage > 0 && !weekBackfill && weekStat === '本周统计',
+      cols, planBlocks, tracks, usageOk, usageLabels, usageDetailOk, hasOldEdit, hasEditInReview, statTitle, rows, donutBg: donutBg.slice(0, 48),
+      modalTitle, bfItems, bfDefault, savedSession, sessionMenuOk, statsOk, weekCols, weekHint, weekTracks, weekUsage, weekBackfill, weekStat
     };
   })()`);
   log('REVIEW', reviewRes);
@@ -1203,6 +1378,11 @@ async function runAutomation(outDir) {
   await exec(`(() => { const bs = document.querySelectorAll('[data-action="review-metric"]'); if (bs[1]) bs[1].click(); })()`);
   await wait(220);
   await cap('10c-一日页-统计切换');
+  await exec(`openTaskStats('补录专注测试')`);
+  await wait(450);
+  await cap('10d-一日页-同名统计');
+  await exec(`closeModal()`);
+  await wait(250);
 
   // 待办时间轴编辑模式（对齐手机端：编辑在待办页日视图，拖动改时间、拉边缘改时长、双击空白排程）
   await exec(`window.__yiriGo('todo')`);
@@ -1319,6 +1499,10 @@ async function runAutomation(outDir) {
   await exec(`window.__yiriGo('settings')`);
   await wait(500);
   await cap('12-设置页');
+  await exec(`document.getElementById('keepAlive').closest('.card').scrollIntoView({ block: 'center' })`);
+  await wait(350);
+  await cap('12b-设置页-自启动与保活');
+  await exec(`(() => { const m = document.querySelector('main'); if (m) m.scrollTop = 0; })()`);
 
   // 设置联动：起始时间 / 悬浮窗宽度 / 透明度
   const setRes = await exec(`(async () => {
@@ -1346,7 +1530,27 @@ async function runAutomation(outDir) {
       onSaved = window.__yiriState().settings.overdueAuto;
     }
     const toggleOk = hadToggle && odBefore === true && offSaved === false && onSaved === true;
-    return { afterHour, width: window.__yiriState().settings.floatWidth, opacity: window.__yiriState().settings.floatOpacity, toggleOk, offSaved, onSaved };
+    // 自启动与保活开关：默认开 → 关闭保存到主进程状态 → 恢复开
+    const ka = document.getElementById('keepAlive');
+    const as = document.getElementById('autoStart');
+    const hadKeep = !!ka && !!as;
+    const keepBefore = ka ? ka.checked : null, autoBefore = as ? as.checked : null;
+    let keepOff = null, autoOff = null, keepOn = null, autoOn = null;
+    if (ka && as) {
+      ka.checked = false; ka.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 550));
+      keepOff = await window.yiri.keepAliveStatus();
+      ka.checked = true; ka.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 500));
+      keepOn = await window.yiri.keepAliveStatus();
+      as.checked = false; as.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 550));
+      autoOff = await window.yiri.keepAliveStatus();
+      as.checked = true; as.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 500));
+      autoOn = await window.yiri.keepAliveStatus();
+    }
+    const keepToggleOk = hadKeep && keepBefore === true && autoBefore === true &&
+      keepOff.keepAlive === false && keepOn.keepAlive === true && autoOff.autoStart === false && autoOn.autoStart === true &&
+      keepOff.tray === true;
+    return { afterHour, width: window.__yiriState().settings.floatWidth, opacity: window.__yiriState().settings.floatOpacity, toggleOk, offSaved, onSaved,
+      keepToggleOk, keepOff, keepOn, autoOff, autoOn };
   })()`);
   await wait(400);
   const dset = loadData();
@@ -1356,14 +1560,27 @@ async function runAutomation(outDir) {
     const op = await floatWin.webContents.executeJavaScript("getComputedStyle(document.getElementById('card')).opacity", true);
     floatStyle = { width: b.width, height: b.height, opacity: op };
   }
-  log('SETTINGS', { setRes, saved: { width: dset.settings.floatWidth, opacity: dset.settings.floatOpacity, hour: dset.settings.dayStartHour, overdueAuto: dset.settings.overdueAuto }, floatStyle });
+  log('SETTINGS', { setRes, saved: { width: dset.settings.floatWidth, opacity: dset.settings.floatOpacity, hour: dset.settings.dayStartHour, overdueAuto: dset.settings.overdueAuto, keepAlive: dset.settings.keepAlive, autoStart: dset.settings.autoStart }, floatStyle });
+
+  // 后台保活：关闭主窗口（默认保活开）应隐藏到托盘而不是退出，再次打开能恢复
+  let keepRes = { hiddenOk: false, shownAgain: false };
+  try {
+    mainWin.close();
+    await wait(450);
+    const hidden = !!mainWin && !mainWin.isDestroyed() && !mainWin.isVisible();
+    showMainWindow();
+    await wait(600);
+    const shown = !!mainWin && !mainWin.isDestroyed() && mainWin.isVisible();
+    keepRes = { hiddenOk: hidden, shownAgain: shown };
+  } catch (e) { keepRes = { hiddenOk: false, shownAgain: false, error: String(e) }; }
+  log('KEEPALIVE', keepRes);
 
   // 数据保存检查
   const saved = loadData();
   log('SAVE', { tasks: saved.tasks.length, notes: saved.notes.length, floatEnabled: !!saved.settings.floatEnabled, version: saved.version });
 
   // 汇总
-  const pass = !!(todoUiRes && todoUiRes.ok) && !!(dayFollowRes && dayFollowRes.ok) &&
+  const pass = !!(todoUiRes && todoUiRes.ok) && !!(dayFollowRes && dayFollowRes.ok) && !!(taskDefaultRes && taskDefaultRes.ok) && !!(doneGroupRes && doneGroupRes.foldedOk && doneGroupRes.openOk && doneGroupRes.foldedAgain) && !!(infoRes && infoRes.ok) && !!(keepRes && keepRes.hiddenOk && keepRes.shownAgain) &&
     !!(dragRes && dragRes.ok) && !!(dragBackRes && dragBackRes.ok) && !!(quickRes && quickRes.ok) && !!(batchRes && batchRes.ok) && !!(overdueRes && overdueRes.ok) &&
     !!(tlDay && tlDay.blocks > 0 && tlDay.nowLine && tlDay.tabs === 4 && tlDay.scrollTop > 0) && !!(reviewRes && reviewRes.ok) && !!(todoEditRes && todoEditRes.ok) &&
     !!(tl3 && tl3.cols === 3) && !!(tlWeek && tlWeek.cols === 7 && tlWeek.scrollTop > 0) && !!(tlMonth && tlMonth.cells >= 28 && tlMonth.bars >= 1) &&
@@ -1372,7 +1589,7 @@ async function runAutomation(outDir) {
     !!(cascadeRes && cascadeRes.allMarked && cascadeRes.doneRecs === 0) && !!(menuRes && menuRes.done && menuRes.hasConfirm && menuRes.noMarkItem) && !!(dragTaskRes && dragTaskRes.parentId === dragTaskRes.expected) &&
     !!(noteRes && noteRes.created && noteRes.filtered === 1 && noteRes.marks > 0) && !!(attRes && attRes.loaded && attRes.previewOk && attRes.zoomOk) && !!(docNoteRes && docNoteRes.ok) &&
     !!(floatCompleteRes && floatCompleteRes.done && (floatCompleteRes.bodyMarked === null || floatCompleteRes.bodyMarked === true) && floatCompleteRes.uiDone) &&
-    !!(setRes && setRes.afterHour === 8 && setRes.width === 440 && setRes.opacity === 0.6 && setRes.toggleOk) && !!(floatStyle && floatStyle.width === 440 && Math.abs(Number(floatStyle.opacity) - 0.6) < 0.02) && dset.settings.overdueAuto === true && saved.notes.length >= 4;
+    !!(setRes && setRes.afterHour === 8 && setRes.width === 440 && setRes.opacity === 0.6 && setRes.toggleOk && setRes.keepToggleOk) && !!(floatStyle && floatStyle.width === 440 && Math.abs(Number(floatStyle.opacity) - 0.6) < 0.02) && dset.settings.overdueAuto === true && dset.settings.keepAlive === true && dset.settings.autoStart === true && saved.notes.length >= 4;
   results.SUMMARY = { pass };
   console.log('TEST SUMMARY pass=' + pass);
   try { fs.writeFileSync(path.join(outDir, 'test-results.json'), JSON.stringify(results, null, 2), 'utf8'); } catch (e) {}
@@ -1424,6 +1641,7 @@ if (!gotLock) {
     setupIpc();
     createMainWindow();
     setupTray();
+    applyLoginItem(initial.settings.autoStart !== false);
     syncEngine.applyConfig(loadData());
 
     mainWin.webContents.once('did-finish-load', () => {
@@ -1450,7 +1668,10 @@ if (!gotLock) {
     });
   });
 
-  app.on('before-quit', () => { app.isQuitting = true; });
+  app.on('before-quit', () => {
+    app.isQuitting = true;
+    if (floatWin && !floatWin.isDestroyed()) { try { floatWin.destroy(); } catch (_) {} }
+  });
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

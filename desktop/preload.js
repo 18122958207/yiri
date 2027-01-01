@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('yiri', {
   load: () => ipcRenderer.invoke('data:load'),
   save: (data) => ipcRenderer.invoke('data:save', data),
   setFloatEnabled: (on) => ipcRenderer.invoke('float:setEnabled', on),
+  keepAliveStatus: () => ipcRenderer.invoke('app:keepAliveStatus'),
+  setKeepAlive: (opts) => ipcRenderer.invoke('app:setKeepAlive', opts),
   pickAttachments: () => ipcRenderer.invoke('attachments:pick'),
   readText: (p) => ipcRenderer.invoke('attachments:readText', p),
   openPath: (p) => ipcRenderer.invoke('shell:openPath', p),

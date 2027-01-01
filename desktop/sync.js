@@ -31,6 +31,10 @@ const SCHEMA = 18;
 function genUuid() {
   return crypto.randomUUID();
 }
+function dayKeyOf(ms) {
+  const d = new Date(Number(ms) || Date.now());
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
 function genPairCode() {
   return String(1000 + Math.floor(Math.random() * 9000));
 }
@@ -60,6 +64,7 @@ function ensureSyncData(data) {
   if (!Array.isArray(data.notes)) data.notes = [];
   if (!Array.isArray(data.sessions)) data.sessions = [];
   if (!Array.isArray(data.records)) data.records = [];
+  if (!Array.isArray(data.appUsage)) { data.appUsage = []; changed = true; }
 
   const tag = sc.deviceTag;
   const now = Date.now();
@@ -82,6 +87,12 @@ function ensureSyncData(data) {
   }
   for (const s of data.sessions) stamp(s, s.startMs || s.endMs || now);
   for (const r of data.records) stamp(r, r.ts || now);
+  for (const u of data.appUsage) {
+    stamp(u, u.startMs || u.updatedMs || now);
+    if (!u.device) { u.device = 'unknown'; changed = true; }
+    if (!u.deviceName) { u.deviceName = '未知设备'; changed = true; }
+    if (!u.day) { u.day = dayKeyOf(u.startMs); changed = true; }
+  }
   // 规范化墓碑
   const cleanTombs = [];
   const seen = new Set();
@@ -171,6 +182,7 @@ function maxUpdatedMs(data) {
   }
   for (const s of data.sessions || []) if ((s.updatedMs || 0) > m) m = s.updatedMs || 0;
   for (const r of data.records || []) if ((r.updatedMs || 0) > m) m = r.updatedMs || 0;
+  for (const u of data.appUsage || []) if ((u.updatedMs || 0) > m) m = u.updatedMs || 0;
   return m;
 }
 
@@ -303,6 +315,24 @@ function exportSyncJson(data, since = 0) {
     });
   }
 
+  const app_usage = [];
+  for (const u of data.appUsage || []) {
+    if (!after(u)) continue;
+    app_usage.push({
+      uuid: u.uuid,
+      device: u.device || '',
+      device_name: u.deviceName || '',
+      day: u.day || dayKeyOf(u.startMs),
+      pkg: u.pkg || '',
+      label: u.label || u.pkg || '',
+      start_ms: jnum(u.startMs, 0),
+      end_ms: jnum(u.endMs, 0),
+      updated_ms: jnum(u.updatedMs, u.startMs || now),
+      rev: jnum(u.rev, 1),
+      rev_dev: u.revDev || ''
+    });
+  }
+
   const tombstones = [];
   for (const t of data.tombstones || []) {
     if (s > 0 && (t.deletedMs || 0) <= s) continue;
@@ -320,7 +350,7 @@ function exportSyncJson(data, since = 0) {
     memos: [],
     notes,
     note_files: noteFiles,
-    app_usage: [],
+    app_usage,
     tombstones
   };
 }
@@ -674,6 +704,45 @@ function mergeSyncJson(data, inc, opts = {}) {
     data.records.push(r);
     recByUuid.set(uuid, r);
     added++;
+  }
+
+  // ---------- 7) 应用使用记录（app_usage，只增不删，同 uuid 取更长结束时间） ----------
+  data.appUsage = Array.isArray(data.appUsage) ? data.appUsage : [];
+  const usageByUuid = new Map();
+  for (const u of data.appUsage) if (u.uuid) usageByUuid.set(u.uuid, u);
+  for (const o of Array.isArray(inc.app_usage) ? inc.app_usage : []) {
+    const uuid = String(o.uuid || '');
+    if (!uuid || tombOf(uuid) > 0) continue;
+    const end = jnum(o.end_ms, 0);
+    if (end <= 0) continue;
+    const start = Math.min(jnum(o.start_ms, end), end);
+    const upd = jnum(o.updated_ms, end || now);
+    const local = usageByUuid.get(uuid);
+    if (!local) {
+      const u = {
+        id: allocId(), uuid,
+        device: String(o.device || ''),
+        deviceName: String(o.device_name || ''),
+        day: String(o.day || dayKeyOf(start)),
+        pkg: String(o.pkg || ''),
+        label: String(o.label || o.pkg || ''),
+        startMs: start, endMs: end,
+        updatedMs: upd,
+        rev: jnum(o.rev, 1), revDev: String(o.rev_dev || '')
+      };
+      data.appUsage.push(u);
+      usageByUuid.set(uuid, u);
+      added++;
+    } else if (end > jnum(local.endMs, 0)) {
+      local.endMs = end;
+      if (!jnum(local.startMs, 0) || start < jnum(local.startMs, 0)) local.startMs = start;
+      local.updatedMs = Math.max(jnum(local.updatedMs, 0), upd);
+      local.rev = jnum(o.rev, local.rev || 1);
+      local.revDev = String(o.rev_dev || local.revDev || '');
+      if (o.label) local.label = String(o.label);
+      if (o.device_name) local.deviceName = String(o.device_name);
+      updated++;
+    }
   }
 
   data.nextId = Math.max(jnum(data.nextId, 1), nextId);
