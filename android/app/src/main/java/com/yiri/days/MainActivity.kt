@@ -174,6 +174,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         Prefs.applyNight(this)
         super.onCreate(savedInstanceState)
+        // 手表（窄屏）走精简界面：看现在 / 勾完成 / 计时
+        if (WatchActivity.isWatch(this)) {
+            startActivity(android.content.Intent(this, WatchActivity::class.java))
+            finish()
+            return
+        }
         store = Store.of(this)
         T.startHour = Prefs.dayStartHour(this)
         day = T.dayStart(System.currentTimeMillis())
@@ -2304,7 +2310,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "2.2", "ver") { about() }
+            addRow(c, "版本", "2.3", "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 
