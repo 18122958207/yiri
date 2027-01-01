@@ -2,9 +2,12 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, pro
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
+const http = require('http');
+const sync = require('./sync');
+const { SyncEngine, ensureSyncData, addDiffTombstones, maxUpdatedMs, exportSyncJson, mergeSyncJson, findAttachment, genUuid } = sync;
 
 const APP_NAME = '一日';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }
@@ -17,6 +20,7 @@ let dataDir = '';
 let dataFile = '';
 let attachDir = '';
 let floatState = { visible: false };
+let syncEngine = null;
 
 if (process.env.YIRI_USERDATA) {
   try { app.setPath('userData', process.env.YIRI_USERDATA); } catch (e) {}
@@ -32,13 +36,15 @@ function defaultData() {
     notes: [],
     sessions: [],
     records: [],
+    tombstones: [],
     timer: null,
     settings: {
       dayStartHour: 6,
       accent: '#1f6fff',
       floatEnabled: false,
       floatWidth: 380,
-      floatOpacity: 0.96
+      floatOpacity: 0.96,
+      sync: { enabled: false, pairCode: '', deviceName: '电脑', deviceTag: '', manualPeer: '' }
     },
     ui: { lastPage: 'todo' }
   };
@@ -78,6 +84,9 @@ function normalizeData(raw) {
   const scan = arr => arr.forEach(x => { if (typeof x.id === 'number' && x.id > maxId) maxId = x.id; });
   scan(out.tasks); scan(out.notes); scan(out.records); scan(out.sessions);
   if (!out.nextId || out.nextId <= maxId) out.nextId = maxId + 1;
+  out.tombstones = Array.isArray(out.tombstones) ? out.tombstones : [];
+  delete out._skipTombstoneOnce;
+  ensureSyncData(out);
   return out;
 }
 
@@ -120,11 +129,19 @@ function childrenOf(data, parentId) {
     .sort((a, b) => (Number(a.done) - Number(b.done)) || (a.ord - b.ord) || (a.createdMs - b.createdMs));
 }
 
+function touchSync(data, obj) {
+  if (!obj) return;
+  const sc = data.settings && data.settings.sync;
+  obj.rev = (Number(obj.rev) || 0) + 1;
+  obj.updatedMs = nowMs();
+  obj.revDev = (sc && sc.deviceTag) || obj.revDev || '';
+}
+
 function setMarkedSubtree(data, rootId, marked) {
   const root = data.tasks.find(t => t.id === rootId);
   if (!root) return;
   const walk = t => {
-    t.marked = marked;
+    if (!!t.marked !== !!marked) { t.marked = marked; touchSync(data, t); }
     childrenOf(data, t.id).forEach(walk);
   };
   walk(root);
@@ -137,13 +154,16 @@ function stopTimerFor(data, taskId) {
   const t = data.tasks.find(x => x.id === timer.taskId);
   const elapsed = timer.accumMs + (timer.running ? Math.max(0, nowMs() - timer.startMs) : 0);
   if (t && elapsed >= 1000) {
+    const sc = data.settings && data.settings.sync;
+    const now = nowMs();
     const s = {
       id: data.nextId++,
       taskId: timer.taskId,
       title: t.title,
-      startMs: timer.startedAt || nowMs() - elapsed,
-      endMs: nowMs(),
-      durMs: elapsed
+      startMs: timer.startedAt || now - elapsed,
+      endMs: now,
+      durMs: elapsed,
+      uuid: genUuid(), rev: 1, revDev: (sc && sc.deviceTag) || '', createdMs: timer.startedAt || now - elapsed, updatedMs: now
     };
     data.sessions.push(s);
   }
@@ -151,6 +171,7 @@ function stopTimerFor(data, taskId) {
 }
 
 function toggleCompleteInData(data, taskId) {
+  ensureSyncData(data);
   const t = data.tasks.find(x => x.id === taskId);
   if (!t) return false;
   if (t.isBody === 1) {
@@ -158,9 +179,11 @@ function toggleCompleteInData(data, taskId) {
     return false;
   }
   const now = nowMs();
+  const sc = data.settings && data.settings.sync;
   const target = !t.done;
   t.done = target;
   t.doneAt = target ? now : null;
+  touchSync(data, t);
   if (data.timer && data.timer.taskId === t.id) stopTimerFor(data, t.id);
   data.records.push({
     id: data.nextId++,
@@ -168,7 +191,8 @@ function toggleCompleteInData(data, taskId) {
     taskId: t.id,
     title: t.title,
     ts: now,
-    detail: target ? '完成' : '取消完成'
+    detail: target ? '完成' : '取消完成',
+    uuid: genUuid(), rev: 1, revDev: (sc && sc.deviceTag) || '', createdMs: now, updatedMs: now
   });
   // 衍生待办完成 / 取消完成 → 本体标记 / 取消标记（连同子任务）
   if (t.originId && t.originId > 0) {
@@ -178,8 +202,14 @@ function toggleCompleteInData(data, taskId) {
       if (b.cycle && b.cycle > 0) b.lastDoneMs = target ? now : 0;
     }
   }
-  // 完成后移除该任务派生的逾期红色待办
+  // 完成后移除该任务派生的逾期红色待办（记墓碑，让另一端也删除）
   if (target) {
+    const removed = data.tasks.filter(x => x.srcId === t.id && !x.done);
+    for (const x of removed) {
+      if (x.uuid && !(data.tombstones || []).some(tb => tb.uuid === x.uuid)) {
+        data.tombstones.push({ uuid: x.uuid, kind: 'task', deletedMs: now });
+      }
+    }
     data.tasks = data.tasks.filter(x => !(x.srcId === t.id && !x.done));
   }
   return true;
@@ -225,7 +255,13 @@ function createMainWindow() {
     if (params.editFlags.canSelectAll) items.push({ label: '全选', role: 'selectAll' });
     if (items.length) Menu.buildFromTemplate(items).popup({ window: mainWin });
   });
+  if (process.env.YIRI_DEBUG) {
+    mainWin.webContents.on('console-message', (e, level, message, line, sourceId) => console.log('RENDERER[' + level + '] ' + message + ' @' + line));
+    mainWin.webContents.on('did-fail-load', (e, code, desc) => console.log('DID_FAIL_LOAD ' + code + ' ' + desc));
+    mainWin.webContents.on('render-process-gone', (e, details) => console.log('RENDER_GONE ' + JSON.stringify(details)));
+  }
   mainWin.loadFile(path.join(__dirname, 'index.html'));
+  mainWin.webContents.once('dom-ready', () => { if (process.env.YIRI_DEBUG) console.log('DOM_READY'); });
   mainWin.on('closed', () => { mainWin = null; });
 }
 
@@ -325,22 +361,32 @@ function setupIpc() {
   ipcMain.handle('data:load', () => loadData());
 
   ipcMain.handle('data:save', (event, data) => {
-    const saved = writeData(data);
+    const skip = !!(data && data._skipTombstoneOnce);
+    const before = loadData();
+    const next = normalizeData(data);
+    if (!skip) addDiffTombstones(before, next, nowMs());
+    const saved = writeData(next);
     // 主界面发起的保存：只需同步给悬浮窗
     if (floatWin && !floatWin.isDestroyed() && floatWin.webContents) {
       floatWin.webContents.send('data:changed', saved);
     }
+    if (syncEngine) syncEngine.onLocalDataChanged(saved, before);
     return saved;
   });
+
+  ipcMain.handle('sync:status', () => (syncEngine ? syncEngine.snapshot() : null));
+  ipcMain.handle('sync:now', () => (syncEngine ? syncEngine.syncNow() : false));
 
   ipcMain.handle('float:setEnabled', (event, on) => setFloatVisible(on, true));
 
   ipcMain.on('float:complete', (event, taskId) => {
-    const data = loadData();
+    const before = loadData();
+    const data = normalizeData(before);
     if (toggleCompleteInData(data, Number(taskId))) {
       const saved = writeData(data);
       broadcastData(saved, true);
       if (floatWin && !floatWin.isDestroyed()) floatWin.webContents.send('data:changed', saved);
+      if (syncEngine) syncEngine.onLocalDataChanged(saved, before);
     }
   });
 
@@ -430,6 +476,114 @@ function setupIpc() {
   });
 }
 
+// ---------------- 同步联调自动化（仅 YIRI_SYNC_SHOT_DIR 时启用） ----------------
+
+function _testHttp(opts, body) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(opts, (res) => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.setTimeout(6000, () => req.destroy(new Error('timeout')));
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+async function runSyncAutomation(outDir) {
+  fs.mkdirSync(outDir, { recursive: true });
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const results = {};
+  const log = (name, obj) => { results[name] = obj; console.log('SYNC_TEST ' + name + ' ' + JSON.stringify(obj)); };
+  await wait(1200);
+  try { await mainWin.webContents.executeJavaScript('window.yiri.syncNow()', true); } catch (e) {}
+  // 等 UDP 发现 + 自动同步 / 手动同步完成并拉回附件
+  for (let i = 0; i < 24; i++) {
+    await wait(500);
+    const d = loadData();
+    const note = d.notes.find(n => n.uuid === 'phone-note-1');
+    const attOk = !!(note && note.attachments && note.attachments[0] && note.attachments[0].path && fs.existsSync(note.attachments[0].path));
+    if (d.tasks.some(t => t.uuid === 'phone-task-1') && attOk) break;
+  }
+  const d1 = loadData();
+  const pTask = d1.tasks.find(t => t.uuid === 'phone-task-1');
+  const cTask = d1.tasks.find(t => t.uuid === 'phone-child-1');
+  const pNote = d1.notes.find(n => n.uuid === 'phone-note-1');
+  const att = pNote && pNote.attachments && pNote.attachments[0];
+  log('client', {
+    phoneTask: !!pTask,
+    childLinked: !!(pTask && cTask && cTask.parentId === pTask.id),
+    phoneNote: !!pNote,
+    attExists: !!(att && att.path && fs.existsSync(att.path)),
+    attBytes: att && att.path && fs.existsSync(att.path) ? fs.readFileSync(att.path).toString('utf8') : '',
+    presetDeleted: !d1.tasks.some(t => t.uuid === 'to-delete-uuid'),
+    desktopKept: d1.tasks.some(t => t.uuid === 'pc-task-1'),
+    sessionSynced: d1.sessions.some(x => x.uuid === 'phone-session-1'),
+    recordSynced: d1.records.some(x => x.uuid === 'phone-record-1'),
+    syncEnabled: !!(d1.settings.sync && d1.settings.sync.enabled),
+    peerCount: (syncEngine ? syncEngine.peers.size : 0)
+  });
+  // 反向测试：模拟安卓客户端把数据推到电脑端的 HTTP 服务
+  const code = d1.settings.sync.pairCode;
+  const now = Date.now();
+  const pushPayload = {
+    app: '一日', schema: 18,
+    tasks: [{ uuid: 'client-push-task', title: '客户端推给电脑的任务', is_body: 1, tree_root: 1, quad: 1, cycle: 0, cycle_n: 1, body_time: -1, dur_min: 0, prio: 1, done: false, done_at: null, marked: false, in_todo: 1, created_ms: now, updated_ms: now, rev: 1, rev_dev: 'android2' }],
+    notes: [], note_files: [], sessions: [], records: [], tombstones: [], memos: [], app_usage: []
+  };
+  let postRes = { status: 0, body: Buffer.alloc(0) };
+  try {
+    postRes = await _testHttp({
+      host: '127.0.0.1', port: sync.HTTP_PORT, path: '/sync', method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Yiri-Code': code, 'X-Yiri-Since': '0', 'Content-Length': Buffer.byteLength(JSON.stringify(pushPayload)) }
+    }, Buffer.from(JSON.stringify(pushPayload), 'utf8'));
+  } catch (e) { log('postErr', String(e)); }
+  let resp = null;
+  try { resp = JSON.parse(postRes.body.toString('utf8')); } catch (e) {}
+  await wait(700);
+  const d2 = loadData();
+  log('server', {
+    status: postRes.status,
+    mergedPush: d2.tasks.some(t => t.uuid === 'client-push-task'),
+    responseHasDesktop: !!(resp && Array.isArray(resp.tasks) && resp.tasks.some(t => t.uuid === 'pc-task-1')),
+    responseHasPhoneTask: !!(resp && Array.isArray(resp.tasks) && resp.tasks.some(t => t.uuid === 'phone-task-1')),
+    responseApp: resp && resp.app
+  });
+  // 服务端附件下载
+  let fileRes = { status: 0, body: Buffer.alloc(0) };
+  try {
+    fileRes = await _testHttp({ host: '127.0.0.1', port: sync.HTTP_PORT, path: '/file?u=pc-att-1', method: 'GET', headers: { 'X-Yiri-Code': code } });
+  } catch (e) {}
+  let badRes = { status: 0 };
+  try { badRes = await _testHttp({ host: '127.0.0.1', port: sync.HTTP_PORT, path: '/ping', method: 'GET', headers: { 'X-Yiri-Code': '0000' } }); } catch (e) {}
+  let pingRes = { status: 0 };
+  try { pingRes = await _testHttp({ host: '127.0.0.1', port: sync.HTTP_PORT, path: '/ping', method: 'GET', headers: { 'X-Yiri-Code': code } }); } catch (e) {}
+  log('files', { fileStatus: fileRes.status, fileBody: fileRes.body.toString('utf8'), wrongCode: badRes.status, ping: pingRes.status });
+  // 渲染层状态 + 设置页截图
+  let rs = {};
+  try {
+    rs = await mainWin.webContents.executeJavaScript(`({ tasks: window.__yiriState().tasks.length, hasPhone: window.__yiriState().tasks.some(t => t.uuid === 'phone-task-1'), hasPush: window.__yiriState().tasks.some(t => t.uuid === 'client-push-task') })`, true);
+  } catch (e) { rs = { error: String(e) }; }
+  log('renderer', rs);
+  try {
+    await mainWin.webContents.executeJavaScript('window.__yiriGo("settings")', true);
+    await wait(700);
+    const img = await mainWin.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'sync-settings.png'), img.toPNG());
+  } catch (e) {}
+  const c = results.client || {}, sv = results.server || {}, f = results.files || {};
+  const pass = !!(c.phoneTask && c.childLinked && c.phoneNote && c.attExists && c.attBytes === 'PHONEIMG' && c.presetDeleted && c.desktopKept && c.sessionSynced && c.recordSynced &&
+    sv.status === 200 && sv.mergedPush && sv.responseHasDesktop && sv.responseHasPhoneTask &&
+    f.fileStatus === 200 && f.fileBody === 'PCATT' && f.wrongCode === 403 && f.ping === 200 &&
+    rs.hasPhone && rs.hasPush);
+  results.SUMMARY = { pass };
+  console.log('SYNC SUMMARY pass=' + pass);
+  try { fs.writeFileSync(path.join(outDir, 'sync-results.json'), JSON.stringify(results, null, 2), 'utf8'); } catch (e) {}
+  app.exit(pass ? 0 : 1);
+}
+
 // ---------------- 自动化验证 / 截图（仅 YIRI_SHOT_DIR 时启用） ----------------
 
 async function runAutomation(outDir) {
@@ -470,6 +624,55 @@ async function runAutomation(outDir) {
   })()`);
   log('TODODRAG', dragRes);
   await cap('2-待办页-自由区拖入今日待办');
+
+  // 待办时间轴：日 / 三 / 周 / 月四视图 + 已安排·统计
+  const tlDay = await exec(`(() => {
+    const blocks = document.querySelectorAll('.todo-tl-scroll .tl-block').length;
+    const nowLine = !!document.querySelector('.todo-tl-scroll .tl-now');
+    const tabs = document.querySelectorAll('.todo-tl-bar .tl-tab').length;
+    const sc = document.querySelector('.todo-tl-scroll');
+    return { blocks, nowLine, tabs, scrollTop: sc ? sc.scrollTop : -1 };
+  })()`);
+  log('TODOTL_DAY', tlDay);
+  const tl3 = await exec(`(async () => {
+    document.querySelector('[data-action="todo-tl-view"][data-view="1"]').click();
+    await new Promise(r => setTimeout(r, 350));
+    return { cols: document.querySelectorAll('.wk-cols .wk-col').length, blocks: document.querySelectorAll('.wk-block').length };
+  })()`);
+  log('TODOTL_3', tl3);
+  await cap('2b-待办页时间轴-三');
+  const tlWeek = await exec(`(async () => {
+    document.querySelector('[data-action="todo-tl-view"][data-view="2"]').click();
+    await new Promise(r => setTimeout(r, 350));
+    return { cols: document.querySelectorAll('.wk-cols .wk-col').length, blocks: document.querySelectorAll('.wk-block').length, scrollTop: (document.querySelector('.wk-scroll') || {}).scrollTop || 0 };
+  })()`);
+  log('TODOTL_WEEK', tlWeek);
+  await cap('2c-待办页时间轴-周');
+  const tlMonth = await exec(`(async () => {
+    document.querySelector('[data-action="todo-tl-view"][data-view="3"]').click();
+    await new Promise(r => setTimeout(r, 350));
+    return { cells: document.querySelectorAll('.month-cell').length, bars: document.querySelectorAll('.month-bar').length, active: (document.querySelector('.tl-tab.active') || {}).textContent || '' };
+  })()`);
+  log('TODOTL_MONTH', tlMonth);
+  await cap('2d-待办页时间轴-月');
+  const tlPlan = await exec(`(async () => {
+    document.querySelector('[data-action="todo-plan-stats"]').click();
+    await new Promise(r => setTimeout(r, 350));
+    const modal = document.querySelector('.modal');
+    const hasPlan = !!(modal && modal.textContent.includes('已安排'));
+    const grouped = document.querySelectorAll('#planStatsBody .plan-list-row').length;
+    const toggle = document.getElementById('planGroupToggle');
+    if (toggle) toggle.click();
+    await new Promise(r => setTimeout(r, 250));
+    const byTime = document.querySelectorAll('#planStatsBody .plan-list-row').length;
+    return { hasPlan, grouped, byTime };
+  })()`);
+  log('TODOTL_PLAN', tlPlan);
+  await cap('2e-待办页-已安排统计');
+  await exec(`(() => { closeModal(); document.querySelector('[data-action="todo-tl-view"][data-view="0"]').click(); })()`);
+  await wait(300);
+  const tlBack = await exec(`({ blocks: document.querySelectorAll('.todo-tl-scroll .tl-block').length })`);
+  log('TODOTL_BACK', tlBack);
 
   // 待办：今日待办拖回自由区
   const dragBackRes = await exec(`(async () => {
@@ -755,7 +958,10 @@ async function runAutomation(outDir) {
   log('SAVE', { tasks: saved.tasks.length, notes: saved.notes.length, floatEnabled: !!saved.settings.floatEnabled, version: saved.version });
 
   // 汇总
-  const pass = !!(dragRes && dragRes.ok) && !!(dragBackRes && dragBackRes.ok) && !!(timerRes && timerRes.ok) && !!(completeRes && completeRes.ok) && !!(swipeDone && swipeDone.marked && !swipeDone.done && swipeDone.doneRecs === 0) &&
+  const pass = !!(dragRes && dragRes.ok) && !!(dragBackRes && dragBackRes.ok) && !!(tlDay && tlDay.blocks > 0 && tlDay.nowLine && tlDay.tabs === 4 && tlDay.scrollTop > 0) &&
+    !!(tl3 && tl3.cols === 3) && !!(tlWeek && tlWeek.cols === 7 && tlWeek.scrollTop > 0) && !!(tlMonth && tlMonth.cells >= 28 && tlMonth.bars >= 1) &&
+    !!(tlPlan && tlPlan.hasPlan && tlPlan.grouped > 0 && tlPlan.byTime > 0) && !!(tlBack && tlBack.blocks > 0) &&
+    !!(timerRes && timerRes.ok) && !!(completeRes && completeRes.ok) && !!(swipeDone && swipeDone.marked && !swipeDone.done && swipeDone.doneRecs === 0) &&
     !!(cascadeRes && cascadeRes.allMarked && cascadeRes.doneRecs === 0) && !!(menuRes && menuRes.done && menuRes.hasConfirm) && !!(dragTaskRes && dragTaskRes.parentId === dragTaskRes.expected) &&
     !!(noteRes && noteRes.created && noteRes.filtered === 1 && noteRes.marks > 0) && !!(attRes && attRes.loaded && attRes.previewOk) &&
     !!(floatCompleteRes && floatCompleteRes.done && (floatCompleteRes.bodyMarked === null || floatCompleteRes.bodyMarked === true) && floatCompleteRes.uiDone) &&
@@ -774,10 +980,16 @@ if (!gotLock) {
 } else {
   app.on('second-instance', () => { showMainWindow(); });
 
+  if (process.env.YIRI_DEBUG) {
+    process.on('unhandledRejection', (e) => console.log('UNHANDLED_REJECTION', e && e.stack || e));
+    process.on('uncaughtException', (e) => console.log('UNCAUGHT_EXCEPTION', e && e.stack || e));
+  }
   app.whenReady().then(() => {
     if (process.platform === 'win32') app.setAppUserModelId('com.yiri.days.pc');
     Menu.setApplicationMenu(null);
     ensurePaths();
+    const initial = loadData();
+    writeData(initial); // 迁移：给旧数据补齐同步用 uuid / rev 等字段并落盘
 
     protocol.handle('yiri-att', (request) => {
       try {
@@ -790,16 +1002,35 @@ if (!gotLock) {
       }
     });
 
+    syncEngine = new SyncEngine({
+      dataDir, attachDir,
+      loadData: () => loadData(),
+      saveMergedData: (data) => {
+        const saved = writeData(data);
+        broadcastData(saved, true);
+        return saved;
+      },
+      onStatus: (st) => {
+        if (mainWin && !mainWin.isDestroyed() && mainWin.webContents) mainWin.webContents.send('sync:status', st);
+      }
+    });
     setupIpc();
     createMainWindow();
     setupTray();
+    syncEngine.applyConfig(loadData());
 
     mainWin.webContents.once('did-finish-load', () => {
       const data = loadData();
       if (data.settings.floatEnabled) {
         setFloatVisible(true, false);
       }
-      if (process.env.YIRI_SHOT_DIR) {
+      if (mainWin && mainWin.webContents) mainWin.webContents.send('sync:status', syncEngine.snapshot());
+      if (process.env.YIRI_SYNC_SHOT_DIR) {
+        runSyncAutomation(process.env.YIRI_SYNC_SHOT_DIR).catch(err => {
+          console.error('SYNC AUTOMATION FAIL', err);
+          app.exit(1);
+        });
+      } else if (process.env.YIRI_SHOT_DIR) {
         runAutomation(process.env.YIRI_SHOT_DIR).catch(err => {
           console.error('AUTOMATION FAIL', err);
           app.exit(1);

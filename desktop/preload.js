@@ -11,6 +11,13 @@ contextBridge.exposeInMainWorld('yiri', {
   openDataDir: () => ipcRenderer.invoke('data:openDir'),
   exportData: (data) => ipcRenderer.invoke('data:export', data),
   importData: () => ipcRenderer.invoke('data:import'),
+  syncStatus: () => ipcRenderer.invoke('sync:status'),
+  syncNow: () => ipcRenderer.invoke('sync:now'),
+  onSyncStatus: (cb) => {
+    const fn = (event, st) => cb(st);
+    ipcRenderer.on('sync:status', fn);
+    return () => ipcRenderer.removeListener('sync:status', fn);
+  },
   // 悬浮窗专用
   floatComplete: (taskId) => ipcRenderer.send('float:complete', taskId),
   floatOpenMain: () => ipcRenderer.send('float:openMain'),

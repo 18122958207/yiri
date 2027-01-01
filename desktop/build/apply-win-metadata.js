@@ -27,19 +27,19 @@ for (const g of groups) {
 // 2) 写入版本信息
 const vis = Resource.VersionInfo.fromEntries(res.entries);
 const vi = vis[0] || Resource.VersionInfo.createEmpty();
-vi.setFileVersion(1, 0, 0, 0, 1033);
-vi.setProductVersion(1, 0, 0, 0, 1033);
+vi.setFileVersion(1, 1, 0, 0, 1033);
+vi.setProductVersion(1, 1, 0, 0, 1033);
 vi.setStringValues(
   { lang: 1033, codepage: 1200 },
   {
     CompanyName: '一日',
     FileDescription: '一日 · 电脑版任务与时间管理',
-    FileVersion: '1.0.0',
+    FileVersion: '1.1.0',
     InternalName: '一日',
     LegalCopyright: 'Copyright © 2026 一日',
     OriginalFilename: '一日.exe',
     ProductName: '一日',
-    ProductVersion: '1.0.0'
+    ProductVersion: '1.1.0'
   }
 );
 vi.outputToResourceEntries(res.entries);
