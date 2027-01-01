@@ -49,6 +49,7 @@ internal fun MainActivity.about() {
                     "· 底部「一日」看当天做了什么（计时段与完成项都在时间轴上），记录可改可删\n" +
                     "· 底部「设置」换主题色、深浅色、提醒开关、导出导入\n" +
                     "· 设置里可开「通知栏常驻」，通知栏会一直显示现在该做的任务\n" +
+                    "· 设置 → 自启动与保活：开启后台保活和开机自启动后可常驻通知栏，重启手机会自动恢复；一加/OPPO 还需在系统设置里允许自启动与后台运行\n" +
                     "· 设置 → 屏幕控制：监督玩机/次数、睡眠锁机、白名单与每日使用情况，剩余额度显示在悬浮窗里\n" +
                     "· 两台手机把配对码设成一样，靠近就会自动同步，不用点按钮\n\n" +
                     "数据在 yiri.db，退出时自动备份；换机用导出 JSON 再导入即可。"
@@ -215,6 +216,82 @@ internal fun MainActivity.buildSettings() {
             c
         }.let { settingsBox.addView(it) }
 
+        addSection("自启动与保活")
+        addCard().also { c ->
+            addRow(
+                c, "后台保活",
+                if (Prefs.keepAlive(this)) "开" else "关",
+                "keep_alive"
+            ) {
+                val on = !Prefs.keepAlive(this)
+                Prefs.setKeepAlive(this, on)
+                SyncService.apply(this)
+                if (on && Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9)
+                }
+                safeBuildSettings()
+                val lan = Prefs.lanSync(this)
+                Toast.makeText(
+                    this,
+                    when {
+                        on -> "后台保活已开：通知栏会保留一条「一日 · 后台运行中」"
+                        lan -> "保活已关；自动同步仍需要在后台运行，服务会继续保留"
+                        else -> "后台保活已关"
+                    },
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            addRow(
+                c, "开机自启动",
+                if (Prefs.autoStart(this)) "开" else "关",
+                "auto_start"
+            ) {
+                val on = !Prefs.autoStart(this)
+                Prefs.setAutoStart(this, on)
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "已开：重启手机后会自动恢复服务、提醒与悬浮窗（还需系统允许自启动）"
+                    else "已关：重启手机后一日不会自己启动",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            addRow(
+                c, "电池优化",
+                if (KeepAlive.isIgnoringBattery(this)) "已允许后台运行" else "未允许 · 点我去设置",
+                "battery_opt"
+            ) { KeepAlive.requestIgnoreBattery(this) }
+            addRow(c, "系统自启动权限", "去系统设置", "oem_start") {
+                KeepAlive.openAutoStartSettings(this)
+            }
+            addRow(
+                c, "常驻服务状态",
+                when {
+                    SyncService.alive -> "运行中"
+                    Prefs.keepAlive(this) || Prefs.lanSync(this) -> "已开启"
+                    else -> "未运行"
+                },
+                "keep_state"
+            ) {
+                SyncService.apply(this)
+                Toast.makeText(this, "已尝试启动常驻服务", Toast.LENGTH_SHORT).show()
+                safeBuildSettings()
+            }
+            c.addView(TextView(this).apply {
+                text = "开启后，一日会在通知栏保留一条低优先级的「一日 · 后台运行中」：" +
+                    "悬浮窗、计时、到点提醒和 WiFi 同步在息屏、切到别的 App、划掉最近任务后仍继续工作；" +
+                    "重启手机后会自动恢复。\n\n" +
+                    "一加 / OPPO（ColorOS）还需在系统里放行：设置 → 应用 → 应用管理 → 一日 → 允许「自启动」和「后台活动」；" +
+                    "在最近任务里把一日下拉锁定；电池 → 一日 → 设为「不优化」。其它品牌在「自启动管理 / 电池优化」里允许即可。"
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(act, R.color.textDim))
+                setPadding(dp(14), 0, dp(14), dp(10))
+            })
+        }.let { settingsBox.addView(it) }
+
         addSection("同步（蓝牙，不需要联网）")
         addCard().also { c ->
             addRow(c, "蓝牙状态", BtSync.stateText(this), "bt") { askEnableBt() }
@@ -296,7 +373,8 @@ internal fun MainActivity.buildSettings() {
                     WifiSync.nudge()
                 } else {
                     WifiSync.stop()
-                    SyncService.stop(this)
+                    // 只关同步；后台保活还开着就继续常驻，两个都关才停服务
+                    SyncService.apply(this)
                 }
                 safeBuildSettings()
                 Toast.makeText(
@@ -471,7 +549,10 @@ internal fun MainActivity.buildSettings() {
 
         addSection("关于")
         addCard().also { c ->
-            addRow(c, "版本", "3.26.1", "ver") { about() }
+            val ver = runCatching {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "3.28.0"
+            }.getOrDefault("3.28.0")
+            addRow(c, "版本", ver, "ver") { about() }
             addRow(c, "使用说明", "", "help") { about() }
         }.let { settingsBox.addView(it) }
 

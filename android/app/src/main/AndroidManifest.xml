@@ -125,6 +125,18 @@
             </intent-filter>
         </receiver>
 
+        <!-- 一日自身：开机自启动 / 升级后恢复 / 被划掉最近任务后重新拉起 -->
+        <receiver
+            android:name=".AutoStartReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 笔记附件交给系统里其他应用打开时用（只暴露 filesDir/notes） -->
         <provider
             android:name="androidx.core.content.FileProvider"

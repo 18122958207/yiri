@@ -1,6 +1,6 @@
 # 一日（YiRi）· Android 工程源码
 
-任务清单 + 日程时间轴 App（v3.16.0 起并入「屏幕控制」，即原自律锁）。Kotlin + 传统 XML 布局，单 Activity 结构，无第三方网络依赖。
+任务清单 + 日程时间轴 App（v3.16.0 起并入「屏幕控制」，即原自律锁；当前 v3.28.0）。Kotlin + 传统 XML 布局，单 Activity 结构，无第三方网络依赖。
 
 ## 目录
 
@@ -57,3 +57,10 @@ release 目前用 debug 签名（`signingConfigs.debug`），可直接安装；�
 ## 备份格式
 
 导出的 JSON 含 `tasks` / `sessions` / `records` 三个数组，导入为覆盖式恢复。
+
+## 自启动与后台保活（v3.28.0）
+
+- `SyncService`：统一前台常驻服务（specialUse），负责「后台保活」与「WiFi 同步保活」。通知栏常驻「一日 · 后台运行中」；`START_STICKY`，被划掉最近任务后由 `KeepAlive.scheduleRestart` 的短闹钟补拉一次。
+- `AutoStartReceiver`：监听 `BOOT_COMPLETED` / `QUICKBOOT_POWERON` / `MY_PACKAGE_REPLACED`，受设置项「开机自启动」控制；开机后补排到点提醒、拉起常驻服务，服务再恢复悬浮窗与「现在该做什么」通知。
+- 设置页「自启动与保活」：后台保活开关、开机自启动开关、电池优化白名单申请、各品牌自启动管理入口（ColorOS 等，找不到会退回应用详情）、常驻服务状态。
+- 两个开关（后台保活、自动同步）都关闭时服务自动退出，不占通知与电量；只开后台保活时不持有 WiFi / CPU 唤醒锁。

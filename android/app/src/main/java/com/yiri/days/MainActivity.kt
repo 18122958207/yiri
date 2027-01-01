@@ -1713,6 +1713,8 @@ class MainActivity : AppCompatActivity() {
         runCatching { NowNotify.update(this, store) }
         runCatching { startAutoSync() }
         runCatching { startLanSync() }
+        // 前台常驻服务：后台保活 + WiFi 同步保活（两个都关掉时自动退出）
+        runCatching { SyncService.apply(this) }
         // 从「授权悬浮窗」返回时这里会把窗口补上；App 在前台时浮窗不消失，只收成胶囊
         runCatching { FloatNow.enterApp(this, store) }
         runCatching { FloatNow.refresh() }

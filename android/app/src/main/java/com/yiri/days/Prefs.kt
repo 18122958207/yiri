@@ -185,6 +185,20 @@ object Prefs {
         sp(c).edit().putBoolean("lan_sync", on).apply()
     }
 
+    /** 后台保活：前台常驻通知 + 悬浮窗/计时/提醒持续可用（默认开） */
+    fun keepAlive(c: Context): Boolean = sp(c).getBoolean("keep_alive", true)
+
+    fun setKeepAlive(c: Context, on: Boolean) {
+        sp(c).edit().putBoolean("keep_alive", on).apply()
+    }
+
+    /** 开机自启动：重启手机后自动恢复常驻服务、提醒与悬浮窗（默认开） */
+    fun autoStart(c: Context): Boolean = sp(c).getBoolean("auto_start", true)
+
+    fun setAutoStart(c: Context, on: Boolean) {
+        sp(c).edit().putBoolean("auto_start", on).apply()
+    }
+
     // ---------- 跨应用悬浮窗 ----------
 
     fun floatOn(c: Context): Boolean = sp(c).getBoolean("float_on", false)

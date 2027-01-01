@@ -12,6 +12,6 @@ class ScBoot : BroadcastReceiver() {
         ScNotify.channels(context)
         if (ScStore.cfg.master) ScGuard.start(context)
         // 局域网自动同步：开机/升级后同样恢复息屏保活
-        if (com.yiri.days.Prefs.lanSync(context)) com.yiri.days.SyncService.start(context)
+        // 统一交给 AutoStartReceiver 处理（受设置里的「开机自启动」开关控制）
     }
 }

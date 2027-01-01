@@ -135,7 +135,8 @@ class WatchActivity : AppCompatActivity() {
     private fun startWifi() {
         if (!Prefs.lanSync(this)) {
             WifiSync.stop()
-            SyncService.stop(this)
+            // 只关同步；后台保活还开着就继续常驻
+            SyncService.apply(this)
             return
         }
         SyncService.start(this)
@@ -495,7 +496,7 @@ class WatchActivity : AppCompatActivity() {
                 toast("已开启自动同步")
             } else {
                 WifiSync.stop()
-                SyncService.stop(this)
+                SyncService.apply(this)
                 toast("已关闭自动同步")
             }
             renderSettings()

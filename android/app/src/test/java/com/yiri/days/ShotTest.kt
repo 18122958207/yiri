@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.27.0")
+    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.28.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -747,6 +747,27 @@ class ShotTest {
             act.dismissNoteEditor(); idle(1)
         }.onFailure { println("NOTES FAIL $it") }
 
+        // ---- 设置页：自启动与保活分区 ----
+        var keepUiOk = false
+        runCatching {
+            act.switchPage(MainActivity.Page.SETTINGS)
+            act.refresh()
+            idle(1)
+            val sv = act.pageSettings as android.widget.ScrollView
+            var sec: View? = null
+            for (i in 0 until act.settingsBox.childCount) {
+                val ch = act.settingsBox.getChildAt(i)
+                if (ch is TextView && ch.text?.toString() == "自启动与保活") sec = ch
+            }
+            sv.scrollTo(0, ((sec?.top ?: 0) - 12).coerceAtLeast(0))
+            idle(1)
+            val texts = allTexts(act.settingsBox)
+            val items = listOf("后台保活", "开机自启动", "电池优化", "系统自启动权限", "常驻服务状态")
+            keepUiOk = items.all { texts.contains(it) } && texts.contains("一日 · 后台运行中") && texts.contains("ColorOS")
+            println("KEEPUI items=${items.associateWith { texts.contains(it) }} keep=${Prefs.keepAlive(ctx)} auto=${Prefs.autoStart(ctx)} ok=$keepUiOk")
+            shotScreen(act.window.decorView, "18-设置页-自启动与保活")
+        }.onFailure { println("KEEPUI FAIL $it") }
+
         // ---- 悬浮窗：同一时间多个任务都显示（纯逻辑 + 实渲染卡片） ----
         runCatching {
             val now0 = System.currentTimeMillis()
@@ -818,11 +839,12 @@ class ShotTest {
             }
         }.onFailure { println("FLOAT FAIL $it") }
 
-        println("SUMMARY collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk")
+        println("SUMMARY collapse=$collapseOk sheetDone=$menuDoneOk cycleInfo=$cycleInfoOk doneGroup=$doneGroupOk addFocus=$taskAddFocusOk sessionStat=$sessionStatOk keepUi=$keepUiOk")
         org.junit.Assert.assertTrue("任务页默认收起", collapseOk)
         org.junit.Assert.assertTrue("信息框里完成 + 周期信息", menuDoneOk && cycleInfoOk)
         org.junit.Assert.assertTrue("已完成子任务折成一行", doneGroupOk)
         org.junit.Assert.assertTrue("新建任务自动选中标题并弹输入法", taskAddFocusOk)
         org.junit.Assert.assertTrue("专注记录同名统计", sessionStatOk)
+        org.junit.Assert.assertTrue("设置页自启动与保活分区", keepUiOk)
     }
 }
