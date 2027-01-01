@@ -243,6 +243,26 @@ object Prefs {
         sp(c).edit().putString("dev_name", t).apply()
     }
 
+    /** 一日页时间轴三列的宽度比例（两条分隔线的位置，0..1），默认三列均分 */
+    fun dayColSplit(c: Context): FloatArray {
+        val v = sp(c).getString("day_col_split", null)
+        if (!v.isNullOrBlank()) {
+            val a = v.split(",")
+            if (a.size == 2) {
+                val f1 = a[0].toFloatOrNull()
+                val f2 = a[1].toFloatOrNull()
+                if (f1 != null && f2 != null && f1 > 0.08f && f2 < 0.92f && f2 - f1 > 0.12f) {
+                    return floatArrayOf(f1, f2)
+                }
+            }
+        }
+        return floatArrayOf(1f / 3f, 2f / 3f)
+    }
+
+    fun setDayColSplit(c: Context, f1: Float, f2: Float) {
+        sp(c).edit().putString("day_col_split", String.format(java.util.Locale.US, "%.4f,%.4f", f1, f2)).apply()
+    }
+
     fun deviceTag(c: Context): String {
         val old = sp(c).getString("dev_tag", null)
         if (!old.isNullOrBlank()) return old

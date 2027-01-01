@@ -44,13 +44,15 @@ class TimelineView @JvmOverloads constructor(
         val tag: Any? = null
     )
 
-    /** 屏幕控制同步来的软件使用区间：不参与拖动，只作为底色色带显示（不同设备不同颜色） */
+    /** 屏幕控制同步来的软件使用区间：按记录样式显示在第三列，不参与拖动，点一下看详情 */
     data class UsageBar(
         val startMin: Int,
         val endMin: Int,
         val color: Int,
-        val text: String,
-        val device: String
+        val label: String,
+        val device: String,
+        val deviceName: String = "",
+        val durMin: Int = 0
     )
 
     var usage: List<UsageBar> = emptyList()
@@ -105,10 +107,27 @@ class TimelineView @JvmOverloads constructor(
 
     private class Lay(val block: Block, val rect: RectF)
 
+    /** 点第三列某条使用记录 → 看详情（应用、设备、起止、时长） */
+    var onUsageClick: ((UsageBar) -> Unit)? = null
+
     /** 右栏每条记录在屏上的矩形，供点击命中 */
     private val trackHits = ArrayList<Pair<RectF, Track>>()
+    /** 第三列每条使用记录的矩形，供点击命中 */
+    private val usageHits = ArrayList<Pair<RectF, UsageBar>>()
     private var contentRx = 0f
     private var pressedTrack: Track? = null
+    private var pressedUsage: UsageBar? = null
+
+    /** 三列两条分隔线的位置（0..1，相对可用宽度），默认三列均分，可手动拖 */
+    private var colSplit1: Float = 1f / 3f
+    private var colSplit2: Float = 2f / 3f
+    private var colLeft = 0f
+    private var colRight = 0f
+    private var trackLx = 0f
+    private var trackRx = 0f
+    private var usageLx = 0f
+    private var usageRx = 0f
+    private var dragDivider: Int = 0
 
     var blocks: List<Block> = emptyList()
         set(v) {
@@ -301,6 +320,44 @@ class TimelineView @JvmOverloads constructor(
     init {
         touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
         ghostText.color = ContextCompat.getColor(ctx, R.color.text)
+        val sp = Prefs.dayColSplit(ctx)
+        colSplit1 = sp[0]
+        colSplit2 = sp[1]
+    }
+
+    /** 按当前分隔线位置算出三列的左右边界 */
+    private fun computeCols() {
+        val left = labelW
+        val right = width - dp(6f)
+        val inner = right - left
+        val gap = dp(3f)
+        colLeft = left
+        colRight = right
+        if (usageColumn) {
+            val x1 = left + inner * colSplit1
+            val x2 = left + inner * colSplit2
+            trackLx = x1 + gap
+            trackRx = x2 - gap
+            usageLx = x2 + gap
+            usageRx = right
+        } else {
+            trackLx = 0f
+            trackRx = 0f
+            usageLx = 0f
+            usageRx = 0f
+        }
+    }
+
+    /** 按下的位置离哪条分隔线最近（1 / 2，没碰到返回 0） */
+    private fun dividerAt(x: Float): Int {
+        if (!usageColumn || colRight <= colLeft) return 0
+        val inner = colRight - colLeft
+        val x1 = colLeft + inner * colSplit1
+        val x2 = colLeft + inner * colSplit2
+        val band = dp(11f)
+        if (kotlin.math.abs(x - x1) <= band) return 1
+        if (kotlin.math.abs(x - x2) <= band) return 2
+        return 0
     }
 
     private fun yOf(minute: Int): Float = padTop + minute / 60f * hourHeightPx
@@ -364,8 +421,7 @@ class TimelineView @JvmOverloads constructor(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val legend = if (usageColumn) legendHeight(w.toFloat()) else 0f
-        val h = (24 * hourHeightPx + padTop + padBottom + legend).toInt()
+        val h = (24 * hourHeightPx + padTop + padBottom).toInt()
         setMeasuredDimension(w, h)
     }
 
@@ -452,7 +508,7 @@ class TimelineView @JvmOverloads constructor(
         }
 
         val inner = right - left
-        // 三列：计划 / 专注·完成 / 使用；两列：计划 / 专注·完成；单列：计划
+        // 三列：计划 / 专注·完成 / 使用（宽度可拖动）；两列：计划 / 专注·完成；单列：计划
         val contentR: Float
         var trackL = 0f
         var trackR = 0f
@@ -460,10 +516,13 @@ class TimelineView @JvmOverloads constructor(
         var usageR = 0f
         when {
             usageColumn -> {
-                contentR = left + inner * 0.30f
-                trackL = left + inner * 0.32f
-                trackR = left + inner * 0.56f
-                usageL = left + inner * 0.58f
+                val gap = dp(3f)
+                val x1 = left + inner * colSplit1
+                val x2 = left + inner * colSplit2
+                contentR = x1 - gap
+                trackL = x1 + gap
+                trackR = x2 - gap
+                usageL = x2 + gap
                 usageR = right
             }
             splitTracks -> {
@@ -473,14 +532,29 @@ class TimelineView @JvmOverloads constructor(
             }
             else -> contentR = right
         }
-        contentRx = if (usageColumn) trackR else contentR
+        contentRx = if (usageColumn) trackL else contentR
         if (splitTracks || usageColumn) {
             // 中缝：浅色分隔线
             halfPaint.color = ContextCompat.getColor(context, R.color.line)
             halfPaint.alpha = 150
             if (usageColumn) {
-                canvas.drawLine(contentR + dp(2f), padTop, contentR + dp(2f), yOf(1440), halfPaint)
-                canvas.drawLine(trackR + dp(2f), padTop, trackR + dp(2f), yOf(1440), halfPaint)
+                val x1 = left + inner * colSplit1
+                val x2 = left + inner * colSplit2
+                canvas.drawLine(x1, padTop, x1, yOf(1440), halfPaint)
+                canvas.drawLine(x2, padTop, x2, yOf(1440), halfPaint)
+                // 分隔线上的小把手（告诉这里可以拖）
+                handlePaint.color = ContextCompat.getColor(context, R.color.textDim)
+                handlePaint.alpha = 110
+                val midY = (padTop + yOf(1440)) / 2f
+                canvas.drawRoundRect(
+                    RectF(x1 - dp(1.6f), midY - dp(15f), x1 + dp(1.6f), midY + dp(15f)),
+                    dp(1.6f), dp(1.6f), handlePaint
+                )
+                canvas.drawRoundRect(
+                    RectF(x2 - dp(1.6f), midY - dp(15f), x2 + dp(1.6f), midY + dp(15f)),
+                    dp(1.6f), dp(1.6f), handlePaint
+                )
+                handlePaint.alpha = 255
             } else {
                 canvas.drawLine(contentR + dp(2f), padTop, contentR + dp(2f), yOf(1440), halfPaint)
             }
@@ -528,7 +602,7 @@ class TimelineView @JvmOverloads constructor(
             canvas.drawCircle(left, y, dp(3f), nowPaint)
         }
 
-        if (usageColumn) drawUsageLegend(canvas, left, right)
+        computeCols()
     }
 
     /** 三列模式的列标题：计划 / 专注·完成 / 使用 */
@@ -564,125 +638,59 @@ class TimelineView @JvmOverloads constructor(
     )
 
     /**
-     * 第三列：软件使用。
-     * 左边窄条是按设备分的泳道、每个「设备 + 应用」一种颜色；
-     * 右边用同色文字标出这一块是哪个应用（哪台设备），同一应用在一段范围内只标一次，
-     * 几条挨得近时依次往下让，避免文字叠在一起。
+     * 第三列：软件使用。按记录（专注时段那种）的样式画：
+     * 半透明色块 + 左边一条同色竖条 + 色块里写应用名，时间重叠时自动分列，
+     * 点一下色块看详细（应用、设备、起止、时长）。
      */
     private fun drawUsageColumn(canvas: Canvas, l: Float, r: Float) {
+        usageHits.clear()
         if (usage.isEmpty()) return
-        val devs = usage.map { it.device }.distinct()
-        if (devs.isEmpty()) return
-        val colW = r - l
-        if (colW <= dp(14f)) return
-        // 色带只占窄窄一条：设备少时更窄，把宽度留给文字
-        val bandR = l + min(colW * 0.28f, (dp(13f) * devs.size + dp(3f)).coerceAtLeast(dp(13f)))
-        val laneW = (bandR - l) / devs.size
-        val labelX = bandR + dp(3f)
-        val availW = r - labelX - dp(1f)
-        val oldSize = subPaint.textSize
-        val oldColor = subPaint.color
-        subPaint.textSize = dp(8.5f)
-        var lastBottom = -100000f
-        val lastLabelMin = HashMap<Int, Int>()
-        usage.sortedBy { it.startMin }.forEach { u ->
-            val idx = devs.indexOf(u.device).coerceAtLeast(0)
-            val bl = l + laneW * idx
-            val br = bl + laneW - (if (devs.size > 1) dp(0.8f) else 0f)
-            val top = yOf(u.startMin.coerceIn(0, 1440))
-            val bottom = max(yOf(u.endMin.coerceIn(0, 1440)), top + dp(2.4f))
-            val rect = RectF(bl, top, max(br, bl + dp(2f)), bottom)
+        val full = r - l
+        if (full < dp(10f)) return
+        val bars = usage.sortedBy { it.startMin }
+        // 按重叠关系分列：同一时间有多条就并排，不互相压住
+        val laneEnds = ArrayList<Int>()
+        val laneOf = IntArray(bars.size)
+        for (i in bars.indices) {
+            val b = bars[i]
+            var lane = laneEnds.indexOfFirst { it <= b.startMin }
+            if (lane < 0) {
+                laneEnds.add(b.endMin)
+                lane = laneEnds.size - 1
+            } else {
+                laneEnds[lane] = b.endMin
+            }
+            laneOf[i] = lane
+        }
+        val lanes = max(1, laneEnds.size)
+        val laneW = full / lanes
+        bars.forEachIndexed { idx, u ->
+            val left = l + laneW * laneOf[idx]
+            val top = yOf(u.startMin.coerceIn(0, 1440)) + dp(1.5f)
+            val bottom = max(yOf(u.endMin.coerceIn(0, 1440)), top + dp(14f)) - dp(1.5f)
+            val rect = RectF(left, top, left + laneW - dp(1.5f), bottom)
+            usageHits.add(rect to u)
             blockPaint.color = u.color
-            blockPaint.alpha = 62
-            canvas.drawRoundRect(rect, dp(2.5f), dp(2.5f), blockPaint)
+            blockPaint.alpha = 46
+            canvas.drawRoundRect(rect, dp(4f), dp(4f), blockPaint)
             blockPaint.alpha = 255
-
-            // 同一应用（颜色）在 45 分钟内只标一次
-            val prev = lastLabelMin[u.color]
-            if (prev != null && u.startMin - prev < 45) return@forEach
-            val base = top + dp(7.5f)
-            val labelY = max(base, lastBottom + dp(9.6f))
-            // 被上面的标签挤太远就不标了，靠底部图例认颜色
-            if (labelY - base > dp(24f)) return@forEach
-            val text = TextUtils.ellipsize(u.text, subPaint, availW, TextUtils.TruncateAt.END).toString()
-            if (text.isEmpty()) return@forEach
-            lastLabelMin[u.color] = u.startMin
-            lastBottom = labelY
-            blockPaint.color = u.color
-            blockPaint.strokeWidth = dp(0.8f)
-            canvas.drawLine(bandR, labelY - dp(2.8f), labelX - dp(1f), labelY - dp(2.8f), blockPaint)
-            subPaint.color = inkOf(u.color)
+            canvas.drawRoundRect(
+                RectF(rect.left, rect.top, rect.left + dp(2.5f), rect.bottom),
+                dp(1.5f), dp(1.5f), blockPaint
+            )
+            val ty = (rect.top + rect.bottom) / 2f + dp(3.4f)
+            val old = subPaint.textSize
+            if (rect.width() < dp(76f)) subPaint.textSize = dp(9.5f)
+            val avail = (rect.width() - dp(9f)).coerceAtLeast(dp(8f))
+            val txt = TextUtils.ellipsize(u.label, subPaint, avail, TextUtils.TruncateAt.END).toString()
             canvas.save()
-            canvas.clipRect(labelX, yOf(0), r, yOf(1440))
-            canvas.drawText(text, labelX, labelY, subPaint)
+            canvas.clipRect(rect.left + dp(4f), rect.top, rect.right - dp(2f), rect.bottom + dp(2f))
+            subPaint.color = inkOf(u.color)
+            canvas.drawText(txt, rect.left + dp(7f), ty, subPaint)
             canvas.restore()
+            subPaint.textSize = old
+            subPaint.color = ContextCompat.getColor(context, R.color.textDim)
         }
-        subPaint.textSize = oldSize
-        subPaint.color = oldColor
-    }
-
-    /** 图例条目：每种颜色一条（同一「设备 + 应用」只出现一次） */
-    private fun legendItems(): List<Pair<Int, String>> =
-        usage.sortedBy { it.startMin }.distinctBy { it.color }.map { it.color to it.text }
-
-    /** 图例按宽度折行后的行数 */
-    private fun legendRows(w: Float): List<List<Pair<Int, String>>> {
-        val items = legendItems()
-        if (items.isEmpty()) return emptyList()
-        val rows = ArrayList<MutableList<Pair<Int, String>>>()
-        var cur = ArrayList<Pair<Int, String>>()
-        var x = 0f
-        val old = subPaint.textSize
-        subPaint.textSize = dp(9f)
-        val gap = dp(11f)
-        items.forEach { it0 ->
-            val cw = dp(6f) + dp(3f) + subPaint.measureText(it0.second) + gap
-            if (x > 0f && x + cw > w) {
-                rows.add(cur)
-                cur = ArrayList()
-                x = 0f
-            }
-            cur.add(it0)
-            x += cw
-        }
-        if (cur.isNotEmpty()) rows.add(cur)
-        subPaint.textSize = old
-        return rows
-    }
-
-    private fun legendHeight(w: Float): Float {
-        val rows = legendRows(w)
-        if (rows.isEmpty()) return 0f
-        return dp(12f) + rows.size * dp(13f)
-    }
-
-    /** 时间轴下方的图例：同色圆点 + 「应用 · 设备」 */
-    private fun drawUsageLegend(canvas: Canvas, left: Float, right: Float) {
-        val rows = legendRows(right - left - dp(6f))
-        if (rows.isEmpty()) return
-        val top = padTop + 24 * hourHeightPx + dp(3f)
-        halfPaint.color = ContextCompat.getColor(context, R.color.line)
-        halfPaint.alpha = 130
-        canvas.drawLine(left, top, right, top, halfPaint)
-        halfPaint.alpha = 90
-        val old = subPaint.textSize
-        val oldColor = subPaint.color
-        subPaint.textSize = dp(9f)
-        var y = top + dp(11f)
-        rows.forEach { row ->
-            var x = left + dp(4f)
-            row.forEach { (color, text) ->
-                dotPaint.color = color
-                dotPaint.alpha = 255
-                canvas.drawCircle(x + dp(3f), y - dp(3f), dp(3f), dotPaint)
-                subPaint.color = inkOf(color)
-                canvas.drawText(text, x + dp(8f), y, subPaint)
-                x += dp(6f) + dp(3f) + subPaint.measureText(text) + dp(11f)
-            }
-            y += dp(13f)
-        }
-        subPaint.textSize = old
-        subPaint.color = oldColor
     }
 
     /**
@@ -939,13 +947,36 @@ class TimelineView @JvmOverloads constructor(
                 lastRawX = e.rawX
                 downTime = System.currentTimeMillis()
                 droppingToPending = false
+                // 三列模式下按在分隔线附近 → 拖宽度
+                if (usageColumn) {
+                    val dv = dividerAt(e.x)
+                    if (dv != 0) {
+                        dragDivider = dv
+                        pressed = null
+                        pressedRect = null
+                        pressedTrack = null
+                        pressedUsage = null
+                        mode = 0
+                        pendingResize = 0
+                        active = null
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        return true
+                    }
+                }
                 val hit = hitAt(e.x, e.y)
                 pressed = hit?.second
                 pressedRect = hit?.first
-                pressedTrack = if (splitTracks && e.x >= contentRx) {
+                val inTrack = splitTracks && if (usageColumn) {
+                    e.x >= trackLx && e.x <= trackRx && pressed == null
+                } else e.x >= contentRx
+                val inUsage = usageColumn && e.x >= usageLx && pressed == null
+                pressedTrack = if (inTrack) {
                     trackHits.firstOrNull { it.first.contains(e.x, e.y) }?.second
                 } else null
-                if (pressedTrack != null || (splitTracks && e.x >= contentRx)) {
+                pressedUsage = if (inUsage) {
+                    usageHits.firstOrNull { it.first.contains(e.x, e.y) }?.second
+                } else null
+                if (pressedTrack != null || inTrack) {
                     parent?.requestDisallowInterceptTouchEvent(false)
                 }
                 mode = 0
@@ -964,12 +995,7 @@ class TimelineView @JvmOverloads constructor(
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 if (hit != null && editable && (!hit.second.done || copyDoneEnabled)) {
-                    if (editMode) {
-                        handler.postDelayed(longPress, 380)
-                    } else {
-                        // 正常模式也能拖：只长按拖动，不启用上下手柄；手指一滑就交给滚动
-                        handler.postDelayed(longPress, 380)
-                    }
+                    handler.postDelayed(longPress, 380)
                 }
                 return true
             }
@@ -977,6 +1003,20 @@ class TimelineView @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 lastRawY = e.rawY
                 lastRawX = e.rawX
+                if (dragDivider != 0) {
+                    val inner = (colRight - colLeft).coerceAtLeast(1f)
+                    val f = ((e.x - colLeft) / inner).coerceIn(0f, 1f)
+                    // 每列至少留 54dp，别把哪一列拖没了
+                    val minF = (dp(54f) / inner).coerceAtMost(0.25f)
+                    val minGap = (dp(54f) / inner).coerceAtMost(0.25f)
+                    if (dragDivider == 1) {
+                        colSplit1 = f.coerceIn(minF, (colSplit2 - minGap).coerceAtLeast(minF))
+                    } else {
+                        colSplit2 = f.coerceIn((colSplit1 + minGap).coerceAtMost(1f - minF), 1f - minF)
+                    }
+                    invalidate()
+                    return true
+                }
                 if (mode != 0) {
                     val z = if (mode == 1) zoneAt(e.rawX, e.rawY) else DropKind.NONE
                     droppingToPending = z == DropKind.PENDING
@@ -1005,6 +1045,13 @@ class TimelineView @JvmOverloads constructor(
 
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPress)
+                if (dragDivider != 0) {
+                    dragDivider = 0
+                    Prefs.setDayColSplit(context, colSplit1, colSplit2)
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    invalidate()
+                    return true
+                }
                 if (mode != 0) {
                     commit(e)
                     resetDrag()
@@ -1014,14 +1061,19 @@ class TimelineView @JvmOverloads constructor(
                 if (moved < dp(12f) && System.currentTimeMillis() - downTime < 700) {
                     val b = pressed
                     val tr = pressedTrack
+                    val us = pressedUsage
                     if (b != null) {
                         onBlockClick?.invoke(b)
                     } else if (tr != null) {
                         onTrackClick?.invoke(tr)
-                    } else if (splitTracks && e.x >= contentRx && onTrackEmptyClick != null) {
+                    } else if (us != null) {
+                        onUsageClick?.invoke(us)
+                    } else if (usageColumn && e.x >= usageLx && e.x <= usageRx) {
+                        // 点「使用」列空白：不做事（不触发待办/记录的新建）
+                    } else if (splitTracks && e.x >= contentRx && e.x <= (if (usageColumn) trackRx else Float.MAX_VALUE) && onTrackEmptyClick != null) {
                         // 点右栏空白 = 在这一点加一条记录
                         onTrackEmptyClick?.invoke(minuteAt(e.y))
-                    } else {
+                    } else if (!usageColumn || e.x < usageLx) {
                         val m = minuteAt(e.y)
                         if (pastLimitMin < 0 || m >= pastLimitMin) onEmptyLongPress?.invoke(m)
                     }
@@ -1030,6 +1082,7 @@ class TimelineView @JvmOverloads constructor(
                 pressed = null
                 pressedRect = null
                 pressedTrack = null
+                pressedUsage = null
                 pendingResize = 0
                 parent?.requestDisallowInterceptTouchEvent(false)
                 return true
@@ -1038,6 +1091,8 @@ class TimelineView @JvmOverloads constructor(
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPress)
                 pressedTrack = null
+                pressedUsage = null
+                dragDivider = 0
                 resetDrag()
                 return true
             }

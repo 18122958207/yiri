@@ -386,6 +386,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         timelineR.onTrackEmptyClick = { min -> backfillTimerDialog(min) }
+        timelineR.onUsageClick = { u -> showUsageDetail(u) }
         findViewById<View>(R.id.btnBackfillTimer).setOnClickListener { backfillTimerDialog() }
         findViewById<View>(R.id.btnStatMetric).setOnClickListener {
             statMetric = if (statMetric == 0) 1 else 0
@@ -956,6 +957,21 @@ class MainActivity : AppCompatActivity() {
      * 「全设备共用」时合并 app_usage 表里所有同步来的设备；「仅该设备」只显示本机。
      * 今天还会叠加本机内存里尚未落库的实时区间。
      */
+    /** 点一日时间轴「使用」列里的色块 → 弹出这条使用记录的详细 */
+    internal fun showUsageDetail(u: TimelineView.UsageBar) {
+        fun clock(min: Int): String {
+            val c = com.yiri.days.control.ScTime.clock(((min % 1440) + T.startHour * 60) % 1440)
+            return c
+        }
+        val endClock = if (u.endMin >= 1440) clock(0) else clock(u.endMin)
+        val msg = "应用：${u.label}\n设备：${u.deviceName.ifBlank { "未知设备" }}\n时间：${clock(u.startMin)}–$endClock\n时长：${T.fmtMinutes(u.durMin)}"
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(u.label)
+            .setMessage(msg)
+            .setPositiveButton("好", null)
+            .show()
+    }
+
     internal fun buildTimelineUsage(): List<TimelineView.UsageBar> {
         runCatching {
             data class Item(
@@ -1000,15 +1016,19 @@ class MainActivity : AppCompatActivity() {
             }.sortedBy { it.start }
             // 同一台设备上的不同应用各占一个颜色，序号稳定（按 设备|应用 排序），重画不会跳色
             val keys = items.map { it.device + "|" + it.pkg }.distinct().sorted()
-            val multiDev = items.map { it.device }.distinct().size > 1
             items.mapNotNull { it0 ->
+                // 低于 5 分钟的使用片段不显示，避免时间轴被零碎记录刷满
+                val durMin = ((it0.end - it0.start) / 60_000L).toInt()
+                if (it0.end - it0.start < 5 * 60_000L) return@mapNotNull null
                 val sm = ((it0.start - dayStart) / 60_000L).toInt().coerceIn(0, 1439)
                 var em = ((it0.end - dayStart) / 60_000L).toInt().coerceIn(0, 1440)
                 if (em <= sm) em = (sm + 1).coerceAtMost(1440)
                 if (em <= sm) null else {
                     val ci = keys.indexOf(it0.device + "|" + it0.pkg).coerceAtLeast(0)
-                    val text = if (multiDev) it0.label + " · " + it0.deviceName else it0.label
-                    TimelineView.UsageBar(sm, em, usageColorOf(ci), text.take(16), it0.device)
+                    TimelineView.UsageBar(
+                        sm, em, usageColorOf(ci), it0.label,
+                        it0.device, it0.deviceName, durMin.coerceAtLeast(1)
+                    )
                 }
             }.sortedBy { it.startMin }
         }.getOrDefault(emptyList()).let { return it }
