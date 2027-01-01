@@ -293,4 +293,21 @@ object Prefs {
             }
         )
     }
+
+    // ---------- 私密笔记密码（只存本机，不同步；SHA-256 摘要，不落明文） ----------
+
+    private fun pinHash(pin: String): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val bytes = md.digest(("yiri-note-pin:" + pin).toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { String.format("%02x", it) }
+    }
+
+    fun notePinSet(c: Context): Boolean = (sp(c).getString("note_pin_hash", "") ?: "").isNotBlank()
+
+    fun setNotePin(c: Context, pin: String) {
+        sp(c).edit().putString("note_pin_hash", pinHash(pin)).apply()
+    }
+
+    fun checkNotePin(c: Context, pin: String): Boolean =
+        notePinSet(c) && sp(c).getString("note_pin_hash", "") == pinHash(pin)
 }

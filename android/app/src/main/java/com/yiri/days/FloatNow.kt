@@ -31,6 +31,61 @@ import com.yiri.days.control.ScFloat
  * 计时读的是数据库里的 sessions（未写 end_ms 的都算在跑），所以另一台设备同步过来后
  * 这边也能看到同一个计时；多条计时会分行显示。
  */
+/** 悬浮窗「现在 / 接下来」要显示的内容：同一时间有多个任务时 titles 里全部列出 */
+internal data class NowPane(
+    val tag: String,
+    val titles: List<String>,
+    val primaryId: Long,
+    val sub: String
+)
+
+/**
+ * 纯计算：从当天已排任务里算出悬浮窗该显示什么。
+ * - 正在进行：列出所有 start <= now < end 且未完成的任务（同一时段多个就都显示）；
+ * - 没有进行中：取最近一个开始时间，把同一时间开始的任务全部列出；
+ * - 都没有：空档文案。
+ */
+internal fun computeNowPane(plan: List<Task>, now: Long, doneCount: Int): NowPane {
+    val active = plan.filter {
+        val s = it.startMs
+        s != null && !it.done && s <= now && now < s + it.durMin * 60_000L
+    }.sortedWith(compareBy({ it.startMs }, { it.id }))
+    if (active.isNotEmpty()) {
+        val first = active.first()
+        val s = first.startMs!!
+        val e = s + first.durMin * 60_000L
+        val sub = if (active.size == 1) {
+            val left = ((e - now) / 60_000L) + 1
+            "${T.fmtTime(s)}–${T.fmtTime(e)} · 还剩 $left 分钟"
+        } else {
+            val earliestEnd = active.minOf { it.startMs!! + it.durMin * 60_000L }
+            val left = ((earliestEnd - now) / 60_000L) + 1
+            val sameRange = active.all { it.startMs == s && it.durMin == first.durMin }
+            if (sameRange) "${T.fmtTime(s)}–${T.fmtTime(e)} · 还剩 $left 分钟 · 共 ${active.size} 项同时进行"
+            else "共 ${active.size} 项同时进行 · 最早还剩 $left 分钟"
+        }
+        return NowPane("现在", active.map { it.title }, first.id, sub)
+    }
+    val upcoming = plan.filter { it.startMs != null && it.startMs!! > now && !it.done }
+    if (upcoming.isNotEmpty()) {
+        val s = upcoming.minOf { it.startMs!! }
+        val group = upcoming.filter { it.startMs == s }.sortedWith(compareBy({ it.startMs }, { it.id }))
+        val left = ((s - now) / 60_000L) + 1
+        val many = if (group.size > 1) " · 共 ${group.size} 项同时开始" else ""
+        val sub = if (left <= 60) "${T.fmtTime(s)} 开始 · 还有 $left 分钟$many"
+        else "${T.fmtTime(s)} 开始 · 还有 ${left / 60} 小时 ${left % 60} 分$many"
+        return NowPane("接下来", group.map { it.title }, group.first().id, sub)
+    }
+    val idleTitle = if (plan.isEmpty()) "今天还没安排" else "今天的都做完了"
+    val idleSub = if (plan.isEmpty()) "点开 App 排一下今天" else "已完成 $doneCount 项，休息一下"
+    return NowPane("空档", emptyList(), 0L, idleSub)
+}
+
+/** 标题超过 4 条时前 4 条逐行列出，剩下的用「+N 项」带过，避免浮窗被撑得太长 */
+internal fun nowTitleText(titles: List<String>, max: Int = 4): String =
+    if (titles.size <= max) titles.joinToString("\n")
+    else titles.take(max).joinToString("\n") + "\n+${titles.size - max} 项同时进行"
+
 object FloatNow {
 
     private const val TAG_NOW = "现在"
@@ -312,6 +367,20 @@ object FloatNow {
         }
     }
 
+    /** 测试钩子：直接绑定 Store 并弹窗（不经过悬浮窗权限检查） */
+    internal fun showForTest(c: Context, s: Store) {
+        appCtx = c.applicationContext
+        store = s
+        show(c)
+    }
+
+    internal fun debugCard(): View? = card
+
+    internal fun debugTexts(): Triple<String, String, String> =
+        Triple(tagView?.text?.toString() ?: "", titleView?.text?.toString() ?: "", subView?.text?.toString() ?: "")
+
+    internal fun debugPill(): String = pillBase
+
     fun resetPosition(c: Context) {
         Prefs.setFloatPos(c, -1, -1)
         val p = params ?: return
@@ -360,14 +429,14 @@ object FloatNow {
             textSize = 15f
             setTextColor(ContextCompat.getColor(c, R.color.text))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            maxLines = 2
+            maxLines = 5
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, (2 * d).toInt(), 0, 0)
         }
         subView = TextView(c).apply {
             textSize = 11f
             setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            maxLines = 1
+            maxLines = 2
         }
         card!!.addView(titleView)
         card!!.addView(subView)
@@ -518,7 +587,7 @@ object FloatNow {
             textSize = 19f
             setTextColor(ContextCompat.getColor(c, R.color.text))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            maxLines = 2
+            maxLines = 5
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, (6 * d).toInt(), 0, 0)
         }
@@ -1036,51 +1105,26 @@ object FloatNow {
             .sortedBy { it.startMs }
         val doneCount = plan.count { it.done }
 
-        val running = plan.firstOrNull {
-            val s = it.startMs!!
-            !it.done && s <= now && now < s + it.durMin * 60000L
-        }
-        val next = plan.firstOrNull { it.startMs!! > now && !it.done }
+        val pane = computeNowPane(plan, now, doneCount)
+        val title = nowTitleText(pane.titles)
+        val sub = pane.sub
+        val tag = pane.tag
 
-        val tag: String
-        val title: String
-        val sub: String
-        when {
-            running != null -> {
-                val s = running.startMs!!
-                val e = s + running.durMin * 60000L
-                val left = ((e - now) / 60000L) + 1
-                tag = TAG_NOW
-                title = running.title
-                sub = "${T.fmtTime(s)}–${T.fmtTime(e)} · 还剩 $left 分钟"
-            }
-            next != null -> {
-                val s = next.startMs!!
-                val left = ((s - now) / 60000L) + 1
-                tag = TAG_NEXT
-                title = next.title
-                sub = if (left <= 60) "${T.fmtTime(s)} 开始 · 还有 $left 分钟"
-                else "${T.fmtTime(s)} 开始 · 还有 ${left / 60} 小时 ${left % 60} 分"
-            }
-            else -> {
-                tag = TAG_IDLE
-                title = if (plan.isEmpty()) "今天还没安排" else "今天的都做完了"
-                sub = if (plan.isEmpty()) "点开 App 排一下今天" else "已完成 $doneCount 项，休息一下"
-            }
-        }
-
-        curHasTask = (running ?: next) != null
-        curTaskId = (running ?: next)?.id ?: 0L
-        curTitle = (running ?: next)?.title ?: ""
+        curHasTask = pane.titles.isNotEmpty()
+        curTaskId = pane.primaryId
+        curTitle = pane.titles.firstOrNull() ?: ""
 
         tagView?.text = tag
         titleView?.text = title
         subView?.text = sub
-        // 胶囊：计时任务 == 当前任务（或没在计时）→ 保持原来那一行；
+        // 胶囊：计时任务 == 当前主任务（或没在计时）→ 保持原来那一行；
         // 计时的是别的任务 → 第一行显示「⏱ 计时任务」，第二行再显示「现在/接下来 · 当前任务」
         val timers = runCatching { TimerMan.list(c) }.getOrDefault(emptyList())
         val timer = timers.firstOrNull()
-        val shortTitle = if (title.length > 10) title.take(10) + "…" else title
+        // 同一时间多个任务：胶囊里用顿号并排列出，超长再截断
+        val summary = if (pane.titles.size <= 1) (pane.titles.firstOrNull() ?: "")
+        else pane.titles.joinToString("、")
+        val shortTitle = if (summary.length > 10) summary.take(10) + "…" else summary
         if (timer != null && timer.taskId != curTaskId) {
             val tt = timer.title.ifBlank { "计时" }
             val tShort = if (tt.length > 10) tt.take(10) + "…" else tt
@@ -1245,8 +1289,7 @@ object FloatNow {
         val day = T.dayStart(now)
         val plan = runCatching { st.scheduledOfDay(day) }.getOrDefault(emptyList())
             .filter { it.startMs != null && it.startMs!! > now && !it.done }
-            .sortedBy { it.startMs }
-            .take(2)
+            .sortedWith(compareBy({ it.startMs }, { it.id }))
         if (plan.isEmpty()) {
             val tv = TextView(c).apply {
                 text = "接下来没有安排"
@@ -1256,9 +1299,13 @@ object FloatNow {
             box.addView(tv)
             return
         }
-        plan.forEach { t ->
+        // 接下来：同一开始时间的全部列出（最多 6 行，再多折叠成 +N 项）
+        val s0 = plan.first().startMs!!
+        val group = plan.filter { it.startMs == s0 }
+        val show = group.take(6)
+        show.forEachIndexed { i, t ->
             val tv = TextView(c).apply {
-                text = "${T.fmtTime(t.startMs!!)}  ${t.title}"
+                text = (if (i == 0) "${T.fmtTime(t.startMs!!)}  " else "        ") + t.title
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(c, R.color.text))
                 maxLines = 1
@@ -1266,6 +1313,14 @@ object FloatNow {
                 setPadding(0, (2 * c.resources.displayMetrics.density).toInt(), 0, 0)
             }
             box.addView(tv)
+        }
+        if (group.size > show.size) {
+            box.addView(TextView(c).apply {
+                text = "        +${group.size - show.size} 项同时开始"
+                textSize = 10.5f
+                setTextColor(ContextCompat.getColor(c, R.color.textDim))
+                setPadding(0, (2 * c.resources.displayMetrics.density).toInt(), 0, 0)
+            })
         }
     }
 

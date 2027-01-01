@@ -24,7 +24,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.22.0")
+    private val outDir = File("/home/user/Doubao/chats/38460874547251970/效果图-v3.23.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -127,6 +127,32 @@ class ShotTest {
         if (!outDir.exists()) outDir.mkdirs()
         FileOutputStream(File(outDir, "$name.png")).use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("SHOT $name ok")
+    }
+
+    private fun findByText(v: View, text: String, exact: Boolean = false): android.widget.TextView? {
+        if (v is android.widget.TextView) {
+            val t = v.text.toString()
+            if (if (exact) t == text else t.contains(text)) return v
+        }
+        if (v is android.view.ViewGroup) {
+            for (i in 0 until v.childCount) findByText(v.getChildAt(i), text, exact)?.let { return it }
+        }
+        return null
+    }
+
+    private fun collectEdits(v: View, out: MutableList<android.widget.EditText>) {
+        if (v is android.widget.EditText) out.add(v)
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collectEdits(v.getChildAt(i), out)
+    }
+
+    private fun allTexts(v: View): String {
+        val sb = StringBuilder()
+        fun rec(x: View) {
+            if (x is android.widget.TextView) sb.append(x.text.toString()).append("\n")
+            if (x is android.view.ViewGroup) for (i in 0 until x.childCount) rec(x.getChildAt(i))
+        }
+        rec(v)
+        return sb.toString()
     }
 
     @Test
@@ -394,5 +420,195 @@ class ShotTest {
                 println("PLUS saved child=${kids.contains("测试子任务")} parent=$id kids=$kids")
             }
         }.onFailure { println("PLUS FAIL $it") }
+
+        // ---- 任务页：新建任务（没定时间）不自动进待办 ----
+        runCatching {
+            act.switchPage(MainActivity.Page.TREE)
+            idle(1)
+            act.showTaskEditor(null)
+            idle(1)
+            val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog() as? androidx.appcompat.app.AlertDialog
+            println("TASKADD dialog=${dlg?.isShowing}")
+            if (dlg != null && dlg.isShowing) {
+                val edits = ArrayList<android.widget.EditText>()
+                collectEdits(dlg.window!!.decorView, edits)
+                edits.first().setText("只建任务不进待办")
+                dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
+                idle(2)
+                val st = Store.of(ctx)
+                val today = T.dayStart(System.currentTimeMillis())
+                val nt = st.bodies().firstOrNull { it.title == "只建任务不进待办" }
+                val inst = nt?.let { st.instanceOfDay(it.id, today) }
+                val inToday = nt != null && st.todayTodo(today).any { it.id == nt.id || it.originId == nt.id }
+                val inFree = nt != null && st.pendingTasks(today).any { it.id == nt.id || it.originId == nt.id }
+                println("TASKADD created=${nt != null} isBody=${nt?.isBody} inst=${inst?.id} inToday=$inToday inFree=$inFree sub=${nt?.let { act.bodySubText(it) }}")
+            }
+        }.onFailure { println("TASKADD FAIL $it") }
+        idle(1)
+        shotScreen(act.window.decorView, "15-任务页-新建任务不进待办")
+
+        // ---- 笔记：私密笔记（上锁 / 设密码解锁 / 编辑开关 / 离开自动上锁 / 同步字段） ----
+        runCatching {
+            noteUnlocked = false
+            noteQuery = ""
+            act.switchPage(MainActivity.Page.NOTE)
+            idle(1)
+            val st = Store.of(ctx)
+            st.saveNote(0L, "考研政治 · 肖四背诵要点", "先把马原部分的四套卷做一遍，错题按考点归档。")
+            val privId = st.saveNote(0L, "日记 · 今天有点累", "只给自己看的一段话：晚上早点睡。")
+            st.setNotePrivate(privId, true)
+            act.refreshNotes()
+            idle(1)
+            val lockedTexts = allTexts(act.notesBox)
+            println("PRIV locked rec=${st.noteById(privId)?.isPrivate} hidden=${!lockedTexts.contains("今天有点累") && !lockedTexts.contains("只给自己看")} bar=${lockedTexts.contains("私密笔记 · 1 条")} publicShown=${lockedTexts.contains("肖四背诵要点")} pinSet=${Prefs.notePinSet(ctx)}")
+            shotScreen(act.window.decorView, "16-笔记页-私密笔记已锁定")
+
+            // 点「解锁」→ 没设过密码，先设密码（输两遍）
+            findByText(act.notesBox, "解锁", exact = true)?.performClick()
+            idle(1)
+            val dlgPin = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            val pe = ArrayList<android.widget.EditText>()
+            collectEdits(dlgPin.window!!.decorView, pe)
+            println("PRIV setpin dialog=${dlgPin.isShowing} inputs=${pe.size}")
+            pe[0].setText("2468"); pe[1].setText("2468")
+            dlgPin.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            idle(2)
+            val unlockedTexts = allTexts(act.notesBox)
+            println("PRIV afterSet pinSet=${Prefs.notePinSet(ctx)} unlocked=$noteUnlocked privTitle=${unlockedTexts.contains("今天有点累")} privBody=${unlockedTexts.contains("只给自己看")} badge=${unlockedTexts.contains("🔒 私密")} plainPin=${st.exportJsonString().contains("2468")}")
+            println("PRIVSYNC exportPrivate=${st.exportJsonString().contains("\"private\":1")}")
+            shotScreen(act.window.decorView, "17-笔记页-私密笔记已解锁")
+
+            // 上锁 → 再解锁：先输错再输对
+            findByText(act.notesBox, "上锁", exact = true)?.performClick()
+            idle(1)
+            println("PRIV relock unlocked=$noteUnlocked hidden=${!allTexts(act.notesBox).contains("今天有点累")}")
+            findByText(act.notesBox, "解锁", exact = true)?.performClick()
+            idle(1)
+            val dlgAsk = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            val ae = ArrayList<android.widget.EditText>()
+            collectEdits(dlgAsk.window!!.decorView, ae)
+            ae[0].setText("0000")
+            dlgAsk.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            idle(1)
+            println("PRIV wrongPin stillShowing=${dlgAsk.isShowing} unlocked=$noteUnlocked")
+            ae[0].setText("2468")
+            dlgAsk.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            idle(2)
+            println("PRIV rightPin unlocked=$noteUnlocked visible=${allTexts(act.notesBox).contains("今天有点累")}")
+        }.onFailure { println("PRIV FAIL $it") }
+
+        // ---- 笔记编辑界面：私密开关 ----
+        runCatching {
+            val st = Store.of(ctx)
+            val privId = st.notes().first { it.title.contains("今天有点累") }.id
+            act.openNoteEditor(privId)
+            idle(2)
+            val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+            println("PRIVEDIT open=${dlg?.isShowing} chip=${dlg?.window?.decorView?.let { findByText(it, "🔒 私密", exact = true) != null }}")
+            if (dlg != null && dlg.isShowing) shotDialogCenter(act.window.decorView, dlg.window!!.decorView, "18-笔记-编辑页-私密开关")
+            act.dismissNoteEditor()
+            idle(1)
+
+            // 新建一条：输入内容 → 点「🔓 公开」切成私密 → 保存
+            act.openNoteEditor(0L)
+            idle(1)
+            val dlg2 = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+            if (dlg2 != null && dlg2.isShowing) {
+                val edits = ArrayList<android.widget.EditText>()
+                collectEdits(dlg2.window!!.decorView, edits)
+                edits[0].setText("私密新笔记 · 测试")
+                edits[1].setText("切到私密后保存，列表里要输密码才看得到。")
+                findByText(dlg2.window!!.decorView, "🔓 公开", exact = true)?.performClick()
+                idle(1)
+                println("PRIVEDIT new chipOn=${findByText(dlg2.window!!.decorView, "🔒 私密", exact = true) != null} hint=${allTexts(dlg2.window!!.decorView).contains("私密笔记：列表里只显示锁卡片")}")
+                shotDialogCenter(act.window.decorView, dlg2.window!!.decorView, "19-笔记-新建笔记切到私密")
+                findByText(dlg2.window!!.decorView, "保存", exact = true)?.performClick()
+                idle(1)
+                val nn = st.notes().firstOrNull { it.title == "私密新笔记 · 测试" }
+                println("PRIVEDIT saved private=${nn?.isPrivate} count=${st.notes().count { it.isPrivate }}")
+                act.dismissNoteEditor()
+                idle(1)
+            }
+
+            // 离开笔记页再回来：自动上锁，两条私密都不露
+            act.switchPage(MainActivity.Page.TODO)
+            idle(1)
+            act.switchPage(MainActivity.Page.NOTE)
+            idle(1)
+            val backTexts = allTexts(act.notesBox)
+            println("PRIV leaveLock unlocked=$noteUnlocked hidden=${!backTexts.contains("今天有点累") && !backTexts.contains("私密新笔记") && !backTexts.contains("只给自己看")} bar=${backTexts.contains("私密笔记 · 2 条")}")
+            shotScreen(act.window.decorView, "20-笔记页-回来后重新上锁")
+        }.onFailure { println("PRIVEDIT FAIL $it") }
+
+        // ---- 悬浮窗：同一时间多个任务都显示（纯逻辑 + 实渲染卡片） ----
+        runCatching {
+            val now0 = System.currentTimeMillis()
+            val d0 = T.dayStart(now0)
+            val mk = { id: Long, title: String, start: Long, dur: Int, done: Boolean ->
+                Task(id = id, title = title, note = null, prio = 1, startMs = start, durMin = dur, done = done,
+                    doneAt = if (done) start + 60_000L else null, createdMs = start - 60_000L,
+                    flag = 0, srcId = 0, resched = 0, tag = null)
+            }
+            // 同一时段正在进行两个（开始时间不同、结束时间也不同）
+            val planA = listOf(
+                mk(1, "英语 · 真题精读", now0 - 20 * 60_000L, 60, false),
+                mk(2, "数学 · 高数强化", now0 - 10 * 60_000L, 60, false),
+                mk(3, "信号与系统", now0 + 3600_000L, 60, false),
+                mk(4, "政治 · 肖四背诵", now0 + 3600_000L, 45, false),
+                mk(5, "已完成任务", now0 - 20 * 60_000L, 60, true)
+            )
+            val pa = computeNowPane(planA, now0, 1)
+            // 同一时间开始、同一时段结束的两个
+            val planB = listOf(
+                mk(11, "数学 · 高数强化", now0 - 10 * 60_000L, 90, false),
+                mk(12, "英语 · 真题精读", now0 - 10 * 60_000L, 90, false)
+            )
+            val pb = computeNowPane(planB, now0, 0)
+            // 没有进行中 → 接下来同一时间两个
+            val planC = listOf(
+                mk(21, "专业课 A", now0 + 30 * 60_000L, 60, false),
+                mk(22, "专业课 B", now0 + 30 * 60_000L, 30, false),
+                mk(23, "晚一点的任务", now0 + 120 * 60_000L, 30, false)
+            )
+            val pc = computeNowPane(planC, now0, 0)
+            val pd = computeNowPane(emptyList(), now0, 0)
+            println("FLOATLOGIC nowA tag=${pa.tag} titles=${pa.titles} primary=${pa.primaryId} sub=${pa.sub}")
+            println("FLOATLOGIC sameRange tag=${pb.tag} titles=${pb.titles} sub=${pb.sub}")
+            println("FLOATLOGIC next tag=${pc.tag} titles=${pc.titles} sub=${pc.sub}")
+            println("FLOATLOGIC idle tag=${pd.tag} titles=${pd.titles} sub=${pd.sub} titleText=${nowTitleText(pd.titles)}")
+            val ok = pa.tag == "现在" && pa.titles == listOf("英语 · 真题精读", "数学 · 高数强化") && pa.primaryId == 1L &&
+                pa.sub.contains("共 2 项同时进行") && !pa.titles.any { it == "已完成任务" } &&
+                pb.titles.size == 2 && pb.sub.contains("共 2 项同时进行") && pb.sub.contains("还剩") &&
+                pc.tag == "接下来" && pc.titles == listOf("专业课 A", "专业课 B") && pc.sub.contains("共 2 项同时开始") &&
+                pd.tag == "空档" && pd.titles.isEmpty() && nowTitleText(pa.titles).contains("\n")
+            println("FLOATLOGIC ok=$ok")
+
+            // 实际弹出悬浮窗卡片截图（避开启始/结束边界时间）
+            if (now0 - d0 > 25 * 60_000L && d0 + T.DAY - now0 > 2 * 3600_000L) {
+                val fs = Store.of(ctx)
+                fs.addTask("英语 · 真题精读（同时段）", null, 1, now0 - 12 * 60_000L, 60, tag = "英语")
+                fs.addTask("数学 · 高数强化（同时段）", null, 1, now0 - 6 * 60_000L, 60, tag = "数学")
+                fs.addTask("信号与系统 · 复习", null, 1, now0 + 3600_000L, 60)
+                fs.addTask("政治 · 肖四背诵", null, 1, now0 + 3600_000L, 45)
+                Prefs.setFloatOn(ctx, true)
+                FloatNow.showForTest(ctx, fs)
+                idle(1)
+                println("FLOATCARD texts=${FloatNow.debugTexts()} pill=${FloatNow.debugPill()}")
+                val cv = FloatNow.debugCard()
+                if (cv != null) {
+                    cv.measure(
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                    )
+                    cv.layout(0, 0, cv.measuredWidth, cv.measuredHeight)
+                    idle(1)
+                    save(cv, cv.measuredWidth, cv.measuredHeight, "21-悬浮窗-同时两个任务")
+                }
+                runCatching { FloatNow.hide() }
+                Prefs.setFloatOn(ctx, false)
+            } else {
+                println("FLOATCARD skipped near boundary")
+            }
+        }.onFailure { println("FLOAT FAIL $it") }
     }
 }

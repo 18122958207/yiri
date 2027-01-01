@@ -69,6 +69,106 @@ private fun isTextLike(name: String, mime: String): Boolean {
 /** 笔记搜索关键词：切页回来还保留，清空后恢复全部 */
 internal var noteQuery: String = ""
 
+/** 私密笔记是否已在本次解锁（离开笔记页或 App 退后台就重新上锁） */
+internal var noteUnlocked: Boolean = false
+
+/** 当前打开的编辑界面改的是私密笔记（退后台时一并关掉，避免回来还敞着） */
+internal var noteEditingPrivate: Boolean = false
+
+private fun pinDigits(s: String): String = s.trim().filter { it.isDigit() }
+
+private fun MainActivity.pinInput(hintText: String): EditText = EditText(this).apply {
+    hint = hintText
+    textSize = 15f
+    inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+    setSingleLine(true)
+    setTextColor(col(R.color.text))
+    setHintTextColor(col(R.color.textDim))
+    setBackgroundResource(R.drawable.bg_edit)
+    setPadding(p(12), p(10), p(12), p(10))
+}
+
+/** 第一次用私密笔记：设置 4-6 位数字密码（输两遍）。密码摘要只存本机，不同步 */
+internal fun MainActivity.askSetNotePin(onDone: () -> Unit) {
+    val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(p(20), p(8), p(20), p(4))
+    }
+    box.addView(TextView(this).apply {
+        text = "请设置 4-6 位数字密码。以后打开私密笔记都要输入它；密码只保存在这台设备上，忘了无法找回。"
+        textSize = 12f
+        setTextColor(col(R.color.textDim))
+        setLineSpacing(p(2).toFloat(), 1f)
+    })
+    val et1 = pinInput("输入 4-6 位数字密码")
+    val et2 = pinInput("再输一次")
+    box.addView(et1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = p(10) })
+    box.addView(et2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = p(8) })
+    val dlg = AlertDialog.Builder(this)
+        .setTitle("设置私密笔记密码")
+        .setView(box)
+        .setPositiveButton("确定", null)
+        .setNegativeButton("取消", null)
+        .create()
+    dlg.setOnShowListener {
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val a = pinDigits(et1.text.toString())
+            val b = pinDigits(et2.text.toString())
+            when {
+                a.length !in 4..6 -> Toast.makeText(this, "密码要是 4-6 位数字", Toast.LENGTH_SHORT).show()
+                a != b -> { Toast.makeText(this, "两次输入的密码不一样", Toast.LENGTH_SHORT).show(); et2.setText("") }
+                else -> {
+                    Prefs.setNotePin(this, a)
+                    dlg.dismiss()
+                    Toast.makeText(this, "私密笔记密码已设置", Toast.LENGTH_SHORT).show()
+                    onDone()
+                }
+            }
+        }
+    }
+    dlg.show()
+}
+
+/** 输入密码解锁私密笔记；输错留在弹框里重试 */
+internal fun MainActivity.askNotePin(onOk: () -> Unit) {
+    val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(p(20), p(8), p(20), p(4))
+    }
+    box.addView(TextView(this).apply {
+        text = "输入私密笔记密码查看"
+        textSize = 12f
+        setTextColor(col(R.color.textDim))
+    })
+    val et = pinInput("4-6 位数字密码")
+    box.addView(et, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = p(10) })
+    val dlg = AlertDialog.Builder(this)
+        .setTitle("🔒 私密笔记")
+        .setView(box)
+        .setPositiveButton("解锁", null)
+        .setNegativeButton("取消", null)
+        .create()
+    dlg.setOnShowListener {
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val pin = pinDigits(et.text.toString())
+            if (Prefs.checkNotePin(this, pin)) {
+                dlg.dismiss()
+                onOk()
+            } else {
+                Toast.makeText(this, "密码不对，再试一次", Toast.LENGTH_SHORT).show()
+                et.setText("")
+                et.requestFocus()
+            }
+        }
+    }
+    dlg.show()
+}
+
+/** 要进私密区：没设过密码先设密码，设过了就验密码 */
+internal fun MainActivity.gatePrivateNotes(onOk: () -> Unit) {
+    if (!Prefs.notePinSet(this)) askSetNotePin(onOk) else askNotePin(onOk)
+}
+
 private fun MainActivity.noteMatches(n: Note, q: String): Boolean {
     if (q.isBlank()) return true
     if (n.title.contains(q, ignoreCase = true)) return true
@@ -115,7 +215,12 @@ private fun MainActivity.renderNoteList(box: LinearLayout, all: List<Note>) {
 
 internal fun MainActivity.refreshNotes() {
     notesBox.removeAllViews()
-    val list = runCatching { store.notes() }.getOrDefault(emptyList())
+    val all = runCatching { store.notes() }.getOrDefault(emptyList())
+    val privateNotes = all.filter { it.isPrivate }
+    val publicNotes = all.filter { !it.isPrivate }
+    val unlocked = noteUnlocked
+    // 上锁时私密笔记完全不进列表：搜索、卡片、预览都看不到
+    val list = if (unlocked) privateNotes + publicNotes else publicNotes
 
     val head = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -130,8 +235,13 @@ internal fun MainActivity.refreshNotes() {
         setTextColor(col(R.color.text))
     })
     titleCol.addView(TextView(this).apply {
-        text = if (list.isEmpty()) "标题 + 正文，可以挂图片和文件，同步到另一台"
-        else "${list.size} 条笔记 · 点开就能看附件，另一台设备会自动同步"
+        val privHint = when {
+            privateNotes.isEmpty() -> ""
+            unlocked -> " · 私密 ${privateNotes.size} 条已解锁"
+            else -> " · 私密 ${privateNotes.size} 条已上锁"
+        }
+        text = if (all.isEmpty()) "标题 + 正文，可以挂图片和文件，同步到另一台"
+        else "${all.size} 条笔记$privHint · 点开就能看附件"
         textSize = 11f
         setTextColor(col(R.color.textDim))
     })
@@ -147,7 +257,7 @@ internal fun MainActivity.refreshNotes() {
     })
     notesBox.addView(head)
 
-    if (list.isEmpty()) {
+    if (all.isEmpty()) {
         noteQuery = ""
         notesBox.addView(TextView(this).apply {
             text = "还没有笔记\n点右上角「＋ 新建」写第一条"
@@ -158,6 +268,70 @@ internal fun MainActivity.refreshNotes() {
         })
         return
     }
+
+    // 私密笔记入口：上锁时只是一个不露标题的锁卡片；解锁后显示「已解锁 + 上锁」
+    if (privateNotes.isNotEmpty()) {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.bg_card)
+            setPadding(p(12), p(10), p(12), p(10))
+            isClickable = true
+        }
+        val col2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col2.addView(TextView(this).apply {
+            text = if (unlocked) "🔓 私密笔记 · ${privateNotes.size} 条已解锁" else "🔒 私密笔记 · ${privateNotes.size} 条"
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(col(R.color.text))
+        })
+        col2.addView(TextView(this).apply {
+            text = if (unlocked) "只在本页本次打开有效，离开笔记页会自动上锁"
+            else "已上锁，不显示标题和正文 · 输入密码查看"
+            textSize = 11f
+            setTextColor(col(R.color.textDim))
+            setPadding(0, p(2), 0, 0)
+        })
+        bar.addView(col2, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(TextView(this).apply {
+            text = if (unlocked) "上锁" else "解锁"
+            textSize = 12.5f
+            setTextColor(col(R.color.primary))
+            setBackgroundResource(R.drawable.bg_chip)
+            setPadding(p(12), p(6), p(12), p(6))
+            setOnClickListener {
+                if (noteUnlocked) {
+                    noteUnlocked = false
+                    noteQuery = ""
+                    refreshNotes()
+                    Toast.makeText(this@refreshNotes, "私密笔记已上锁", Toast.LENGTH_SHORT).show()
+                } else {
+                    gatePrivateNotes {
+                        noteUnlocked = true
+                        refreshNotes()
+                    }
+                }
+            }
+        })
+        bar.setOnClickListener {
+            if (noteUnlocked) {
+                noteUnlocked = false
+                noteQuery = ""
+                refreshNotes()
+            } else {
+                gatePrivateNotes {
+                    noteUnlocked = true
+                    refreshNotes()
+                }
+            }
+        }
+        notesBox.addView(bar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = p(6) })
+    }
+
+    // 上锁且只有私密笔记：搜索栏不出现，免得空搜
+    if (list.isEmpty()) return
 
     // 搜索栏：按标题 / 正文 / 附件名实时过滤，不重建整个笔记页
     val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -219,6 +393,18 @@ internal fun MainActivity.noteCard(n: Note): View {
         gravity = Gravity.CENTER_VERTICAL
     }
     val q = noteQuery.trim()
+    if (n.isPrivate) {
+        headRow.addView(TextView(this).apply {
+            text = "🔒 私密"
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(col(R.color.primary))
+            setBackgroundResource(R.drawable.bg_chip)
+            setPadding(p(6), p(2), p(6), p(2))
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = p(6) })
+    }
     headRow.addView(TextView(this).apply {
         text = highlightMatches(n.title.ifBlank { "（无标题）" }, q)
         textSize = 15f
@@ -300,12 +486,13 @@ internal fun MainActivity.noteCard(n: Note): View {
 }
 
 internal fun MainActivity.noteMenu(n: Note) {
+    val items = arrayOf("打开编辑", if (n.isPrivate) "取消私密" else "设为私密", "删除")
     AlertDialog.Builder(this)
         .setTitle(n.title.ifBlank { "（无标题）" })
-        .setItems(arrayOf("打开编辑", "删除")) { _, which ->
+        .setItems(items) { _, which ->
             when (which) {
                 0 -> openNoteEditor(n.id)
-                1 -> {
+                2 -> {
                     val hasFiles = runCatching { store.noteFiles(n.uuid ?: "") }.getOrDefault(emptyList()).isNotEmpty()
                     AlertDialog.Builder(this)
                         .setMessage(
@@ -320,6 +507,22 @@ internal fun MainActivity.noteMenu(n: Note) {
                         .setNegativeButton("取消", null)
                         .show()
                 }
+                1 -> {
+                    if (n.isPrivate) {
+                        store.setNotePrivate(n.id, false)
+                        refreshNotes()
+                        syncChanged()
+                        Toast.makeText(this, "「${n.title.ifBlank { "（无标题）" }}」已取消私密", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val mark = {
+                            store.setNotePrivate(n.id, true)
+                            refreshNotes()
+                            syncChanged()
+                            Toast.makeText(this, "已设为私密笔记，下次要输密码才能看", Toast.LENGTH_SHORT).show()
+                        }
+                        if (!Prefs.notePinSet(this)) askSetNotePin { mark() } else mark()
+                    }
+                }
             }
         }
         .setNegativeButton("关闭", null)
@@ -333,6 +536,9 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
     var curId = src?.id ?: 0L
     var lastTitle = src?.title ?: ""
     var lastBody = src?.body ?: ""
+    var priv = src?.isPrivate ?: false
+    var lastPriv = priv
+    noteEditingPrivate = priv
 
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -391,12 +597,16 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         if (curId <= 0L) {
             if (t.isBlank() && b.isBlank()) return 0L
             curId = store.saveNote(0L, t, b)
+            if (priv) store.setNotePrivate(curId, true)
             lastTitle = t
             lastBody = b
-        } else if (t != lastTitle || b != lastBody) {
-            store.saveNote(curId, t, b)
+            lastPriv = priv
+        } else if (t != lastTitle || b != lastBody || priv != lastPriv) {
+            if (t != lastTitle || b != lastBody) store.saveNote(curId, t, b)
+            if (priv != lastPriv) store.setNotePrivate(curId, priv)
             lastTitle = t
             lastBody = b
+            lastPriv = priv
         }
         return curId
     }
@@ -441,7 +651,7 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
             autoPosted = false
             val t = etTitle.text.toString()
             val b = etBody.text.toString()
-            if (t == lastTitle && b == lastBody) return
+            if (t == lastTitle && b == lastBody && priv == lastPriv) return
             val wasNew = curId <= 0L
             val id = saveNow()
             if (id > 0L) {
@@ -461,7 +671,7 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         override fun afterTextChanged(s: Editable?) {
             val t = etTitle.text.toString()
             val b = etBody.text.toString()
-            if (t != lastTitle || b != lastBody) scheduleAuto()
+            if (t != lastTitle || b != lastBody || priv != lastPriv) scheduleAuto()
         }
     }
     etTitle.addTextChangedListener(autoWatcher)
@@ -516,6 +726,46 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         setTextColor(col(R.color.text))
         gravity = Gravity.CENTER
     }
+    val tvPrivHint = TextView(this).apply {
+        text = "🔒 私密笔记：列表里只显示锁卡片，输入密码后才显示标题和正文"
+        textSize = 11f
+        setTextColor(col(R.color.primary))
+        setBackgroundResource(R.drawable.bg_chip)
+        setPadding(p(10), p(6), p(10), p(6))
+        visibility = View.GONE
+    }
+    // 私密开关：点一下在「公开 / 私密」之间切换，第一次用会引导设置密码
+    val tvPriv = TextView(this).apply {
+        textSize = 12f
+        setPadding(p(9), p(6), p(9), p(6))
+        gravity = Gravity.CENTER
+    }
+    fun paintPriv() {
+        tvPriv.text = if (priv) "🔒 私密" else "🔓 公开"
+        tvPriv.setTextColor(col(if (priv) R.color.primary else R.color.textDim))
+        tvPriv.setBackgroundResource(if (priv) R.drawable.bg_chip_sel else R.drawable.bg_chip)
+        tvPrivHint.visibility = if (priv) View.VISIBLE else View.GONE
+    }
+    tvPriv.setOnClickListener {
+        if (!priv) {
+            val turnOn = {
+                priv = true
+                noteEditingPrivate = true
+                paintPriv()
+                if (curId > 0L) saveNow()
+            }
+            if (!Prefs.notePinSet(this)) askSetNotePin { turnOn() }
+            else if (!noteUnlocked) askNotePin { turnOn() }
+            else turnOn()
+        } else {
+            priv = false
+            noteEditingPrivate = false
+            paintPriv()
+            if (curId > 0L) saveNow()
+            Toast.makeText(this, "已改为公开笔记，保存后出现在普通列表", Toast.LENGTH_SHORT).show()
+        }
+    }
+    paintPriv()
     val btnSave = TextView(this).apply {
         text = "保存"
         textSize = 14f
@@ -534,6 +784,7 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
     bar.addView(btnBack)
     bar.addView(tvBarTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     bar.addView(tvAuto)
+    bar.addView(tvPriv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = p(4) })
     bar.addView(btnSave)
     root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -543,6 +794,9 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         setPadding(p(12), p(10), p(12), p(24))
     }
     inner.addView(etTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    inner.addView(tvPrivHint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = p(5)
+    })
     inner.addView(etBody, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = p(8)
     })
@@ -566,7 +820,8 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         setPadding(p(10), p(6), p(10), p(6))
         setOnClickListener {
             onNoteImagesPicked = { uris -> addUris(uris) }
-            runCatching { noteImagesLauncher.launch("image/*") }
+            notePickerPending = true
+            runCatching { noteImagesLauncher.launch("image/*") }.onFailure { notePickerPending = false }
         }
     })
     attachHead.addView(TextView(this).apply {
@@ -577,7 +832,8 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         setPadding(p(10), p(6), p(10), p(6))
         setOnClickListener {
             onNoteFilesPicked = { uris -> addUris(uris) }
-            runCatching { noteFilesLauncher.launch(arrayOf("*/*")) }
+            notePickerPending = true
+            runCatching { noteFilesLauncher.launch(arrayOf("*/*")) }.onFailure { notePickerPending = false }
         }
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         leftMargin = p(8)
@@ -597,6 +853,7 @@ internal fun MainActivity.openNoteEditor(noteId: Long) {
         refreshNotes()
         syncChanged()
         noteDialog = null
+        noteEditingPrivate = false
     }
     dlg.window?.let { w ->
         w.setBackgroundDrawable(ColorDrawable(col(R.color.bg)))

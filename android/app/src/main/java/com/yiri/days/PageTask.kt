@@ -1059,11 +1059,11 @@ internal fun MainActivity.showTaskEditor(src: Task?, parentId: Long = 0) {
                 )
                 val b = store.getTask(id)
                 if (b != null) {
+                    // 定了时间才落到时间轴；没定时间的普通任务不自动进待办（今日/自由都不放），
+                    // 要进待办由用户自己右滑「待」或菜单「安排到今天」；周期任务仍按「每次出现在」自动生成
                     if (timeMin >= 0) {
                         val d = if (timeDay > 0) timeDay else T.dayStart(System.currentTimeMillis())
                         store.ensureInstance(b, d, T.at(d, timeMin), 0)
-                    } else if (cycle == 0) {
-                        store.ensureInstance(b, T.dayStart(System.currentTimeMillis()), null, into)
                     }
                 }
                 registerCreateUndo(null, id)

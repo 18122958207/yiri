@@ -428,7 +428,8 @@ class Store private constructor(appCtx: Context) {
         createdMs = c.getLong(c.getColumnIndexOrThrow("created_ms")),
         updatedMs = c.getLong(c.getColumnIndexOrThrow("updated_ms")),
         uuid = c.getString(c.getColumnIndexOrThrow("uuid")),
-        fileCount = fileCount
+        fileCount = fileCount,
+        isPrivate = c.getColumnIndex("private").let { if (it >= 0) c.getInt(it) != 0 else false }
     )
 
     /** 新建（id=0）或修改一条笔记，返回 id */
@@ -441,6 +442,7 @@ class Store private constructor(appCtx: Context) {
                 put("created_ms", now)
                 put("updated_ms", now)
                 put("uuid", T.uuid())
+                put("private", 0)
             }
             write.insert("notes", null, seeded(cv))
         } else {
@@ -452,6 +454,17 @@ class Store private constructor(appCtx: Context) {
             upd("notes", cv, "_id = ?", arrayOf(id.toString()))
             id
         }
+    }
+
+    /** 设为 / 取消私密笔记（同步走 private 字段，密码只存本机） */
+    fun setNotePrivate(id: Long, priv: Boolean): Boolean {
+        if (id <= 0) return false
+        val cv = ContentValues().apply {
+            put("private", if (priv) 1 else 0)
+            put("updated_ms", System.currentTimeMillis())
+        }
+        upd("notes", cv, "_id = ?", arrayOf(id.toString()))
+        return true
     }
 
     /** 只挪时间戳：改附件时让这条笔记的 updated_ms 变新，同步顺序才对得上 */
@@ -1892,6 +1905,7 @@ class Store private constructor(appCtx: Context) {
                     putCol(c, "body")
                     putCol(c, "created_ms")
                     putCol(c, "updated_ms")
+                    putCol(c, "private")
                     putCol(c, "rev")
                     putCol(c, "rev_dev")
                 })
@@ -2275,6 +2289,7 @@ class Store private constructor(appCtx: Context) {
                     put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
                     put("updated_ms", incUpd)
                     put("uuid", uuid)
+                    put("private", o.optInt("private", 0))
                     put("rev", inRev)
                     put("rev_dev", inDev)
                 }
@@ -2319,6 +2334,7 @@ class Store private constructor(appCtx: Context) {
                     put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
                     put("updated_ms", incUpd)
                     put("uuid", uuid)
+                    put("private", o.optInt("private", 0))
                     put("rev", inRev)
                     put("rev_dev", inDev)
                 }
@@ -2609,6 +2625,7 @@ class Store private constructor(appCtx: Context) {
                     put("created_ms", o.optLong("created_ms", System.currentTimeMillis()))
                     put("updated_ms", o.optLong("updated_ms", System.currentTimeMillis()))
                     put("uuid", o.optString("uuid", "").ifBlank { T.uuid() })
+                    put("private", o.optInt("private", 0))
                 }
                 db.insert("notes", null, cv)
             }
