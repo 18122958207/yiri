@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.34.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.35.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -858,13 +858,14 @@ class ShotTest {
                     idle(1)
                     save(bv, bv.measuredWidth, bv.measuredHeight, "18-悬浮窗-大面板")
                 }
-                val closeBtn = bv?.let { findTextView(it, "关悬浮窗") }
+                val closeBtn = bv?.let { findTextView(it, "隐藏悬浮窗") }
                 val tempBtn = bv?.let { findTextView(it, "⏱ 临时计时") }
                 var directOk = false
                 if (closeBtn != null) {
                     closeBtn.performClick()
                     idle(1)
-                    val menuShown = FloatNow.scPanelViewForTest() != null
+                    val menuTexts = FloatNow.scPanelViewForTest()?.let { allTexts(it) } ?: ""
+                    val menuShown = menuTexts.contains("隐藏 30 分钟") && menuTexts.contains("隐藏 1 小时") && menuTexts.contains("直接隐藏")
                     println("CLOSEMENU shown=$menuShown")
                     FloatNow.scPanelCloseForTest()
                     FloatNow.closeTemporarily()
@@ -918,10 +919,10 @@ class ShotTest {
                     println("TEMPTIMER id=${s1?.id} started=$started pausedLabel=$pausedLabel paused=$paused resumed=$resumed ok=$tempTimerOk")
                     runCatching { TimerMan.stop(ctx, s1?.taskId ?: 0L) }
                 }
-                tempCloseOk = bigTexts.contains("关悬浮窗") && bigTexts.contains("⏱ 临时计时") &&
+                tempCloseOk = bigTexts.contains("隐藏悬浮窗") && bigTexts.contains("⏱ 临时计时") &&
                     bigTexts.contains("✓ 完成") && bigTexts.contains("↗ App") &&
                     directOk && timedOk && tempTimerOk
-                println("TEMPCLOSE direct=$directOk timed=$timedOk tempTimer=$tempTimerOk ok=$tempCloseOk")
+                println("HIDECASE direct=$directOk timed=$timedOk tempTimer=$tempTimerOk ok=$tempCloseOk")
                 runCatching { FloatNow.hide() }
                 Prefs.setFloatTempHidden(ctx, false)
                 Prefs.setFloatHideUntil(ctx, 0L)

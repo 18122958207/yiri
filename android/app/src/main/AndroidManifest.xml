@@ -64,6 +64,9 @@
         <receiver
             android:name=".AlarmReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".FloatRestoreReceiver"
+            android:exported="false" />
 
         <!-- 屏幕控制（原自律锁）：从一日设置里进入的四个页签 + 编辑/选择/权限页 -->
         <activity

@@ -1,5 +1,8 @@
 package com.yiri.days
 
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
@@ -169,9 +172,48 @@ object FloatNow {
     /** 定时关闭到点后自动恢复 */
     private val restoreRunnable = Runnable {
         val c = appCtx ?: return@Runnable
+        restoreAfterHide(c)
+    }
+
+    internal const val ACTION_FLOAT_RESTORE = "com.yiri.days.action.FLOAT_RESTORE"
+
+    /** 定时隐藏到点后恢复显示（Alarm 与进程内定时都会调用） */
+    fun restoreAfterHide(c: Context) {
+        appCtx = c.applicationContext
         Prefs.setFloatHideUntil(c, 0L)
-        val st = store
-        if (st != null) sync(c, st)
+        cancelRestoreAlarm(c)
+        if (!Prefs.floatOn(c) || Prefs.floatTempHidden(c)) return
+        val st = store ?: runCatching { Store.of(c) }.getOrNull() ?: return
+        store = st
+        sync(c, st)
+        refresh()
+    }
+
+    private fun restoreIntent(c: Context): PendingIntent {
+        val i = Intent(c, FloatRestoreReceiver::class.java).setAction(ACTION_FLOAT_RESTORE)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getBroadcast(c, 0x46, i, flags)
+    }
+
+    private fun scheduleRestoreAlarm(c: Context, until: Long) {
+        runCatching {
+            val am = c.getSystemService(AlarmManager::class.java) ?: return
+            val pi = restoreIntent(c)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, until, pi)
+                } else {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, until, pi)
+                }
+            }.onFailure { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, until, pi) }
+        }
+    }
+
+    private fun cancelRestoreAlarm(c: Context) {
+        runCatching {
+            val am = c.getSystemService(AlarmManager::class.java) ?: return
+            am.cancel(restoreIntent(c))
+        }
     }
     private val ticker = object : Runnable {
         override fun run() {
@@ -361,6 +403,7 @@ object FloatNow {
     fun hide() {
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(restoreRunnable)
+        appCtx?.let { cancelRestoreAlarm(it) }
         val w = wm
         val r = root
         runCatching { if (w != null && r != null) w.removeViewImmediate(r) }
@@ -408,7 +451,7 @@ object FloatNow {
         Prefs.setFloatTempHidden(c, true)
         Prefs.setFloatHideUntil(c, 0L)
         hide()
-        runCatching { Toast.makeText(c, "悬浮窗已关闭", Toast.LENGTH_SHORT).show() }
+        runCatching { Toast.makeText(c, "悬浮窗已隐藏", Toast.LENGTH_SHORT).show() }
     }
 
     /** 定时关闭悬浮窗，到点自动恢复 */
@@ -419,14 +462,18 @@ object FloatNow {
         Prefs.setFloatHideUntil(c, until)
         hide()
         scheduleRestore(ms)
-        val txt = if (ms >= 3600_000L) "悬浮窗已关闭 1 小时" else "悬浮窗已关闭 30 分钟"
+        val txt = if (ms >= 3600_000L) "悬浮窗已隐藏 1 小时" else "悬浮窗已隐藏 30 分钟"
         runCatching { Toast.makeText(c, txt, Toast.LENGTH_SHORT).show() }
     }
 
     private fun scheduleRestore(ms: Long) {
+        val wait = ms.coerceAtLeast(1000L)
+        val c = appCtx
+        if (c != null) scheduleRestoreAlarm(c, System.currentTimeMillis() + wait)
         handler.removeCallbacks(restoreRunnable)
-        handler.postDelayed(restoreRunnable, ms.coerceAtLeast(1000L))
+        handler.postDelayed(restoreRunnable, wait)
     }
+
 
     fun styled() {
         if (shown) {
@@ -748,7 +795,7 @@ object FloatNow {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, (10 * d).toInt(), 0, 0)
         }
-        val closeWin = bigBtn("关悬浮窗", false) { showCloseMenu() }
+        val closeWin = bigBtn("隐藏悬浮窗", false) { showCloseMenu() }
         val tempTimer = bigBtn("⏱ 临时计时", false) { bigTempTimer() }
         bigTempBtn = tempTimer
         topBtns.addView(closeWin, lp(0))
@@ -1357,11 +1404,11 @@ object FloatNow {
     /** 大面板第一排「关悬浮窗」：选定时长或直接关闭 */
     private fun showCloseMenu() {
         showOverlayMenu(
-            "关悬浮窗",
+            "隐藏悬浮窗",
             listOf(
-                "关闭 30 分钟" to { hideFor(30 * 60_000L) },
-                "关闭 1 小时" to { hideFor(60 * 60_000L) },
-                "直接关闭" to { closeTemporarily() }
+                "隐藏 30 分钟" to { hideFor(30 * 60_000L) },
+                "隐藏 1 小时" to { hideFor(60 * 60_000L) },
+                "直接隐藏" to { closeTemporarily() }
             )
         )
     }
@@ -1534,5 +1581,13 @@ object FloatNow {
         )
         pill?.background = roundBg(ContextCompat.getColor(c, R.color.panel), 14f * d * scale)
         applyPillWidth()
+    }
+}
+
+/** 定时隐藏悬浮窗到点恢复 */
+class FloatRestoreReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != FloatNow.ACTION_FLOAT_RESTORE) return
+        runCatching { FloatNow.restoreAfterHide(context.applicationContext) }
     }
 }
