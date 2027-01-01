@@ -22,6 +22,7 @@ import java.net.URL
 import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 
 /**
  * 局域网同步：两台设备连同一个 WiFi（或一台开热点、另一台连），
@@ -80,6 +81,9 @@ object WifiSync {
 
     var onStatus: ((String) -> Unit)? = null
     var onMerged: ((String) -> Unit)? = null
+    /** 版本不兼容时回调（需要让用户看到「不能同步，请先更新」的明确提醒） */
+    var onBlocked: ((String) -> Unit)? = null
+    @Volatile private var lastCompatMsg: String? = null
 
     fun isRunning() = running
 
@@ -132,6 +136,7 @@ object WifiSync {
         val whenText = if (last == 0L) "还没同步过" else T.fmtTime(last)
         return when {
             portBusy -> "端口被占用"
+            lastCompatMsg != null -> "版本不兼容 · 需先更新后再同步"
             n == 0 -> "未发现对方 · 点这里扫描（$whenText）"
             else -> "在线 $n 台 · 上次 $whenText"
         }
@@ -143,6 +148,8 @@ object WifiSync {
         val manual = Prefs.lanPeer(c)
         val sb = StringBuilder()
         sb.append("本机地址：").append(ip).append("\n")
+        sb.append("本机版本：v").append(SyncCompat.APP_VERSION)
+            .append(" · 同步协议 v").append(SyncCompat.PROTOCOL_VERSION).append("\n")
         sb.append("配对码：").append(Prefs.pairCode(c)).append("\n")
         sb.append("已发现：").append(if (list.isEmpty()) "（还没有）" else list.joinToString("、"))
         if (manual.isNotBlank()) sb.append("\n手动地址：").append(manual)
@@ -232,6 +239,7 @@ object WifiSync {
                 var len = 0
                 var code = ""
                 var reqSince: Long? = null
+                val headers = HashMap<String, String>()
                 while (true) {
                     val h = readLine(inp) ?: break
                     if (h.isEmpty()) break
@@ -239,6 +247,7 @@ object WifiSync {
                     if (i <= 0) continue
                     val k = h.substring(0, i).trim().lowercase()
                     val v = h.substring(i + 1).trim()
+                    headers[k] = v
                     if (k == "content-length") len = v.toIntOrNull() ?: 0
                     if (k == "x-yiri-code") code = v
                     if (k == "x-yiri-since") reqSince = v.toLongOrNull()
@@ -251,11 +260,29 @@ object WifiSync {
 
                 when {
                     path.startsWith("/ping") -> respond(out, 200, "ok")
+                    path.startsWith("/version") -> respond(out, 200, SyncCompat.localMetaJson().toString())
                     path.startsWith("/sync") -> {
                         val text = String(body, Charsets.UTF_8)
+                        // 先核对同步版本 / 能力：不兼容就不合并、不回传数据，避免把两边的数据弄乱
+                        val headMeta = SyncCompat.metaFromHeaders(headers)
+                        val bodyMeta = if (text.isNotBlank() && text.trimStart().startsWith("{")) {
+                            runCatching { SyncCompat.metaFromJson(JSONObject(text)) }.getOrNull()
+                        } else null
+                        val peer = if (!headMeta.legacy) headMeta else (bodyMeta ?: SyncCompat.PeerMeta(legacy = true))
+                        val compat = SyncCompat.check(peer)
+                        if (!compat.ok) {
+                            lastCompatMsg = compat.message
+                            main.post {
+                                onStatus?.invoke(compat.message)
+                                onBlocked?.invoke(compat.message)
+                            }
+                            respond(out, 409, SyncCompat.errorJson(compat))
+                            return
+                        }
                         if (text.isNotBlank() && text.trimStart().startsWith("{")) {
                             val r = runCatching { st.mergeJson(text) }.getOrNull()
                             if (r != null) {
+                                lastCompatMsg = null
                                 lastSync = System.currentTimeMillis()
                                 Prefs.setLastSyncAt(c, lastSync)
                                 main.post { onMerged?.invoke(r) }
@@ -679,9 +706,19 @@ object WifiSync {
             return
         }
         var ok = 0
+        var versionFail = 0
+        var lastBlock = ""
         for (ip in targets) {
             var conn: HttpURLConnection? = null
             try {
+                // 先握手看版本：对方太旧或太新都直接拦住，连数据都不发过去
+                val peer = fetchPeerMeta(c, ip)
+                val compat = SyncCompat.check(peer)
+                if (!compat.ok) {
+                    versionFail++
+                    lastBlock = compat.message
+                    continue
+                }
                 conn = (URL("http://$ip:$HTTP_PORT/sync").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     doOutput = true
@@ -691,10 +728,22 @@ object WifiSync {
                     setRequestProperty("X-Yiri-Code", Prefs.pairCode(c))
                     // 告诉对方「我这边缺哪些」：0 = 我什么都没有，给我整库
                     setRequestProperty("X-Yiri-Since", since.toString())
+                    setRequestProperty("X-Yiri-App-Version", SyncCompat.APP_VERSION)
+                    setRequestProperty("X-Yiri-Sync-Version", SyncCompat.PROTOCOL_VERSION.toString())
+                    setRequestProperty("X-Yiri-Sync-Min", SyncCompat.MIN_PEER_VERSION.toString())
+                    setRequestProperty("X-Yiri-Sync-Features", SyncCompat.FEATURES.joinToString(","))
+                    setRequestProperty("X-Yiri-Sync-Requires", SyncCompat.REQUIRES.joinToString(","))
                 }
                 conn.outputStream.use { it.write(mine.toByteArray(Charsets.UTF_8)) }
-                if (conn.responseCode == 200) {
+                val code = conn.responseCode
+                if (code == 200) {
                     val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val err = SyncCompat.errorMessageOf(text)
+                    if (err != null) {
+                        versionFail++
+                        lastBlock = err
+                        continue
+                    }
                     if (text.isNotBlank() && text.trimStart().startsWith("{")) {
                         val r = st.mergeJson(text)
                         ok++
@@ -708,20 +757,63 @@ object WifiSync {
                         if (fullThisRound) Prefs.setLastFullSync(c, lastSync)
                         main.post { onMerged?.invoke(r) }
                     }
+                } else if (code == 409 || code == 426) {
+                    val text = runCatching {
+                        conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                    }.getOrDefault("")
+                    versionFail++
+                    lastBlock = SyncCompat.errorMessageOf(text) ?: "版本不兼容，请先更新后再同步"
                 }
+            } catch (e: SyncCompat.VersionBlockedException) {
+                versionFail++
+                lastBlock = e.message ?: "版本不兼容，请先更新后再同步"
+            } catch (e: java.net.SocketTimeoutException) {
+                // 这一台不通就跳过
             } catch (e: Exception) {
                 // 这一台不通就跳过
             } finally {
                 runCatching { conn?.disconnect() }
             }
         }
-        emit(
-            when {
-                ok > 0 -> "已同步（$ok 台）"
-                targets.isNotEmpty() -> "找到 " + targets.size + " 台但连不上，检查是否同一网络"
-                else -> "还没发现对方"
+        if (versionFail > 0 && lastBlock.isNotBlank()) {
+            lastCompatMsg = lastBlock
+            emit(lastBlock)
+            main.post { onBlocked?.invoke(lastBlock) }
+            if (ok == 0) return
+            emit("已同步（$ok 台）；另有 $versionFail 台版本不兼容，需先更新后才能同步")
+        } else if (ok > 0) {
+            lastCompatMsg = null
+            emit("已同步（$ok 台）")
+        } else {
+            emit(
+                when {
+                    targets.isNotEmpty() -> "找到 " + targets.size + " 台但连不上，检查是否同一网络"
+                    else -> "还没发现对方"
+                }
+            )
+        }
+    }
+
+    /** 握手：GET /version 取对方的版本与同步能力；老版本没有该端点（404）按旧协议 1 处理 */
+    private fun fetchPeerMeta(c: Context, ip: String): SyncCompat.PeerMeta {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("http://$ip:$HTTP_PORT/version").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 3_000
+                readTimeout = 3_000
+                setRequestProperty("X-Yiri-Code", Prefs.pairCode(c))
             }
-        )
+            val sc = conn.responseCode
+            if (sc == 404) return SyncCompat.PeerMeta(legacy = true)
+            if (sc == 403) throw SecurityException("配对码不一致")
+            if (sc != 200) throw java.io.IOException("version http $sc")
+            val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val root = JSONObject(text)
+            return SyncCompat.metaFromJson(root)
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
     }
 
     /**

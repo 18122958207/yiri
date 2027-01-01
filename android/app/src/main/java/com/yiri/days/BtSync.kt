@@ -43,6 +43,7 @@ object BtSync {
     private var storeRef: Store? = null
     private var statusCb: ((String) -> Unit)? = null
     private var doneCb: ((String) -> Unit)? = null
+    @Volatile private var lastFailureMsg: String? = null
 
     fun adapter(): BluetoothAdapter? = try {
         BluetoothAdapter.getDefaultAdapter()
@@ -183,7 +184,23 @@ object BtSync {
         writeFrame(out, "OK")
 
         val text = readFrame(inp) ?: return
-        val result = store.mergeJson(text)
+        // 合并前先核对同步版本 / 能力：不兼容就不写库、不回传，避免数据弄乱
+        val compat = SyncCompat.checkText(text)
+        if (!compat.ok) {
+            writeFrame(out, SyncCompat.errorJson(compat))
+            main.post {
+                onStatus(compat.message)
+                onDone(compat.message, false)
+            }
+            return
+        }
+        val result = try {
+            store.mergeJson(text)
+        } catch (e: SyncCompat.VersionBlockedException) {
+            writeFrame(out, SyncCompat.errorJson(SyncCompat.Result(false, e.message ?: "版本不兼容，请先更新后再同步", "self")))
+            main.post { onStatus(e.message ?: "版本不兼容，请先更新后再同步") }
+            return
+        }
         writeFrame(out, store.exportJsonString())
 
         try {
@@ -206,7 +223,9 @@ object BtSync {
         val t = Thread {
             val ok = doConnect(store, device, onStatus, onDone, remember = true)
             if (!ok) {
-                main.post { onDone("连接失败：请确认两台配对码一致，且另一台开着本页", false) }
+                val msg = lastFailureMsg ?: "连接失败：请确认两台配对码一致，且另一台开着本页"
+                lastFailureMsg = null
+                main.post { onDone(msg, false) }
             }
         }
         t.isDaemon = true
@@ -222,6 +241,7 @@ object BtSync {
         remember: Boolean
     ): Boolean {
         val ctx = ctxRef ?: store.ctx
+        lastFailureMsg = null
         return try {
             val socket = device.createRfcommSocketToServiceRecord(SERVICE)
             socket.use { s ->
@@ -239,7 +259,20 @@ object BtSync {
                 }
                 writeFrame(out, store.exportJsonString())
                 val merged = readFrame(inp) ?: return false
-                val result = store.mergeJson(merged)
+                val err = SyncCompat.errorMessageOf(merged)
+                if (err != null) {
+                    lastFailureMsg = err
+                    main.post { onStatus(err) }
+                    return false
+                }
+                val result = try {
+                    store.mergeJson(merged)
+                } catch (e: SyncCompat.VersionBlockedException) {
+                    val msg = e.message ?: "版本不兼容，请先更新后再同步"
+                    lastFailureMsg = msg
+                    main.post { onStatus(msg) }
+                    return false
+                }
                 if (remember) {
                     try {
                         Prefs.setPeerAddr(ctx, s.remoteDevice.address)
@@ -318,7 +351,9 @@ object BtSync {
                     { m -> statusCb?.invoke(m) },
                     { m, ok ->
                         doneCb?.invoke(m)
-                        if (!ok) statusCb?.invoke("暂时连不上对方，稍后自动重试")
+                        if (!ok) statusCb?.invoke(
+                            if (m.startsWith("版本不兼容")) m else "暂时连不上对方，稍后自动重试"
+                        )
                     },
                     remember = false
                 )

@@ -50,6 +50,8 @@ class MainActivity : AppCompatActivity() {
     internal var btStatusView: TextView? = null
     internal var lanStatusView: TextView? = null
     internal var btPending: (() -> Unit)? = null
+    internal var lastSyncBlockMsg: String = ""
+    internal var lastSyncBlockAt: Long = 0L
     internal lateinit var adapter: TodoAdapter
     /** 左下「今日待办」用的列表适配器：和自由区同一套交互（点/长按/计时/完成/拖动） */
     internal lateinit var todayAdapter: TodoAdapter
@@ -894,6 +896,7 @@ class MainActivity : AppCompatActivity() {
     internal fun startLanSync() {
         if (!Prefs.lanSync(this)) return
         WifiSync.onStatus = { msg -> runOnUiThread { setLanStatus(msg) } }
+        WifiSync.onBlocked = { msg -> runOnUiThread { notifySyncBlocked(msg) } }
         WifiSync.onMerged = { msg ->
             runOnUiThread {
                 setLanStatus(msg)

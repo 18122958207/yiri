@@ -1825,6 +1825,8 @@ class Store private constructor(appCtx: Context) {
         val root = JSONObject()
         root.put("app", "一日")
         root.put("schema", Db.VERSION)
+        // 同步版本 / 能力：另一端合并前先核对，避免旧版把不认识的新数据当成空白或覆盖掉
+        SyncCompat.applyMeta(root)
         root.put("exported_at", System.currentTimeMillis())
         root.put("since", since)
         val wTask = if (since > 0L) " WHERE IFNULL(updated_ms,0) > $since" else ""
@@ -2065,6 +2067,9 @@ class Store private constructor(appCtx: Context) {
      */
     fun mergeJson(text: String): String {
         val root = JSONObject(text)
+        // 凡是走「同步合并」的数据，先核对同步协议 / 能力；不兼容直接拦住，不写库
+        val compat = SyncCompat.checkJson(root)
+        if (!compat.ok) throw SyncCompat.VersionBlockedException(compat.message)
         val uuidToId = HashMap<String, Long>()
         read.rawQuery("SELECT _id, uuid FROM tasks", null).use { c ->
             while (c.moveToNext()) uuidToId[c.getString(1) ?: ""] = c.getLong(0)

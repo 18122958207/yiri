@@ -25,8 +25,9 @@ class OverdueTest {
         val now = System.currentTimeMillis()
         val today = T.dayStart(now)
         val future = now + 3_600_000L
-        val past = now - 2 * 3_600_000L
-        check(past >= today) { "test time too close to day start" }
+        // 零点刚过时 now-2h 会落到昨天；保证「已过开始时间且仍属于今天」即可
+        val past = maxOf(today + 1, now - 2 * 3_600_000L)
+        check(past >= today && past < now) { "test time invalid: past=$past today=$today now=$now" }
 
         // 1) 普通任务：不自动进待办
         val normal = store.addTask("普通任务", null, 1, future, 30, quad = 3)
@@ -45,7 +46,9 @@ class OverdueTest {
         val inst = store.ensureInstance(store.getTask(body)!!, today, future, 0)
         moveToPast(store, inst, past, today)
 
-        val n = store.ensureOverdue(now)
+        // 零点刚过时今天内还没有「已结束 30 分钟以上」的时段；把检查时刻顺延到这些任务都结束之后
+        val checkNow = maxOf(now, past + 65 * 60_000L)
+        val n = store.ensureOverdue(checkNow)
         check(n == 3) { "应只生成 3 条逾期待办，实际 $n" }
         val copies = store.allTasks().filter { it.flag == 1 && it.srcId > 0 }
         val titles = copies.map { it.title }.toSet()

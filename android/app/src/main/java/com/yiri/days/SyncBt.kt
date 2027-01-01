@@ -34,6 +34,24 @@ internal fun MainActivity.setBtStatus(msg: String) {
         btStatusView?.text = msg
     }
 
+/** 同步版本不兼容：状态栏、Toast 和弹窗都提醒「不能同步，需先更新」，同一提示 10 分钟内不重复弹窗 */
+internal fun MainActivity.notifySyncBlocked(msg: String) {
+    setLanStatus(msg)
+    setBtStatus(msg)
+    val now = System.currentTimeMillis()
+    if (msg == lastSyncBlockMsg && now - lastSyncBlockAt < 10 * 60_000L) return
+    lastSyncBlockMsg = msg
+    lastSyncBlockAt = now
+    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    if (!isFinishing && !isDestroyed) {
+        AlertDialog.Builder(this)
+            .setTitle("无法同步 · 请先更新版本")
+            .setMessage(msg)
+            .setPositiveButton("知道了", null)
+            .show()
+    }
+}
+
 internal fun MainActivity.askEnableBt() {
         val a = BtSync.adapter()
         if (a == null) {
@@ -151,12 +169,20 @@ internal fun MainActivity.startAutoSync() {
             return
         }
         BtSync.startAuto(this, store,
-            onStatus = { msg -> setBtStatus(msg) },
+            onStatus = { msg ->
+                setBtStatus(msg)
+                if (msg.startsWith("版本不兼容")) {
+                    runOnUiThread { notifySyncBlocked(msg) }
+                }
+            },
             onDone = { msg ->
                 setBtStatus(msg)
                 refresh()
                 syncTimerFloat()
                 if (page == Page.SETTINGS) safeBuildSettings()
+                if (msg.startsWith("版本不兼容")) {
+                    runOnUiThread { notifySyncBlocked(msg) }
+                }
             })
     }
 
