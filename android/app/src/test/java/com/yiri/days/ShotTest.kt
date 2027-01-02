@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.40.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.40.1")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -858,9 +858,18 @@ class ShotTest {
             val composePicOk = compPicTexts.contains("取消") && compPicTexts.contains("发表") &&
                 compPicTexts.contains("＋") && countImages(da.window.decorView) >= 1
             shotScreen(da.window.decorView, "24-日记-发表-带图")
+            fun clickText(v: View, label: String): Boolean {
+                if (v is android.widget.TextView && v.text.toString() == label) { v.performClick(); return true }
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) if (clickText(v.getChildAt(i), label)) return true
+                return false
+            }
+            clickText(da.window.decorView, "发表")
+            idle(1)
+            val savedAfter = DiaryStore(ctx).list().first { it.title == "时间轴标题一" }
+            val savePicOk = savedAfter.images.size == 1 && countImages(da.window.decorView) >= 1
             da.finish()
-            diaryOk = setup0 && setOk && wrong && right && added && upd && updated && del && deleted && lockOk && timelineOk && composeOk && composePicOk
-            println("DIARY setup=$setup0 set=$setOk wrong=$wrong right=$right add=$added upd=$updated del=$deleted lock=$lockOk timeline=$timelineOk compose=$composeOk composePic=$composePicOk ok=$diaryOk")
+            diaryOk = setup0 && setOk && wrong && right && added && upd && updated && del && deleted && lockOk && timelineOk && composeOk && composePicOk && savePicOk
+            println("DIARY setup=$setup0 set=$setOk wrong=$wrong right=$right add=$added upd=$updated del=$deleted lock=$lockOk timeline=$timelineOk compose=$composeOk composePic=$composePicOk savePic=$savePicOk ok=$diaryOk")
         }.onFailure { println("DIARY FAIL $it") }
 
         // ---- 悬浮窗：同一时间多个任务都显示（纯逻辑 + 实渲染卡片） ----

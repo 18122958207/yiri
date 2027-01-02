@@ -417,11 +417,18 @@ class DiaryActivity : AppCompatActivity() {
         fun publish() {
             val t = titleEt.text.toString().trim()
             val c = bodyEt.text.toString().trim()
-            if (t.isEmpty() && c.isEmpty()) {
+            if (t.isEmpty() && c.isEmpty() && composeImages.isEmpty()) {
                 Toast.makeText(this, "写点什么吧", Toast.LENGTH_SHORT).show()
                 return
             }
-            if (entry == null) store.add(t, c) else store.update(entry.id, t, c)
+            val imgs = composeImages.toList()
+            val saved = if (entry == null) store.add(t, c, imgs) > 0 else store.update(entry.id, t, c, imgs)
+            if (!saved) {
+                Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show()
+                return
+            }
+            composeImages.clear()
+            composeGrid = null
             SyncRouter.request(this, Store.of(this))
             showList()
         }
@@ -599,6 +606,7 @@ class DiaryActivity : AppCompatActivity() {
                     isClickable = true
                     setOnClickListener {
                         composeImages.remove(uuid)
+                        if (uuid !in composeOriginalImages) store.discardMedia(listOf(uuid))
                         renderComposeGrid()
                     }
                 }
