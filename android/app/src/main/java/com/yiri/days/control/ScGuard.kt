@@ -38,11 +38,25 @@ class ScGuard : Service() {
         fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, ScGuard::class.java))
         }
+
+        /** 根据一条使用事件推进前台包名：切走/停止时清掉，避免退回桌面后仍被当成还在使用。 */
+        internal fun nextForeground(current: String, type: Int, pkg: String): String {
+            return when (type) {
+                android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND,
+                android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED -> pkg
+                android.app.usage.UsageEvents.Event.MOVE_TO_BACKGROUND,
+                android.app.usage.UsageEvents.Event.ACTIVITY_STOPPED -> if (pkg == current) "" else current
+                else -> current
+            }
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastTick = 0L
     private var lastPkg = ""
+    /** 最近一次确认的前台包名（包含桌面/其他未管控应用），用于增量读取使用事件 */
+    private var fgCache = ""
+    private var fgQueryAt = 0L
     private var lastMinute = -1
     private var overlay: LockOverlay? = null
     private var ask: AskOverlay? = null
@@ -74,6 +88,7 @@ class ScGuard : Service() {
                     lastTick = now
                     if (off > 0) {
                         try {
+                            ScStore.rollover(now)
                             refillRest(off, now)
                             expireLocks(now)
                             updateNotification(now)
@@ -164,9 +179,9 @@ class ScGuard : Service() {
         }
 
         val pkg = foregroundPackage()
+        foreground = pkg
         if (pkg.isNotEmpty()) {
             currentPkg = pkg
-            foreground = pkg
         }
         val counting = pkg.isNotEmpty() && !ScApps.hardAllowed(this, pkg)
 
@@ -178,6 +193,7 @@ class ScGuard : Service() {
             accumulate(pkg, dt / 1000, raw, now)
         } else {
             // 切到白名单/桌面等不受管控的界面：同样按离开时间回充
+            if (pkg != lastPkg) lastPkg = pkg
             refillRest(raw, now)
             ScStore.resetAskFlags("")
         }
@@ -197,26 +213,24 @@ class ScGuard : Service() {
         try {
             val usm = getSystemService(Context.USAGE_STATS_SERVICE) as android.app.usage.UsageStatsManager
             val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 60_000, now)
-            var pkg = ""
-            var ts = 0L
+            val from = when {
+                fgQueryAt <= 0L -> now - 24 * 60 * 60_000L
+                now - fgQueryAt > 30 * 60_000L -> now - 24 * 60 * 60_000L
+                else -> fgQueryAt - 10_000L
+            }
+            val events = usm.queryEvents(from, now)
+            var pkg = fgCache
             val e = android.app.usage.UsageEvents.Event()
             while (events.hasNextEvent()) {
                 events.getNextEvent(e)
-                val type = e.eventType
-                if (type == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND ||
-                    type == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED
-                ) {
-                    if (e.timeStamp >= ts) {
-                        ts = e.timeStamp
-                        pkg = e.packageName ?: ""
-                    }
-                }
+                pkg = nextForeground(pkg, e.eventType, e.packageName ?: "")
             }
-            if (pkg.isNotEmpty()) return pkg
+            fgCache = pkg
+            fgQueryAt = now
+            return pkg
         } catch (e: Exception) {
         }
-        return lastPkg
+        return fgCache
     }
 
     /** 打开次数：前台应用变化时记一次，只统计受管控的应用。 */
