@@ -331,6 +331,7 @@ object FloatNow {
     // ---------- 创建 ----------
 
     fun show(c: Context) {
+        ThemeKit.sync(c)
         appCtx = c.applicationContext
         if (Prefs.floatTempHidden(c)) return
         val until = Prefs.floatHideUntil(c)
@@ -517,7 +518,7 @@ object FloatNow {
     private fun buildCard(c: Context, d: Float) {
         card = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundBg(ContextCompat.getColor(c, R.color.panel), 16f * d)
+            background = roundBg(ThemeKit.color(c, R.color.panel), 16f * d)
             setPadding((12 * d).toInt(), (8 * d).toInt(), (10 * d).toInt(), (9 * d).toInt())
         }
         val topRow = LinearLayout(c).apply {
@@ -527,7 +528,7 @@ object FloatNow {
         tagView = TextView(c).apply {
             text = TAG_NOW
             textSize = 10f
-            setTextColor(ContextCompat.getColor(c, R.color.primary))
+            setTextColor(ThemeKit.color(c, R.color.primary))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         topRow.addView(tagView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -546,7 +547,7 @@ object FloatNow {
 
         titleView = TextView(c).apply {
             textSize = 15f
-            setTextColor(ContextCompat.getColor(c, R.color.text))
+            setTextColor(ThemeKit.color(c, R.color.text))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             maxLines = 5
             ellipsize = TextUtils.TruncateAt.END
@@ -554,7 +555,7 @@ object FloatNow {
         }
         subView = TextView(c).apply {
             textSize = 11f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setTextColor(ThemeKit.color(c, R.color.textDim))
             maxLines = 2
         }
         card!!.addView(titleView)
@@ -583,13 +584,13 @@ object FloatNow {
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(ContextCompat.getColor(c, R.color.primary))
+            setTextColor(ThemeKit.color(c, R.color.primary))
         }
         pillNow = TextView(c).apply {
             textSize = 10f
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(ContextCompat.getColor(c, R.color.text))
+            setTextColor(ThemeKit.color(c, R.color.text))
             setPadding(0, (2 * d).toInt(), 0, 0)
             visibility = View.GONE
         }
@@ -598,13 +599,13 @@ object FloatNow {
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(ContextCompat.getColor(c, R.color.primary))
+            setTextColor(ThemeKit.color(c, R.color.primary))
             setPadding(0, (2 * d).toInt(), 0, 0)
             visibility = View.GONE
         }
         pill = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundBg(ContextCompat.getColor(c, R.color.panel), 14f * d)
+            background = roundBg(ThemeKit.color(c, R.color.panel), 14f * d)
             setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
             visibility = View.GONE
             addView(pillMain, LinearLayout.LayoutParams(
@@ -661,7 +662,7 @@ object FloatNow {
         val boxW = (screenW * 0.82f).toInt().coerceAtLeast((280 * d).toInt())
         big = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundBg(ContextCompat.getColor(c, R.color.panel), 20f * d)
+            background = roundBg(ThemeKit.color(c, R.color.panel), 20f * d)
             setPadding((16 * d).toInt(), (14 * d).toInt(), (16 * d).toInt(), (14 * d).toInt())
             minimumHeight = (screenH * 0.5f).toInt()
             visibility = View.GONE
@@ -674,15 +675,15 @@ object FloatNow {
         bigTag = TextView(c).apply {
             text = TAG_NOW
             textSize = 11f
-            setTextColor(ContextCompat.getColor(c, R.color.primary))
+            setTextColor(ThemeKit.color(c, R.color.primary))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         val shrink = TextView(c).apply {
             text = "⌄"
             textSize = 20f
             gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            background = roundBg(0xFFEDEFF3.toInt(), 21f * d)
+            setTextColor(ThemeKit.color(c, R.color.textDim))
+            background = roundBg(if (ThemeKit.isNavy()) ThemeKit.color(c, R.color.panel2) else 0xFFEDEFF3.toInt(), 21f * d)
             layoutParams = LinearLayout.LayoutParams((38 * d).toInt(), (38 * d).toInt()).apply {
                 marginEnd = (6 * d).toInt()
             }
@@ -692,8 +693,8 @@ object FloatNow {
             text = "×"
             textSize = 20f
             gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            background = roundBg(0xFFEDEFF3.toInt(), 21f * d)
+            setTextColor(ThemeKit.color(c, R.color.textDim))
+            background = roundBg(if (ThemeKit.isNavy()) ThemeKit.color(c, R.color.panel2) else 0xFFEDEFF3.toInt(), 21f * d)
             layoutParams = LinearLayout.LayoutParams((38 * d).toInt(), (38 * d).toInt())
             setOnClickListener { toPill() }
         }
@@ -704,7 +705,7 @@ object FloatNow {
 
         bigTitle = TextView(c).apply {
             textSize = 19f
-            setTextColor(ContextCompat.getColor(c, R.color.text))
+            setTextColor(ThemeKit.color(c, R.color.text))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             maxLines = 5
             ellipsize = TextUtils.TruncateAt.END
@@ -714,7 +715,7 @@ object FloatNow {
 
         bigSub = TextView(c).apply {
             textSize = 11.5f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setTextColor(ThemeKit.color(c, R.color.textDim))
             maxLines = 2
             setPadding(0, (2 * d).toInt(), 0, 0)
         }
@@ -744,13 +745,13 @@ object FloatNow {
 
         bigStat = TextView(c).apply {
             textSize = 10.5f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setTextColor(ThemeKit.color(c, R.color.textDim))
             setPadding(0, (8 * d).toInt(), 0, 0)
         }
         big!!.addView(bigStat)
 
         val line = View(c).apply {
-            setBackgroundColor(0x14000000)
+            setBackgroundColor(if (ThemeKit.isNavy()) ThemeKit.color(c, R.color.line) else 0x14000000)
         }
         big!!.addView(line, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, (1 * d).toInt().coerceAtLeast(1)
@@ -778,13 +779,13 @@ object FloatNow {
                 ellipsize = TextUtils.TruncateAt.END
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setTextColor(
-                    ContextCompat.getColor(
+                    ThemeKit.color(
                         c,
                         if (primary) android.R.color.white else R.color.textDim
                     )
                 )
-                background = if (primary) solidBg(ContextCompat.getColor(c, R.color.primary), 12f * d)
-                else roundBg(ContextCompat.getColor(c, R.color.panel), 12f * d)
+                background = if (primary) solidBg(ThemeKit.color(c, R.color.primary), 12f * d)
+                else roundBg(ThemeKit.color(c, R.color.panel), 12f * d)
                 setPadding((8 * d).toInt(), (9 * d).toInt(), (8 * d).toInt(), (9 * d).toInt())
                 setOnClickListener { onClick() }
             }
@@ -827,7 +828,7 @@ object FloatNow {
         }
         val tv = TextView(c).apply {
             textSize = if (large) 17f else 12.5f
-            setTextColor(ContextCompat.getColor(c, R.color.primary))
+            setTextColor(ThemeKit.color(c, R.color.primary))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -836,16 +837,16 @@ object FloatNow {
             text = "⏸"
             textSize = if (large) 13f else 12f
             gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(c, R.color.primary))
-            background = roundBg(0xFFF1F3F6.toInt(), 10f * d)
+            setTextColor(ThemeKit.color(c, R.color.primary))
+            background = roundBg(if (ThemeKit.isNavy()) ThemeKit.color(c, R.color.panel2) else 0xFFF1F3F6.toInt(), 10f * d)
             setPadding(((if (large) 6 else 9) * d).toInt(), (3 * d).toInt(), ((if (large) 6 else 9) * d).toInt(), (3 * d).toInt())
         }
         val stop = TextView(c).apply {
             text = "■"
             textSize = if (large) 13f else 12f
             gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            background = roundBg(0xFFF1F3F6.toInt(), 10f * d)
+            setTextColor(ThemeKit.color(c, R.color.textDim))
+            background = roundBg(if (ThemeKit.isNavy()) ThemeKit.color(c, R.color.panel2) else 0xFFF1F3F6.toInt(), 10f * d)
             setPadding(((if (large) 6 else 9) * d).toInt(), (3 * d).toInt(), ((if (large) 6 else 9) * d).toInt(), (3 * d).toInt())
         }
         row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1353,7 +1354,7 @@ object FloatNow {
         val c = appCtx ?: return
         val now = System.currentTimeMillis()
         val line = runCatching { ScFloat.status(c, now) }.getOrNull()
-        val color = ContextCompat.getColor(c, if (line?.alert == true) R.color.warn else R.color.primary)
+        val color = ThemeKit.color(c, if (line?.alert == true) R.color.warn else R.color.primary)
         val full = line?.text
         scView?.let {
             if (line == null) {
@@ -1415,6 +1416,7 @@ object FloatNow {
 
     private fun showOverlayMenu(title: String, items: List<Pair<String, () -> Unit>>) {
         val c = appCtx ?: return
+        ThemeKit.sync(c)
         val w = wm ?: return
         if (scPanel != null) return
         val d = c.resources.displayMetrics.density
@@ -1426,21 +1428,21 @@ object FloatNow {
         }
         val cardBox = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundBg(0xFFFFFFFF.toInt(), 18f * d)
+            background = roundBg(if (ThemeKit.isNavy()) ThemeKit.color(c, R.color.panel) else 0xFFFFFFFF.toInt(), 18f * d)
             setPadding((18 * d).toInt(), (14 * d).toInt(), (18 * d).toInt(), (8 * d).toInt())
             setOnClickListener { }
         }
         cardBox.addView(TextView(c).apply {
             text = title
             textSize = 15f
-            setTextColor(0xFF17181A.toInt())
+            setTextColor(if (ThemeKit.isNavy()) ThemeKit.color(c, R.color.text) else 0xFF17181A.toInt())
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         items.forEach { (label, action) ->
             cardBox.addView(TextView(c).apply {
                 text = label
                 textSize = 14f
-                setTextColor(0xFF17181A.toInt())
+                setTextColor(if (ThemeKit.isNavy()) ThemeKit.color(c, R.color.text) else 0xFF17181A.toInt())
                 setPadding(0, (11 * d).toInt(), 0, (11 * d).toInt())
                 setOnClickListener {
                     closeScPanel()
@@ -1490,7 +1492,7 @@ object FloatNow {
             val tv = TextView(c).apply {
                 text = "接下来没有安排"
                 textSize = 10.5f
-                setTextColor(ContextCompat.getColor(c, R.color.textDim))
+                setTextColor(ThemeKit.color(c, R.color.textDim))
             }
             box.addView(tv)
             return
@@ -1503,7 +1505,7 @@ object FloatNow {
             val tv = TextView(c).apply {
                 text = (if (i == 0) "${T.fmtTime(t.startMs!!)}  " else "        ") + t.title
                 textSize = 11f
-                setTextColor(ContextCompat.getColor(c, R.color.text))
+                setTextColor(ThemeKit.color(c, R.color.text))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(0, (2 * c.resources.displayMetrics.density).toInt(), 0, 0)
@@ -1514,7 +1516,7 @@ object FloatNow {
             box.addView(TextView(c).apply {
                 text = "        +${group.size - show.size} 项同时开始"
                 textSize = 10.5f
-                setTextColor(ContextCompat.getColor(c, R.color.textDim))
+                setTextColor(ThemeKit.color(c, R.color.textDim))
                 setPadding(0, (2 * c.resources.displayMetrics.density).toInt(), 0, 0)
             })
         }
@@ -1563,7 +1565,7 @@ object FloatNow {
                 (12 * d * scale).toInt(), (8 * d * scale).toInt(),
                 (10 * d * scale).toInt(), (9 * d * scale).toInt()
             )
-            it.background = roundBg(ContextCompat.getColor(c, R.color.panel), 16f * d * scale)
+            it.background = roundBg(ThemeKit.color(c, R.color.panel), 16f * d * scale)
         }
         tagView?.textSize = 10f * scale
         titleView?.textSize = 15f * scale
@@ -1579,7 +1581,7 @@ object FloatNow {
             (12 * d * scale).toInt(), (6 * d * scale).toInt(),
             (12 * d * scale).toInt(), (6 * d * scale).toInt()
         )
-        pill?.background = roundBg(ContextCompat.getColor(c, R.color.panel), 14f * d * scale)
+        pill?.background = roundBg(ThemeKit.color(c, R.color.panel), 14f * d * scale)
         applyPillWidth()
     }
 }

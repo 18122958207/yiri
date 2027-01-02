@@ -14,7 +14,7 @@
         android:layout_width="44dp"
         android:layout_height="wrap_content"
         android:textSize="12sp"
-        android:textColor="@color/textDim" />
+        android:textColor="?attr/tcTextDim" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -29,7 +29,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:textSize="13sp"
-            android:textColor="@color/text" />
+            android:textColor="?attr/tcText" />
 
         <TextView
             android:id="@+id/tvLabel"
@@ -39,7 +39,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:textSize="10sp"
-            android:textColor="@color/textDim" />
+            android:textColor="?attr/tcTextDim" />
     </LinearLayout>
 
     <TextView
@@ -50,7 +50,7 @@
         android:background="@drawable/bg_chip"
         android:text="改"
         android:textSize="11sp"
-        android:textColor="@color/text" />
+        android:textColor="?attr/tcText" />
 
     <TextView
         android:id="@+id/btnDel"
@@ -61,5 +61,5 @@
         android:background="@drawable/bg_chip"
         android:text="删"
         android:textSize="11sp"
-        android:textColor="@color/textDim" />
+        android:textColor="?attr/tcTextDim" />
 </LinearLayout>

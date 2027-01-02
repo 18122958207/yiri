@@ -38,7 +38,7 @@ object Prefs {
         sp(c).edit().putBoolean("copy_suffix", v).apply()
     }
 
-    fun accentColor(c: Context, index: Int = accentIndex(c)): Int = ContextCompat.getColor(
+    fun accentColor(c: Context, index: Int = accentIndex(c)): Int = ThemeKit.color(
         c,
         when (index) {
             1 -> R.color.accent1
@@ -319,7 +319,26 @@ object Prefs {
         sp(c).edit().putLong("last_sync", ms).apply()
     }
 
+
+    const val THEME_ORIGINAL = 0
+    const val THEME_NAVY = 1
+
+    fun themeIndex(c: Context): Int = sp(c).getInt("theme", THEME_NAVY)
+
+    fun setTheme(c: Context, v: Int) {
+        sp(c).edit().putInt("theme", v).apply()
+        ThemeKit.setNavy(v == THEME_NAVY)
+    }
+
+    fun themeLabel(c: Context): String = if (themeIndex(c) == THEME_NAVY) "深蓝夜航" else "原主题"
+
     fun applyNight(c: Context) {
+        if (themeIndex(c) == THEME_NAVY) {
+            ThemeKit.setNavy(true)
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            return
+        }
+        ThemeKit.setNavy(false)
         AppCompatDelegate.setDefaultNightMode(
             when (nightMode(c)) {
                 1 -> AppCompatDelegate.MODE_NIGHT_NO

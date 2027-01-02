@@ -170,7 +170,7 @@ class TimelineView @JvmOverloads constructor(
             invalidate()
         }
 
-    var accentColor: Int = ContextCompat.getColor(ctx, R.color.primary)
+    var accentColor: Int = ThemeKit.color(ctx, R.color.primary)
         set(v) {
             field = v
             invalidate()
@@ -235,36 +235,36 @@ class TimelineView @JvmOverloads constructor(
     private val gapBetweenLanes: Float = dp(3f)
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(ctx, R.color.line)
+        color = ThemeKit.color(ctx, R.color.line)
         strokeWidth = dp(1f)
     }
     private val halfPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(ctx, R.color.line)
+        color = ThemeKit.color(ctx, R.color.line)
         alpha = 90
         strokeWidth = dp(0.8f)
     }
     private val pastPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pastText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = dp(26f)
-        color = ContextCompat.getColor(ctx, R.color.textDim)
+        color = ThemeKit.color(ctx, R.color.textDim)
         alpha = 45
         isFakeBoldText = true
     }
     private val blockPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(ctx, R.color.textDim)
+        color = ThemeKit.color(ctx, R.color.textDim)
         textSize = dp(10f)
     }
     private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(ctx, R.color.text)
+        color = ThemeKit.color(ctx, R.color.text)
         textSize = dp(12.5f)
     }
     private val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(ctx, R.color.textDim)
+        color = ThemeKit.color(ctx, R.color.textDim)
         textSize = dp(9.5f)
     }
     private val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(ctx, R.color.now)
+        color = ThemeKit.color(ctx, R.color.now)
         strokeWidth = dp(1.4f)
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -329,7 +329,7 @@ class TimelineView @JvmOverloads constructor(
 
     init {
         touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-        ghostText.color = ContextCompat.getColor(ctx, R.color.text)
+        ghostText.color = ThemeKit.color(ctx, R.color.text)
         val sp = Prefs.dayColSplit(ctx)
         colSplit1 = sp[0]
         colSplit2 = sp[1]
@@ -509,7 +509,7 @@ class TimelineView @JvmOverloads constructor(
         // 已经过去的时间压暗
         if (pastLimitMin >= 0 && showNow) {
             val y = yOf(pastLimitMin.coerceIn(0, 1440))
-            pastPaint.color = ContextCompat.getColor(context, R.color.textDim)
+            pastPaint.color = ThemeKit.color(context, R.color.textDim)
             pastPaint.alpha = 16
             canvas.drawRect(left, padTop, right, y, pastPaint)
             if (y > padTop + dp(20f)) {
@@ -545,7 +545,7 @@ class TimelineView @JvmOverloads constructor(
         contentRx = if (usageColumn) trackL else contentR
         if (splitTracks || usageColumn) {
             // 中缝：浅色分隔线
-            halfPaint.color = ContextCompat.getColor(context, R.color.line)
+            halfPaint.color = ThemeKit.color(context, R.color.line)
             halfPaint.alpha = 150
             if (usageColumn) {
                 val x1 = left + inner * colSplit1
@@ -553,7 +553,7 @@ class TimelineView @JvmOverloads constructor(
                 canvas.drawLine(x1, padTop, x1, yOf(1440), halfPaint)
                 canvas.drawLine(x2, padTop, x2, yOf(1440), halfPaint)
                 // 分隔线上的小把手（告诉这里可以拖）
-                handlePaint.color = ContextCompat.getColor(context, R.color.textDim)
+                handlePaint.color = ThemeKit.color(context, R.color.textDim)
                 handlePaint.alpha = 110
                 val midY = (padTop + yOf(1440)) / 2f
                 canvas.drawRoundRect(
@@ -606,7 +606,7 @@ class TimelineView @JvmOverloads constructor(
 
         if (showNow) {
             val y = yOf(T.minutesOf(System.currentTimeMillis()))
-            nowPaint.color = ContextCompat.getColor(context, R.color.now)
+            nowPaint.color = ThemeKit.color(context, R.color.now)
             canvas.drawLine(left, y, right, y, nowPaint)
             canvas.drawCircle(left, y, dp(3f), nowPaint)
         }
@@ -615,11 +615,18 @@ class TimelineView @JvmOverloads constructor(
     }
 
     /** 文字用的同色（加深一点，白底上看得清） */
-    private fun inkOf(c: Int): Int = Color.rgb(
-        (Color.red(c) * 0.66f).toInt().coerceIn(0, 255),
-        (Color.green(c) * 0.66f).toInt().coerceIn(0, 255),
-        (Color.blue(c) * 0.66f).toInt().coerceIn(0, 255)
-    )
+    private fun inkOf(c: Int): Int {
+        if (ThemeKit.isNavy()) return Color.rgb(
+            (Color.red(c) + (255 - Color.red(c)) * 0.35f).toInt().coerceIn(0, 255),
+            (Color.green(c) + (255 - Color.green(c)) * 0.35f).toInt().coerceIn(0, 255),
+            (Color.blue(c) + (255 - Color.blue(c)) * 0.35f).toInt().coerceIn(0, 255)
+        )
+        return Color.rgb(
+            (Color.red(c) * 0.66f).toInt().coerceIn(0, 255),
+            (Color.green(c) * 0.66f).toInt().coerceIn(0, 255),
+            (Color.blue(c) * 0.66f).toInt().coerceIn(0, 255)
+        )
+    }
 
     /**
      * 第三列：软件使用。按记录（专注时段那种）的样式画：
@@ -673,7 +680,7 @@ class TimelineView @JvmOverloads constructor(
             canvas.drawText(txt, rect.left + dp(7f), ty, subPaint)
             canvas.restore()
             subPaint.textSize = old
-            subPaint.color = ContextCompat.getColor(context, R.color.textDim)
+            subPaint.color = ThemeKit.color(context, R.color.textDim)
         }
     }
 
@@ -743,9 +750,9 @@ class TimelineView @JvmOverloads constructor(
             if (rect.width() < dp(76f)) subPaint.textSize = dp(9.5f)
             canvas.save()
             canvas.clipRect(rect.left + dp(1f), rect.top, rect.right - dp(2f), rect.bottom + dp(2f))
-            subPaint.color = ContextCompat.getColor(context, R.color.text)
+            subPaint.color = ThemeKit.color(context, R.color.text)
             canvas.drawText(t.label, rect.left + dp(9f), ty, subPaint)
-            subPaint.color = ContextCompat.getColor(context, R.color.textDim)
+            subPaint.color = ThemeKit.color(context, R.color.textDim)
             canvas.restore()
             subPaint.textSize = old
         }
@@ -801,13 +808,13 @@ class TimelineView @JvmOverloads constructor(
             if (rect.width() < dp(76f)) subPaint.textSize = dp(9.5f)
             canvas.save()
             canvas.clipRect(rect.left + dp(1f), rect.top, rect.right - dp(2f), rect.bottom + dp(2f))
-            subPaint.color = ContextCompat.getColor(context, R.color.doneGreen)
+            subPaint.color = ThemeKit.color(context, R.color.doneGreen)
             // 分成多列时列会很窄：只留「时:分」，任务名放不下就别硬塞
             val txt = if (rect.width() < dp(96f)) {
                 t.label.removePrefix("✓ ").trim().take(5)
             } else t.label
             canvas.drawText(txt, rect.left + dp(7f), ty, subPaint)
-            subPaint.color = ContextCompat.getColor(context, R.color.textDim)
+            subPaint.color = ThemeKit.color(context, R.color.textDim)
             canvas.restore()
             subPaint.textSize = old
         }
@@ -816,7 +823,7 @@ class TimelineView @JvmOverloads constructor(
     private fun drawBlock(canvas: Canvas, lay: Lay) {
         val b = lay.block
         val rect = lay.rect
-        blockPaint.color = if (b.done) ContextCompat.getColor(context, R.color.done) else b.color
+        blockPaint.color = if (b.done) ThemeKit.color(context, R.color.done) else b.color
         blockPaint.alpha = 44
         canvas.drawRoundRect(rect, dp(5f), dp(5f), blockPaint)
 
@@ -847,7 +854,7 @@ class TimelineView @JvmOverloads constructor(
         if (b.done) {
             val ly = rect.top + dp(10f)
             val p = Paint(blockPaint).apply {
-                color = ContextCompat.getColor(context, R.color.textDim)
+                color = ThemeKit.color(context, R.color.textDim)
                 strokeWidth = dp(1f)
             }
             canvas.drawLine(textLeft, ly, min(rect.right - dp(6f), textLeft + titlePaint.measureText(text)), ly, p)

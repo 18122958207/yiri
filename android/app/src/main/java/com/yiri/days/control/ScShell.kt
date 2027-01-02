@@ -1,5 +1,6 @@
 package com.yiri.days.control
 
+import com.yiri.days.ThemeKit
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -25,6 +26,7 @@ class ScShell : AppCompatActivity() {
     private val glyphs = arrayOf("⏱", "🌙", "▤", "⚙")
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        ThemeKit.applySc(this)
         super.onCreate(savedInstanceState)
         ScStore.init(this)
         ScUsage.init(this)
@@ -40,7 +42,7 @@ class ScShell : AppCompatActivity() {
 
         nav = LinearLayout(this)
         nav.orientation = LinearLayout.HORIZONTAL
-        nav.setBackgroundColor(Color.WHITE)
+        nav.setBackgroundColor(C.card)
         nav.setPadding(0, dp(6f), 0, dp(6f))
         root.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -143,7 +145,7 @@ fun appIcon(a: Context, pkg: String, size: Float = 30f): View {
     }
     val box = LinearLayout(a)
     box.gravity = Gravity.CENTER
-    box.background = V.round(Color.parseColor("#E9EDF6"), 10f, a)
+    box.background = V.round(C.soft, 10f, a)
     val t = V.text(a, ScApps.label(a, pkg).take(1), 13f, C.muted, true)
     t.gravity = Gravity.CENTER
     box.addView(t)

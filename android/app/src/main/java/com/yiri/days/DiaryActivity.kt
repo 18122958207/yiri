@@ -53,7 +53,7 @@ class DiaryActivity : AppCompatActivity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
-    private fun col(id: Int): Int = ContextCompat.getColor(this, id)
+    private fun col(id: Int): Int = ThemeKit.color(this, id)
 
     private fun round(color: Int, radius: Float): GradientDrawable = GradientDrawable().apply {
         setColor(color)
@@ -84,8 +84,9 @@ class DiaryActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         Prefs.applyNight(this)
+        ThemeKit.applyApp(this)
+        super.onCreate(savedInstanceState)
         store = DiaryStore(this)
         window.statusBarColor = col(R.color.bg)
         val root = LinearLayout(this).apply {

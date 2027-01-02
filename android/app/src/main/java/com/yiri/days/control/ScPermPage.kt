@@ -1,5 +1,6 @@
 package com.yiri.days.control
 
+import com.yiri.days.ThemeKit
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
@@ -11,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 class ScPermPage : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        ThemeKit.applySc(this)
         super.onCreate(savedInstanceState)
         val col = V.page(this, 30f)
         col.addView(V.header(this, "权限", null, { finish() }))

@@ -579,6 +579,139 @@
   .timer-pill .tp-time { color: #ffd479; font-weight: 800; font-variant-numeric: tabular-nums; }
   .timer-pill button { border: none; background: rgba(255, 255, 255, .13); color: #dfe6f1; width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; }
   .timer-pill button:hover { background: rgba(255, 255, 255, .24); color: #fff; }
+
+  /* ---------------- 深蓝夜航 ---------------- */
+  body.theme-navy {
+    --bg: #0A1020; --card: #111A2E; --text: #EAF0FF; --dim: #8293B0; --line: #22304A;
+    --green: #5AD7AA; --green-dark: #7FDDF8; --red: #FF7B7B; --amber: #FFB86B;
+    --accent: #4CC9F0; --accent-rgb: 76, 201, 240; color-scheme: dark;
+  }
+  body.theme-navy ::-webkit-scrollbar-thumb { background: #2A3A57; background-clip: padding-box; }
+  body.theme-navy .sidebar { background: #0D1527; border-right-color: #22304A; }
+  body.theme-navy .nav-item { color: #A9B8D4; }
+  body.theme-navy .nav-item:hover { background: #16223A; color: #EAF0FF; }
+  body.theme-navy .nav-item.active { background: rgba(76, 201, 240, .13); color: #4CC9F0; }
+  body.theme-navy .brand .logo { color: #07111F; box-shadow: 0 5px 14px rgba(76, 201, 240, .22); }
+  body.theme-navy .side-foot { color: #6F81A0; border-top-color: #22304A; }
+  body.theme-navy .side-foot b { color: #8293B0; }
+  body.theme-navy .btn { background: #1B2940; color: #CFE0FA; }
+  body.theme-navy .btn:hover { background: #243755; }
+  body.theme-navy .btn.ghost { background: transparent; border-color: #22304A; color: #B6C6E0; }
+  body.theme-navy .btn.ghost:hover { background: #16223A; }
+  body.theme-navy .btn.danger { background: #2A1822; color: #FF7B7B; }
+  body.theme-navy .btn.primary, body.theme-navy .ts-btn.primary, body.theme-navy .task-fab, body.theme-navy .rv-backfill-fab { background: var(--accent); color: #07111F; box-shadow: 0 5px 14px rgba(76, 201, 240, .22); }
+  body.theme-navy .card, body.theme-navy .task-group, body.theme-navy .todo-item, body.theme-navy .task-row,
+  body.theme-navy .task-done-group, body.theme-navy .search-box, body.theme-navy .st-month-card, body.theme-navy .st-list-card,
+  body.theme-navy .diary-card, body.theme-navy .modal, body.theme-navy .popup { background: #111A2E; border-color: #22304A; box-shadow: 0 2px 12px rgba(0, 0, 0, .18); }
+  body.theme-navy .todo-item:hover, body.theme-navy .note-card:hover { box-shadow: 0 3px 12px rgba(0, 0, 0, .28); }
+  body.theme-navy .todo-item { border-color: #1E2C45; }
+  body.theme-navy .todo-item.timer-on { border-color: rgba(90, 215, 170, .45); background: #12302E; }
+  body.theme-navy .todo-item.overdue { border-color: rgba(255, 123, 123, .4); background: #2A1822; }
+  body.theme-navy .todo-item.overdue .todo-title, body.theme-navy .todo-warn { color: #FF7B7B; }
+  body.theme-navy .drag-dots, body.theme-navy .todo-meta .dot { color: #4A5D7D; }
+  body.theme-navy .todo-parent { color: #A9B8D4; }
+  body.theme-navy .check { border-color: #2C3D58; background: #16223A; }
+  body.theme-navy .check:hover { border-color: #5AD7AA; background: #14302F; color: #5AD7AA; }
+  body.theme-navy .todo-chip { background: #1B2940; color: #8293B0; }
+  body.theme-navy .todo-chip.done { border-color: #22304A; background: #16223A; color: #8293B0; }
+  body.theme-navy .todo-chip.done:hover { background: #14302F; border-color: #2A6A5A; color: #5AD7AA; }
+  body.theme-navy .todo-sel-box { border-color: #2C3D58; background: #16223A; }
+  body.theme-navy .todo-sel-box.on { background: #4CC9F0; border-color: #4CC9F0; color: #07111F; }
+  body.theme-navy .todo-sel-bar { background: #132033; border-color: rgba(76, 201, 240, .28); }
+  body.theme-navy .todo-sel-bar .sel-info { color: #CFE0FA; }
+  body.theme-navy .qa-row { background: #172440; color: #CFE0FA; }
+  body.theme-navy .qa-row.child { background: #1B2947; color: #9AA6FF; }
+  body.theme-navy .tag-opt { border-color: #2A3E5E; background: #172440; color: #CFE0FA; }
+  body.theme-navy .tag-opt:hover { background: #1E2D49; }
+  body.theme-navy .tl-tab { background: #1B2940; color: #A9B8D4; }
+  body.theme-navy .tl-tab.active { background: rgba(76, 201, 240, .16); color: #4CC9F0; }
+  body.theme-navy .tl-block, body.theme-navy .wk-block, body.theme-navy .month-bar { color: #07111F; }
+  body.theme-navy .chip.green { background: #14302F; color: #5AD7AA; }
+  body.theme-navy .chip.amber { background: #2E2417; color: #FFB86B; }
+  body.theme-navy .icon-btn { color: #8293B0; }
+  body.theme-navy .icon-btn:hover { background: #1B2940; color: #EAF0FF; }
+  body.theme-navy .icon-btn.on { background: #14302F; color: #5AD7AA; }
+  body.theme-navy .task-group { border-color: #22304A; }
+  body.theme-navy .task-row + .task-row, body.theme-navy .task-done-group { border-top-color: #1E2C45; }
+  body.theme-navy .task-row:hover, body.theme-navy .task-done-group:hover, body.theme-navy .task-row:hover,
+  body.theme-navy .plan-list-row:hover, body.theme-navy .bf-item:hover { background: #16223A; }
+  body.theme-navy .task-row.pressing { background: #1B2A44; }
+  body.theme-navy .task-row.done .task-title { color: #8293B0; }
+  body.theme-navy .task-row.drag-child { background: #14302F; }
+  body.theme-navy .task-done-group .stack i { background: #2A3A57; border-color: #111A2E; }
+  body.theme-navy .task-done-group .stack i:nth-child(2) { background: #243651; }
+  body.theme-navy .task-done-group .stack i:nth-child(3) { background: #1E2F49; }
+  body.theme-navy .badge-mark { background: #14302F; color: #5AD7AA; }
+  body.theme-navy .mini-plus { background: #1B2940; }
+  body.theme-navy .plan-list-row { border-bottom-color: #1E2C45; }
+  body.theme-navy .plan-list-row:hover, body.theme-navy .bf-item:hover { background: #16223A; }
+  body.theme-navy .plan-stats { border-top-color: #1E2C45; color: #A9B8D4; }
+  body.theme-navy .pill-count { background: #1B2940; color: #A9B8D4; }
+  body.theme-navy .qa-tip, body.theme-navy .hint-note { color: #8293B0; }
+  body.theme-navy .wk-head { background: #111A2E; border-bottom-color: #1E2C45; }
+  body.theme-navy .wk-col { border-left-color: #1E2C45; }
+  body.theme-navy .wk-cell { border-top-color: #172440; }
+  body.theme-navy .month-grid { border-color: #22304A; }
+  body.theme-navy .month-cell { border-right-color: #22304A; border-bottom-color: #22304A; }
+  body.theme-navy .month-cell.other { background: #0D1527; }
+  body.theme-navy .rv-hour .line, body.theme-navy .rv-col, body.theme-navy .rv-col:last-child,
+  body.theme-navy .rv-week-col, body.theme-navy .rv-week-col:last-child, body.theme-navy .rv-wcol-line { border-color: #1E2C45; }
+  body.theme-navy .rv-wcell { border-top-color: #172440; }
+  body.theme-navy .rv-plan .s { color: #D5E2F7; }
+  body.theme-navy .rv-track, body.theme-navy .rv-wtrack { background: rgba(76, 201, 240, .32); color: #EAF0FF; }
+  body.theme-navy .rv-marker { color: #CFE0FA; }
+  body.theme-navy .rv-usage-empty { color: #6F81A0; }
+  body.theme-navy .st-card, body.theme-navy .ts-block, body.theme-navy .bf-item, body.theme-navy .week-row label { background: #16223A; border-color: #22304A; }
+  body.theme-navy .bf-item { color: #EAF0FF; }
+  body.theme-navy .st-nav button, body.theme-navy .rv-pill { background: #1B2940; color: #A9B8D4; }
+  body.theme-navy .st-nav button:hover, body.theme-navy .rv-pill:hover { background: #243755; }
+  body.theme-navy .st-day:hover { border-color: #2C4A6E; }
+  body.theme-navy .rv-donut::after { background: #111A2E; }
+  body.theme-navy .rv-stat-foot, body.theme-navy .rv-stat-row .v { color: #8293B0; }
+  body.theme-navy .rv-now, body.theme-navy .tl-now, body.theme-navy .rv-wnow { border-top-color: #FF7B7B; }
+  body.theme-navy .rv-now::before, body.theme-navy .tl-now::before { background: #FF7B7B; }
+  body.theme-navy .rv-marker i, body.theme-navy .rv-wdot { background: #5AD7AA; }
+  body.theme-navy .ts-sheet .ts-state { background: #1B2940; }
+  body.theme-navy .ts-sheet .ts-state.done, body.theme-navy .ts-btn.ok { background: #14302F; color: #5AD7AA; }
+  body.theme-navy .ts-sheet .ts-state.overdue, body.theme-navy .ts-btn.danger { background: #2A1822; color: #FF7B7B; }
+  body.theme-navy .ts-sheet .ts-info { color: #B6C6E0; }
+  body.theme-navy .ts-sheet .ts-foot button:hover { background: #1B2940; }
+  body.theme-navy .search-box { background: #111A2E; }
+  body.theme-navy .note-body { color: #B6C6E0; }
+  body.theme-navy .note-foot { color: #8293B0; }
+  body.theme-navy mark { background: #5A4A1E; color: #FFE7A3; }
+  body.theme-navy .att-chip { background: #1B2940; color: #CFE0FA; }
+  body.theme-navy .tl-hour .line { border-top-color: #1E2C45; }
+  body.theme-navy .tl-hour span, body.theme-navy .rv-hour span, body.theme-navy .rv-week-hours span { color: #8293B0; }
+  body.theme-navy .tl-block.done { background: #2C3E5C !important; color: #A9B8D4; }
+  body.theme-navy .done-row, body.theme-navy .set-row { border-bottom-color: #1E2C45; border-top-color: #1E2C45; }
+  body.theme-navy .done-check { background: #14302F; color: #5AD7AA; }
+  body.theme-navy .set-ctrl select, body.theme-navy .set-ctrl input[type="number"], body.theme-navy .sync-input,
+  body.theme-navy .diary-pw, body.theme-navy .field input[type="text"], body.theme-navy .field input[type="time"],
+  body.theme-navy .field input[type="date"], body.theme-navy .field input[type="number"], body.theme-navy .field select,
+  body.theme-navy .field textarea { background: #16223A; border-color: #22304A; color: #EAF0FF; }
+  body.theme-navy .slider { background: #2C3D58; }
+  body.theme-navy .data-path, body.theme-navy .sync-detail { color: #8293B0; }
+  body.theme-navy .diary-date b { color: #A9B8D4; }
+  body.theme-navy .diary-line:before { background: #22304A; }
+  body.theme-navy .diary-line i { box-shadow: 0 0 0 3px #111A2E; }
+  body.theme-navy .diary-card { background: #111A2E; border-color: #22304A; }
+  body.theme-navy .diary-card:hover { border-color: #2C4A6E; }
+  body.theme-navy .diary-body { color: #D5E2F7; }
+  body.theme-navy .diary-imgs img, body.theme-navy .diary-tile { background: #16223A; }
+  body.theme-navy .diary-tile.add { background: #111A2E; border-color: #2A3E5E; }
+  body.theme-navy .modal-mask { background: rgba(3, 8, 18, .62); }
+  body.theme-navy .img-preview-stage, body.theme-navy .pdf-stage, body.theme-navy .text-preview { background: #0D1527; border-color: #22304A; }
+  body.theme-navy .text-preview { color: #CFE0FA; }
+  body.theme-navy .pdf-stage iframe { background: #fff; }
+  body.theme-navy .modal .m-body { color: #B6C6E0; }
+  body.theme-navy .field label { color: #A9B8D4; }
+  body.theme-navy .checkline { color: #B6C6E0; }
+  body.theme-navy .popup button { color: #D5E2F7; }
+  body.theme-navy .popup button:hover { background: #1B2940; }
+  body.theme-navy .popup .sep { background: #22304A; }
+  body.theme-navy #dragGhost { background: #111A2E; border-color: rgba(76, 201, 240, .35); box-shadow: 0 10px 26px rgba(0, 0, 0, .4); }
+  body.theme-navy .ext-chip, body.theme-navy .att-chip.file-chip { background: #1B2940; color: #CFE0FA; }
 </style>
 </head>
 <body>
@@ -743,6 +876,11 @@ function hexToRgb(hex) {
   const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
   return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [31, 111, 255];
 }
+function applyTheme() {
+  const t = (S && S.settings && S.settings.theme) === 'original' ? 'original' : 'navy';
+  document.body.classList.toggle('theme-navy', t === 'navy');
+  document.documentElement.style.colorScheme = t === 'navy' ? 'dark' : 'light';
+}
 function applyAccent() {
   const hex = (S.settings && S.settings.accent) || '#1f6fff';
   document.documentElement.style.setProperty('--accent', hex);
@@ -766,6 +904,7 @@ function ensureSyncEnv() {
   if (typeof S.settings.overdueAuto !== 'boolean') S.settings.overdueAuto = true;
   if (typeof S.settings.keepAlive !== 'boolean') S.settings.keepAlive = true;
   if (typeof S.settings.autoStart !== 'boolean') S.settings.autoStart = true;
+  if (S.settings.theme !== 'original' && S.settings.theme !== 'navy') S.settings.theme = 'navy';
   if (!Array.isArray(S.appUsage)) S.appUsage = [];
   if (!S.settings.sync || typeof S.settings.sync !== 'object') S.settings.sync = {};
   const sc = S.settings.sync;
@@ -1273,7 +1412,8 @@ function freeTodos() {
   return pendingTodos().filter(t => !t.forDay).sort(todoSort);
 }
 function todoPrio(t) { return Number(t.prio) === 2 ? 2 : (Number(t.prio) === 0 ? 0 : 1); }
-function todoPrioColor(p) { return p === 2 ? '#ff5a52' : (p === 0 ? '#9aa1ac' : '#2f6bff'); }
+function isNavyTheme() { return !(S && S.settings && S.settings.theme === 'original'); }
+function todoPrioColor(p) { if (isNavyTheme()) return p === 2 ? '#FF7B7B' : (p === 0 ? '#8293B0' : '#4CC9F0'); return p === 2 ? '#ff5a52' : (p === 0 ? '#9aa1ac' : '#2f6bff'); }
 function todoPrioLabel(p) { return p === 2 ? '高' : (p === 0 ? '低' : '中'); }
 function todoParent(t) {
   if (!t.parentId) return null;
@@ -1304,13 +1444,13 @@ function todoItemHtml(t, zone) {
   if (todoSelMode) {
     return `<div class="${cls}" data-todo-id="${t.id}" data-zone="${z}" data-action="todo-select-toggle" data-id="${t.id}">
       <span class="todo-sel-box ${todoSelIds.has(t.id) ? 'on' : ''}">${todoSelIds.has(t.id) ? '✓' : ''}</span>
-      <span class="prio-bar" style="background:${overdue ? '#ff5a52' : todoPrioColor(pr)}"></span>
+      <span class="prio-bar" style="background:${overdue ? todoPrioColor(2) : todoPrioColor(pr)}"></span>
       ${mainHtml}
     </div>`;
   }
   return `<div class="${cls}" data-todo-id="${t.id}" data-zone="${z}">
     <span class="drag-dots">⋮⋮</span>
-    <span class="prio-bar" style="background:${overdue ? '#ff5a52' : todoPrioColor(pr)}"></span>
+    <span class="prio-bar" style="background:${overdue ? todoPrioColor(2) : todoPrioColor(pr)}"></span>
     ${mainHtml}
     <button class="todo-chip timer ${timerOn ? 'on' : ''}" data-action="timer" data-id="${t.id}" title="${timerOn ? '暂停/继续计时' : '开始计时'}">${timerOn ? (S.timer.running ? '⏸' : '▶') : '计'}</button>
     <button class="check todo-chip done" data-action="complete-todo" data-id="${t.id}" title="完成">✓</button>
@@ -1318,8 +1458,7 @@ function todoItemHtml(t, zone) {
 }
 function todoItemFreeHtml(t) { return todoItemHtml(t, 'free'); }
 /* ---------------- 待办页时间轴（日 / 三 / 周 / 月） ---------------- */
-const PRIO_COLOR = { 0: '#9aa1ac', 1: '#2f6bff', 2: '#ff5a52' };
-function todoTlColor(t) { const p = todoPrio(t); return PRIO_COLOR[p] || '#2f6bff'; }
+function todoTlColor(t) { const p = todoPrio(t); return todoPrioColor(p); }
 function todoTlDayNow() { if (todoTlDay == null) todoTlDay = dayStart(nowMs()); return todoTlDay; }
 function todoTlTasks(day) {
   const end = day + DAY;
@@ -2561,15 +2700,22 @@ function pageSettingsHtml() {
     <div class="card set-card">
       <h3>一日</h3>
       <div class="set-row">
+        <div><div class="lbl">界面主题</div></div>
+        <div class="set-ctrl"><select data-setting="theme">
+          <option value="navy" ${(s.theme || 'navy') === 'navy' ? 'selected' : ''}>深蓝夜航</option>
+          <option value="original" ${s.theme === 'original' ? 'selected' : ''}>原主题</option>
+        </select></div>
+      </div>
+      <div class="set-row">
         <div><div class="lbl">一天起始时间</div></div>
         <div class="set-ctrl"><select data-setting="dayStartHour">
           ${[0, 4, 6, 8, 9].map(x => `<option value="${x}" ${Number(s.dayStartHour) === x ? 'selected' : ''}>${pad2(x)}:00</option>`).join('')}
         </select></div>
       </div>
-      <div class="set-row">
+      ${(s.theme || 'navy') === 'original' ? `<div class="set-row">
         <div><div class="lbl">强调色</div></div>
         <div class="set-ctrl"><input type="color" data-setting="accent" value="${esc(s.accent || '#1f6fff')}" style="width:38px;height:28px;border:none;background:none;cursor:pointer"></div>
-      </div>
+      </div>` : ''}
       <div class="set-row">
         <div><div class="lbl">逾期自动进待办（仅紧急任务）</div></div>
         <div class="set-ctrl"><label class="switch"><input type="checkbox" id="overdueAuto" ${s.overdueAuto === false ? '' : 'checked'}><span class="slider"></span></label></div>
@@ -2604,7 +2750,7 @@ function pageSettingsHtml() {
       </div>
       <div class="set-row">
         <div><div class="lbl">常驻状态</div></div>
-        <div class="set-ctrl"><span class="ts-state done" id="keepAliveTag" style="display:inline-block;padding:4px 10px;border-radius:99px;font-size:11.5px;font-weight:700;background:#e7f7ef;color:#16935f">${s.keepAlive !== false ? '常驻运行中' : '未常驻'}</span></div>
+        <div class="set-ctrl"><span class="ts-state done" id="keepAliveTag" style="display:inline-block;padding:4px 10px;border-radius:99px;font-size:11.5px;font-weight:700;background:${isNavyTheme() ? (s.keepAlive !== false ? '#14302F' : '#1B2940') : (s.keepAlive !== false ? '#e7f7ef' : '#f1f4f9')};color:${isNavyTheme() ? (s.keepAlive !== false ? '#5AD7AA' : '#8293B0') : (s.keepAlive !== false ? '#16935f' : 'var(--dim)')}">${s.keepAlive !== false ? '常驻运行中' : '未常驻'}</span></div>
       </div>
     </div>
 
@@ -2882,6 +3028,7 @@ function bindUpdateControls() {
 /* ---------------- 渲染入口 ---------------- */
 function render() {
   if (!S) return;
+  applyTheme();
   applyAccent();
   document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
   const el = document.getElementById('page');
@@ -3993,7 +4140,7 @@ function bindSettingControls() {
   const refreshKeepDom = () => {
     const on = S.settings.keepAlive !== false;
     const tag = document.getElementById('keepAliveTag');
-    if (tag) { tag.textContent = on ? '常驻运行中' : '未常驻'; tag.style.background = on ? '#e7f7ef' : '#f1f4f9'; tag.style.color = on ? '#16935f' : 'var(--dim)'; }
+    if (tag) { tag.textContent = on ? '常驻运行中' : '未常驻'; tag.style.background = isNavyTheme() ? (on ? '#14302F' : '#1B2940') : (on ? '#e7f7ef' : '#f1f4f9'); tag.style.color = isNavyTheme() ? (on ? '#5AD7AA' : '#8293B0') : (on ? '#16935f' : 'var(--dim)'); }
   };
   const pushKeepSettings = async () => {
     try { if (window.yiri && window.yiri.setKeepAlive) await window.yiri.setKeepAlive({ keepAlive: S.settings.keepAlive !== false, autoStart: S.settings.autoStart !== false }); } catch (e) {}
@@ -4296,7 +4443,7 @@ document.addEventListener('click', async (e) => {
 function emptyData() {
   return {
     version: 1, nextId: 1, tasks: [], notes: [], sessions: [], records: [], appUsage: [], timer: null,
-    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96, overdueAuto: true, keepAlive: true, autoStart: true },
+    settings: { theme: 'navy', dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96, overdueAuto: true, keepAlive: true, autoStart: true },
     ui: { lastPage: 'todo' }
   };
 }
@@ -4350,7 +4497,7 @@ function demoData() {
   return {
     version: 1, nextId: id, tasks: [b1, c1, c2, c3, b2, b3, b4, b5, b6, t1, t2, t3, t4, t5, t7, t8, t9],
     notes, sessions: [], records, appUsage, timer: null,
-    settings: { dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96, overdueAuto: true, keepAlive: true, autoStart: true },
+    settings: { theme: 'navy', dayStartHour: 6, accent: '#1f6fff', floatEnabled: false, floatWidth: 380, floatOpacity: 0.96, overdueAuto: true, keepAlive: true, autoStart: true },
     ui: { lastPage: 'todo' }
   };
 }
@@ -4362,6 +4509,7 @@ function demoData() {
   ensureSyncEnv();
   rebuildSyncBaseline();
   if (S.settings && S.settings.accent) applyAccent();
+  applyTheme();
   const valid = ['todo', 'task', 'notes', 'diary', 'day', 'settings'];
   if (S.ui && valid.includes(S.ui.lastPage)) page = S.ui.lastPage;
   if (page === 'diary') { await refreshDiary(); }

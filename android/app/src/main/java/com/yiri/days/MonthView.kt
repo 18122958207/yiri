@@ -30,7 +30,7 @@ class MonthView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     }
     private val pLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = dp(0.6f)
-        color = ContextCompat.getColor(ctx, R.color.line)
+        color = ThemeKit.color(ctx, R.color.line)
     }
     private val pFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pBar = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -72,8 +72,8 @@ class MonthView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
         val rowH = (height - top - head) / rows()
         val colW = w / 7f
         val accent = Prefs.accentColor(context)
-        val dim = ContextCompat.getColor(context, R.color.textDim)
-        val text = ContextCompat.getColor(context, R.color.text)
+        val dim = ThemeKit.color(context, R.color.textDim)
+        val text = ThemeKit.color(context, R.color.text)
         val today = T.dayStart(System.currentTimeMillis())
 
         // 星期表头

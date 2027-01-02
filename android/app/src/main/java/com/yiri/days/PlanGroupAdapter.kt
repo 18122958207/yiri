@@ -83,17 +83,17 @@ class PlanGroupAdapter(
             val caret = TextView(c).apply {
                 text = "▸"
                 textSize = 10f
-                setTextColor(ContextCompat.getColor(c, R.color.textDim))
+                setTextColor(ThemeKit.color(c, R.color.textDim))
                 width = dp(c, 14)
             }
             val name = TextView(c).apply {
                 textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(ContextCompat.getColor(c, R.color.text))
+                setTextColor(ThemeKit.color(c, R.color.text))
             }
             val info = TextView(c).apply {
                 textSize = 10f
-                setTextColor(ContextCompat.getColor(c, R.color.textDim))
+                setTextColor(ThemeKit.color(c, R.color.textDim))
                 setPadding(dp(c, 6), 0, 0, 0)
             }
             v.addView(caret)
@@ -122,8 +122,8 @@ class PlanGroupAdapter(
             val c = holder.itemView.context
             holder.time.text = T.fmtTime(t.startMs ?: 0L)
             holder.title.text = titleOf?.invoke(t) ?: t.title
-            holder.time.setTextColor(ContextCompat.getColor(c, if (t.done) R.color.textDim else R.color.primary))
-            holder.title.setTextColor(ContextCompat.getColor(c, if (t.done) R.color.textDim else R.color.text))
+            holder.time.setTextColor(ThemeKit.color(c, if (t.done) R.color.textDim else R.color.primary))
+            holder.title.setTextColor(ThemeKit.color(c, if (t.done) R.color.textDim else R.color.text))
             holder.state.text = when {
                 t.done -> "已完"
                 t.resched == 1 -> "重排"

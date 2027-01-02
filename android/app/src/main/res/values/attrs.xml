@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="tcBg" format="color" />
+    <attr name="tcPanel" format="color" />
+    <attr name="tcPanel2" format="color" />
+    <attr name="tcText" format="color" />
+    <attr name="tcTextDim" format="color" />
+    <attr name="tcLine" format="color" />
+    <attr name="tcPrimary" format="color" />
+    <attr name="tcPrimarySoft" format="color" />
+    <attr name="tcAccent" format="color" />
+    <attr name="tcPrioMid" format="color" />
+    <attr name="tcWarn" format="color" />
+    <attr name="tcNavBg" format="color" />
+    <attr name="tcFloatBg" format="color" />
+    <attr name="tcFloatText" format="color" />
+</resources>

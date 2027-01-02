@@ -23,7 +23,7 @@
             android:paddingEnd="12dp"
             android:singleLine="true"
             android:textSize="15sp"
-            android:textColor="@color/text"
+            android:textColor="?attr/tcText"
             android:importantForAutofill="no" />
 
         <EditText
@@ -37,7 +37,7 @@
             android:paddingEnd="12dp"
             android:singleLine="true"
             android:textSize="13sp"
-            android:textColor="@color/text"
+            android:textColor="?attr/tcText"
             android:importantForAutofill="no" />
 
         <EditText
@@ -51,7 +51,7 @@
             android:paddingEnd="12dp"
             android:singleLine="true"
             android:textSize="13sp"
-            android:textColor="@color/text"
+            android:textColor="?attr/tcText"
             android:importantForAutofill="no" />
 
         <TextView
@@ -64,7 +64,7 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp"
             android:textSize="11.5sp"
-            android:textColor="@color/primary"
+            android:textColor="?attr/tcPrimary"
             android:visibility="gone" />
 
         <HorizontalScrollView
@@ -87,7 +87,7 @@
             android:layout_marginTop="14dp"
             android:text="优先级"
             android:textSize="12sp"
-            android:textColor="@color/textDim" />
+            android:textColor="?attr/tcTextDim" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -105,7 +105,7 @@
                 android:background="@drawable/bg_chip"
                 android:text="低"
                 android:textSize="12sp"
-                android:textColor="@color/text" />
+                android:textColor="?attr/tcText" />
 
             <TextView
                 android:id="@+id/p1"
@@ -117,7 +117,7 @@
                 android:background="@drawable/bg_chip"
                 android:text="中"
                 android:textSize="12sp"
-                android:textColor="@color/text" />
+                android:textColor="?attr/tcText" />
 
             <TextView
                 android:id="@+id/p2"
@@ -128,7 +128,7 @@
                 android:background="@drawable/bg_chip"
                 android:text="高"
                 android:textSize="12sp"
-                android:textColor="@color/text" />
+                android:textColor="?attr/tcText" />
         </LinearLayout>
 
         <TextView
@@ -137,7 +137,7 @@
             android:layout_marginTop="14dp"
             android:text="时间"
             android:textSize="12sp"
-            android:textColor="@color/textDim" />
+            android:textColor="?attr/tcTextDim" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -156,7 +156,7 @@
                 android:background="@drawable/bg_chip"
                 android:text="选择日期"
                 android:textSize="12sp"
-                android:textColor="@color/text" />
+                android:textColor="?attr/tcText" />
 
             <TextView
                 android:id="@+id/btnPickTime"
@@ -167,7 +167,7 @@
                 android:background="@drawable/bg_chip"
                 android:text="选择时间"
                 android:textSize="12sp"
-                android:textColor="@color/text" />
+                android:textColor="?attr/tcText" />
         </LinearLayout>
 
         <TextView
@@ -177,7 +177,7 @@
             android:layout_marginTop="8dp"
             android:text="未安排时间"
             android:textSize="12sp"
-            android:textColor="@color/textDim" />
+            android:textColor="?attr/tcTextDim" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -192,7 +192,7 @@
                 android:layout_weight="1"
                 android:text="预计时长（分钟）"
                 android:textSize="12sp"
-                android:textColor="@color/textDim" />
+                android:textColor="?attr/tcTextDim" />
 
             <EditText
                 android:id="@+id/etDur"
@@ -204,7 +204,7 @@
                 android:maxLength="4"
                 android:text="60"
                 android:textSize="13sp"
-                android:textColor="@color/text" />
+                android:textColor="?attr/tcText" />
         </LinearLayout>
 
         <TextView
@@ -216,6 +216,6 @@
             android:background="@drawable/bg_chip"
             android:text="清除时间"
             android:textSize="12sp"
-            android:textColor="@color/textDim" />
+            android:textColor="?attr/tcTextDim" />
     </LinearLayout>
 </ScrollView>

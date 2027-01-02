@@ -99,7 +99,7 @@ internal fun MainActivity.buildReviewTracks(dayMs: Long): List<TimelineView.Trac
                 TimelineView.Track(
                     m, m + 10,
                     "✓ " + T.fmtTime(at) + " " + pathTitle(t),
-                    ContextCompat.getColor(this, R.color.doneGreen),
+                    ThemeKit.color(this, R.color.doneGreen),
                     marked = true,
                     tag = t
                 )
@@ -115,7 +115,7 @@ internal fun MainActivity.buildReviewTracks(dayMs: Long): List<TimelineView.Trac
                     TimelineView.Track(
                         m, m + 10,
                         "✓ " + T.fmtTime(r.ts) + " " + r.title,
-                        ContextCompat.getColor(this, R.color.doneGreen),
+                        ThemeKit.color(this, R.color.doneGreen),
                         marked = true,
                         tag = null
                     )
@@ -128,7 +128,7 @@ internal fun MainActivity.buildReviewTracks(dayMs: Long): List<TimelineView.Trac
     /** 一日页时间轴：日视图 / 周视图（周视图只展示专注完成和软件使用）；标签在时间轴卡片顶部左侧 */
 internal fun MainActivity.applyReviewView() {
         val accent = Prefs.accentColor(this)
-        val dim = ContextCompat.getColor(this, R.color.textDim)
+        val dim = ThemeKit.color(this, R.color.textDim)
         findViewById<View>(R.id.scrollR).visibility = if (reviewWeek) View.GONE else View.VISIBLE
         findViewById<View>(R.id.scrollRWeek).visibility = if (reviewWeek) View.VISIBLE else View.GONE
         findViewById<View>(R.id.timelineRHeader).visibility = if (reviewWeek) View.GONE else View.VISIBLE
@@ -271,7 +271,7 @@ internal fun MainActivity.statLine(name: String, color: Int?, right: String, pct
             addView(View(c).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(color ?: ContextCompat.getColor(c, R.color.textDim))
+                    setColor(color ?: ThemeKit.color(c, R.color.textDim))
                 }
             }, LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(5) })
             addView(TextView(c).apply {
@@ -279,13 +279,13 @@ internal fun MainActivity.statLine(name: String, color: Int?, right: String, pct
                 textSize = 10.5f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(ContextCompat.getColor(c, R.color.text))
+                setTextColor(ThemeKit.color(c, R.color.text))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(TextView(c).apply {
                 text = if (pct >= 0) "$right · $pct%" else right
                 textSize = 9.5f
                 isSingleLine = true
-                setTextColor(ContextCompat.getColor(c, R.color.textDim))
+                setTextColor(ThemeKit.color(c, R.color.textDim))
             })
         }
     }
@@ -311,7 +311,7 @@ internal fun MainActivity.backfillTimerDialog(defaultStartMin: Int? = null) {
         fun small(txt: String): TextView = TextView(c).apply {
             text = txt
             textSize = 10f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setTextColor(ThemeKit.color(c, R.color.textDim))
             setPadding(0, dp(6), 0, dp(2))
         }
 
@@ -324,15 +324,15 @@ internal fun MainActivity.backfillTimerDialog(defaultStartMin: Int? = null) {
             hint = "任务名（可手填）"
             textSize = 13f
             setSingleLine(true)
-            setTextColor(ContextCompat.getColor(c, R.color.text))
-            setHintTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setTextColor(ThemeKit.color(c, R.color.text))
+            setHintTextColor(ThemeKit.color(c, R.color.textDim))
         }
         val tvStart = chipText().apply { textSize = 12.5f }
         val etDur = EditText(c).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             textSize = 13f
             setSingleLine(true)
-            setTextColor(ContextCompat.getColor(c, R.color.text))
+            setTextColor(ThemeKit.color(c, R.color.text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val durRow = LinearLayout(c).apply {
@@ -343,7 +343,7 @@ internal fun MainActivity.backfillTimerDialog(defaultStartMin: Int? = null) {
         durRow.addView(TextView(c).apply {
             text = " 分钟"
             textSize = 11.5f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setTextColor(ThemeKit.color(c, R.color.textDim))
         })
 
         rightBox.addView(small("任务"))
@@ -379,7 +379,7 @@ internal fun MainActivity.backfillTimerDialog(defaultStartMin: Int? = null) {
                     textSize = 10.5f
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    setTextColor(ContextCompat.getColor(c, if (on) R.color.primary else R.color.text))
+                    setTextColor(ThemeKit.color(c, if (on) R.color.primary else R.color.text))
                     setPadding(dp(8), dp(7), dp(8), dp(7))
                     setBackgroundResource(if (on) R.drawable.bg_chip_sel else R.drawable.bg_chip)
                     layoutParams = LinearLayout.LayoutParams(
@@ -680,7 +680,7 @@ internal fun MainActivity.blockInfo(b: TimelineView.Block) {
         val tvMsg = TextView(this).apply {
             text = msg.toString()
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@blockInfo, R.color.textDim))
+            setTextColor(ThemeKit.color(this@blockInfo, R.color.textDim))
             setLineSpacing(dp(4f).toFloat(), 1f)
         }
         box.addView(tvMsg)
@@ -695,11 +695,11 @@ internal fun MainActivity.blockInfo(b: TimelineView.Block) {
                 textSize = 13f
                 gravity = android.view.Gravity.CENTER
                 setPadding(0, dp(9f), 0, dp(9f))
-                setTextColor(if (primary) 0xFFFFFFFF.toInt() else ContextCompat.getColor(this@blockInfo, R.color.primary))
+                setTextColor(if (primary) (if (ThemeKit.isNavy()) 0xFF07111F.toInt() else 0xFFFFFFFF.toInt()) else ThemeKit.color(this@blockInfo, R.color.primary))
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = dp(10f).toFloat()
-                    setColor(if (primary) ContextCompat.getColor(this@blockInfo, R.color.primary)
-                    else ContextCompat.getColor(this@blockInfo, R.color.primarySoft))
+                    setColor(if (primary) ThemeKit.color(this@blockInfo, R.color.primary)
+                    else ThemeKit.color(this@blockInfo, R.color.primarySoft))
                 }
                 setOnClickListener {
                     dlgRef?.dismiss()
@@ -855,7 +855,7 @@ internal fun MainActivity.editSession(s: Session) {
         fun label(txt: String): TextView = TextView(c).apply {
             text = txt
             textSize = 10f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setTextColor(ThemeKit.color(c, R.color.textDim))
             setPadding(0, dp(8), 0, dp(2))
         }
 
@@ -863,7 +863,7 @@ internal fun MainActivity.editSession(s: Session) {
             setText(s.title)
             textSize = 13f
             setSingleLine(true)
-            setTextColor(ContextCompat.getColor(c, R.color.text))
+            setTextColor(ThemeKit.color(c, R.color.text))
         }
         val tvStart = chipText().apply { textSize = 12.5f }
         val etDur = EditText(c).apply {
@@ -871,7 +871,7 @@ internal fun MainActivity.editSession(s: Session) {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             textSize = 13f
             setSingleLine(true)
-            setTextColor(ContextCompat.getColor(c, R.color.text))
+            setTextColor(ThemeKit.color(c, R.color.text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val durRow = LinearLayout(c).apply {
@@ -882,7 +882,7 @@ internal fun MainActivity.editSession(s: Session) {
         durRow.addView(TextView(c).apply {
             text = " 分钟"
             textSize = 11.5f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setTextColor(ThemeKit.color(c, R.color.textDim))
         })
 
         fun renderStart() {
@@ -936,7 +936,7 @@ internal fun MainActivity.chipText(): TextView {
     val act: MainActivity = this
     return TextView(act).apply {
         textSize = 13f
-        setTextColor(ContextCompat.getColor(act, R.color.text))
+        setTextColor(ThemeKit.color(act, R.color.text))
         setPadding(dp(12), dp(12), dp(12), dp(12))
         setBackgroundResource(R.drawable.bg_chip)
         layoutParams = LinearLayout.LayoutParams(
@@ -951,7 +951,7 @@ internal fun MainActivity.editRecordTime(e: ReviewEntry) {
         var ts = e.startMs
         val tv = TextView(this).apply {
             textSize = 13f
-            setTextColor(ContextCompat.getColor(act, R.color.text))
+            setTextColor(ThemeKit.color(act, R.color.text))
             text = "时间：${T.fmtDate(ts)} ${T.fmtTime(ts)}"
             setPadding(dp(20), dp(20), dp(20), dp(20))
             setOnClickListener {

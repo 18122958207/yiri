@@ -1,5 +1,6 @@
 package com.yiri.days.control
 
+import com.yiri.days.ThemeKit
 import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Build
@@ -30,6 +31,7 @@ class LockOverlay(
     private var reset: android.widget.TextView? = null
 
     fun show() {
+        ThemeKit.sync(ctx)
         val root = content()
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY

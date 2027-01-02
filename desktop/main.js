@@ -9,7 +9,7 @@ const sync = require('./sync');
 const { SyncEngine, ensureSyncData, addDiffTombstones, maxUpdatedMs, exportSyncJson, mergeSyncJson, findAttachment, genUuid } = sync;
 
 const APP_NAME = '一日';
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.9.0';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } },
@@ -49,6 +49,7 @@ function defaultData() {
     tombstones: [],
     timer: null,
     settings: {
+      theme: 'navy',
       dayStartHour: 6,
       accent: '#1f6fff',
       floatEnabled: false,

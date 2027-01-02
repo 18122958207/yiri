@@ -1,5 +1,6 @@
 package com.yiri.days.control
 
+import com.yiri.days.ThemeKit
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -29,6 +30,7 @@ class AskOverlay(
     private var view: View? = null
 
     fun show() {
+        ThemeKit.sync(ctx)
         val root = content()
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -64,7 +66,7 @@ class AskOverlay(
 
         val card = LinearLayout(ctx)
         card.orientation = LinearLayout.VERTICAL
-        card.background = V.round(Color.WHITE, 22f, ctx)
+        card.background = V.round(C.card, 22f, ctx, C.line, 1f)
         card.setPadding(ctx.dp(20f), ctx.dp(22f), ctx.dp(20f), ctx.dp(18f))
 
         val head = LinearLayout(ctx)
@@ -78,7 +80,7 @@ class AskOverlay(
         } else {
             val box = LinearLayout(ctx)
             box.gravity = Gravity.CENTER
-            box.background = V.round(Color.parseColor("#E9EDF6"), 10f, ctx)
+            box.background = V.round(C.soft, 10f, ctx)
             val g = V.text(ctx, appLabel.take(1), 14f, C.muted, true)
             g.gravity = Gravity.CENTER
             box.addView(g)
@@ -118,7 +120,7 @@ class AskOverlay(
             }
             val b = V.text(ctx, minutes.toString() + " 分钟", 13f, C.ink, true)
             b.gravity = Gravity.CENTER
-            b.background = V.round(Color.parseColor("#F2F5FB"), 12f, ctx)
+            b.background = V.round(C.soft, 12f, ctx)
             b.setPadding(0, ctx.dp(11f), 0, ctx.dp(11f))
             b.setOnClickListener { pick(minutes) }
             row!!.addView(
@@ -134,7 +136,7 @@ class AskOverlay(
         val custom = LinearLayout(ctx)
         custom.orientation = LinearLayout.HORIZONTAL
         custom.gravity = Gravity.CENTER_VERTICAL
-        custom.background = V.round(Color.parseColor("#F7F9FD"), 12f, ctx, C.line, 1f)
+        custom.background = V.round(C.card, 12f, ctx, C.line, 1f)
         custom.setPadding(ctx.dp(12f), ctx.dp(8f), ctx.dp(8f), ctx.dp(8f))
         val input = EditText(ctx)
         input.hint = "自定义"
@@ -145,7 +147,7 @@ class AskOverlay(
         input.imeOptions = EditorInfo.IME_ACTION_DONE
         custom.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         custom.addView(V.text(ctx, "分钟", 12f, C.muted))
-        val go = V.text(ctx, "开始", 13f, Color.WHITE, true)
+        val go = V.text(ctx, "开始", 13f, C.onGreen, true)
         go.gravity = Gravity.CENTER
         go.background = V.round(C.green, 10f, ctx)
         go.setPadding(ctx.dp(14f), ctx.dp(7f), ctx.dp(14f), ctx.dp(7f))

@@ -42,8 +42,8 @@ class PlanAdapter(
         val c = holder.itemView.context
         holder.time.text = if (t.startMs == null) "任意" else T.fmtTime(t.startMs)
         holder.title.text = titleOf?.invoke(t) ?: t.title
-        holder.time.setTextColor(ContextCompat.getColor(c, if (t.done) R.color.textDim else R.color.primary))
-        holder.title.setTextColor(ContextCompat.getColor(c, if (t.done) R.color.textDim else R.color.text))
+        holder.time.setTextColor(ThemeKit.color(c, if (t.done) R.color.textDim else R.color.primary))
+        holder.title.setTextColor(ThemeKit.color(c, if (t.done) R.color.textDim else R.color.text))
         holder.state.text = when {
             t.done -> "已完"
             t.resched == 1 -> "重排"

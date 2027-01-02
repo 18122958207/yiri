@@ -37,7 +37,7 @@
             android:layout_marginTop="10dp"
             android:text="归到哪个象限"
             android:textSize="12sp"
-            android:textColor="@color/textDim" />
+            android:textColor="?attr/tcTextDim" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -95,7 +95,7 @@
             android:layout_marginTop="10dp"
             android:text="多久一次"
             android:textSize="12sp"
-            android:textColor="@color/textDim" />
+            android:textColor="?attr/tcTextDim" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -246,7 +246,7 @@
                 android:layout_height="wrap_content"
                 android:text="每隔"
                 android:textSize="12sp"
-                android:textColor="@color/text" />
+                android:textColor="?attr/tcText" />
 
             <EditText
                 android:id="@+id/etN"
@@ -263,7 +263,7 @@
                 android:layout_marginStart="6dp"
                 android:text="天一次"
                 android:textSize="12sp"
-                android:textColor="@color/text" />
+                android:textColor="?attr/tcText" />
         </LinearLayout>
 
         <TextView
@@ -272,7 +272,7 @@
             android:layout_marginTop="10dp"
             android:text="固定时间点"
             android:textSize="12sp"
-            android:textColor="@color/textDim" />
+            android:textColor="?attr/tcTextDim" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -288,7 +288,7 @@
                 android:layout_weight="1"
                 android:text="没设时间"
                 android:textSize="13sp"
-                android:textColor="@color/text" />
+                android:textColor="?attr/tcText" />
 
             <TextView
                 android:id="@+id/btnPickTime"
@@ -299,7 +299,7 @@
                 android:gravity="center"
                 android:text="选时间"
                 android:textSize="12sp"
-                android:textColor="@color/primary"
+                android:textColor="?attr/tcPrimary"
                 android:background="@drawable/bg_chip" />
 
             <TextView
@@ -312,7 +312,7 @@
                 android:gravity="center"
                 android:text="清除"
                 android:textSize="12sp"
-                android:textColor="@color/textDim"
+                android:textColor="?attr/tcTextDim"
                 android:background="@drawable/bg_chip"
                 android:visibility="gone" />
         </LinearLayout>
@@ -329,7 +329,7 @@
                 android:layout_height="wrap_content"
                 android:text="预计时长"
                 android:textSize="12sp"
-                android:textColor="@color/textDim" />
+                android:textColor="?attr/tcTextDim" />
 
             <EditText
                 android:id="@+id/etDur"
@@ -346,7 +346,7 @@
                 android:layout_marginStart="6dp"
                 android:text="分钟"
                 android:textSize="12sp"
-                android:textColor="@color/textDim" />
+                android:textColor="?attr/tcTextDim" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

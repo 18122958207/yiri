@@ -141,15 +141,15 @@ internal fun MainActivity.quickAddDialog() {
             hint = "输入任务名"
             textSize = 14f
             setSingleLine(true)
-            setTextColor(ContextCompat.getColor(c, R.color.text))
-            setHintTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setTextColor(ThemeKit.color(c, R.color.text))
+            setHintTextColor(ThemeKit.color(c, R.color.textDim))
         }
         box.addView(et, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         val tip = TextView(c).apply {
             textSize = 12f
-            setTextColor(ContextCompat.getColor(c, R.color.textDim))
+            setTextColor(ThemeKit.color(c, R.color.textDim))
         }
         box.addView(tip)
 
@@ -372,7 +372,7 @@ internal fun MainActivity.tagSelDialog() {
                 text = "#$name"
                 textSize = 11f
                 setPadding(dp(9), dp(5), dp(9), dp(5))
-                setTextColor(ContextCompat.getColor(c, R.color.primary))
+                setTextColor(ThemeKit.color(c, R.color.primary))
                 setBackgroundResource(R.drawable.bg_chip)
                 setOnClickListener { et.setText(name) }
             }
@@ -441,7 +441,7 @@ internal fun MainActivity.todoMenu(t: Task) {
 
 /** 待办页时间轴：日 / 三 / 周 / 月 四视图切换（标签在时间轴框内左上角） */
 internal fun MainActivity.applyDayView() {
-    val dim = ContextCompat.getColor(this, R.color.textDim)
+    val dim = ThemeKit.color(this, R.color.textDim)
     val accent = Prefs.accentColor(this)
     findViewById<View>(R.id.scroll).visibility = if (dayView == 0) View.VISIBLE else View.GONE
     findViewById<View>(R.id.scrollWeek).visibility =
@@ -490,8 +490,8 @@ internal fun MainActivity.showPlanStatsPanel() {
     val ctx = this
     val d = resources.displayMetrics.density
     fun dp(v: Int): Int = (v * d).toInt()
-    val dim = ContextCompat.getColor(ctx, R.color.textDim)
-    val textColor = ContextCompat.getColor(ctx, R.color.text)
+    val dim = ThemeKit.color(ctx, R.color.textDim)
+    val textColor = ThemeKit.color(ctx, R.color.text)
     val accent = Prefs.accentColor(ctx)
 
     val dlg = android.app.Dialog(ctx)
@@ -502,8 +502,8 @@ internal fun MainActivity.showPlanStatsPanel() {
         setPadding(dp(14), dp(12), dp(14), dp(12))
         background = GradientDrawable().apply {
             cornerRadius = dp(14).toFloat()
-            setColor(withAlpha(ContextCompat.getColor(ctx, R.color.panel), 230))
-            setStroke(dp(1), withAlpha(ContextCompat.getColor(ctx, R.color.line), 140))
+            setColor(withAlpha(ThemeKit.color(ctx, R.color.panel), 230))
+            setStroke(dp(1), withAlpha(ThemeKit.color(ctx, R.color.line), 140))
         }
         elevation = dp(8).toFloat()
     }
@@ -556,7 +556,7 @@ internal fun MainActivity.showPlanStatsPanel() {
         val mark = TextView(ctx).apply {
             text = if (t.done) "✓" else ""
             textSize = 11f
-            setTextColor(ContextCompat.getColor(ctx, R.color.doneGreen))
+            setTextColor(ThemeKit.color(ctx, R.color.doneGreen))
         }
         l.addView(time)
         l.addView(name)

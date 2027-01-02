@@ -20,21 +20,27 @@ import androidx.appcompat.widget.SwitchCompat
 
 /** 配色：白底、墨色文字、一个绿色主色。 */
 object C {
-    val bg = Color.parseColor("#F3F5FA")
-    val card = Color.WHITE
-    val ink = Color.parseColor("#161A33")
-    val muted = Color.parseColor("#7A8095")
-    val line = Color.parseColor("#E8EBF3")
-    val green = Color.parseColor("#12B886")
-    val greenDark = Color.parseColor("#0B8F69")
-    val greenSoft = Color.parseColor("#E4F7F0")
-    val amber = Color.parseColor("#E8A317")
-    val amberSoft = Color.parseColor("#FDF3DD")
-    val red = Color.parseColor("#DE3B3B")
-    val redSoft = Color.parseColor("#FCEBEB")
-    val violet = Color.parseColor("#6C63D9")
-    val violetSoft = Color.parseColor("#EDEBFB")
-    val night = Color.parseColor("#10132A")
+    private fun n(navy: Int, light: Int) = if (com.yiri.days.ThemeKit.isNavy()) navy else light
+    val bg get() = n(Color.parseColor("#0A1020"), Color.parseColor("#F3F5FA"))
+    val card get() = n(Color.parseColor("#111A2E"), Color.WHITE)
+    val ink get() = n(Color.parseColor("#EAF0FF"), Color.parseColor("#161A33"))
+    val muted get() = n(Color.parseColor("#8293B0"), Color.parseColor("#7A8095"))
+    val line get() = n(Color.parseColor("#22304A"), Color.parseColor("#E8EBF3"))
+    val green get() = n(Color.parseColor("#4CC9F0"), Color.parseColor("#12B886"))
+    val greenDark get() = n(Color.parseColor("#7FDDF8"), Color.parseColor("#0B8F69"))
+    val greenSoft get() = n(Color.parseColor("#173247"), Color.parseColor("#E4F7F0"))
+    val onGreen get() = n(Color.parseColor("#07111F"), Color.WHITE)
+    val amber get() = n(Color.parseColor("#FFB86B"), Color.parseColor("#E8A317"))
+    val amberSoft get() = n(Color.parseColor("#2E2417"), Color.parseColor("#FDF3DD"))
+    val red get() = n(Color.parseColor("#FF7B7B"), Color.parseColor("#DE3B3B"))
+    val redSoft get() = n(Color.parseColor("#2A1822"), Color.parseColor("#FCEBEB"))
+    val violet get() = n(Color.parseColor("#9AA6FF"), Color.parseColor("#6C63D9"))
+    val violetSoft get() = n(Color.parseColor("#1E2947"), Color.parseColor("#EDEBFB"))
+    val night get() = n(Color.parseColor("#0A1020"), Color.parseColor("#10132A"))
+    val soft get() = n(Color.parseColor("#1B2940"), Color.parseColor("#EDF0F7"))
+    val trackBg get() = n(Color.parseColor("#16223A"), Color.parseColor("#F1F4FA"))
+    val meterBg get() = n(Color.parseColor("#22304A"), Color.parseColor("#EEF1F7"))
+    val barDim get() = n(Color.parseColor("#2C3D58"), Color.parseColor("#DCE3F0"))
 }
 
 fun Context.dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
@@ -190,7 +196,7 @@ object V {
     }
 
     fun primary(ctx: Context, label: String): TextView {
-        val b = text(ctx, label, 15f, Color.WHITE, true)
+        val b = text(ctx, label, 15f, C.onGreen, true)
         b.gravity = Gravity.CENTER
         b.background = round(C.green, 14f, ctx)
         b.setPadding(ctx.dp(16f), ctx.dp(13f), ctx.dp(16f), ctx.dp(13f))
@@ -200,15 +206,15 @@ object V {
     fun ghost(ctx: Context, label: String): TextView {
         val b = text(ctx, label, 15f, C.ink, true)
         b.gravity = Gravity.CENTER
-        b.background = round(Color.parseColor("#EDF0F7"), 14f, ctx)
+        b.background = round(C.soft, 14f, ctx)
         b.setPadding(ctx.dp(16f), ctx.dp(13f), ctx.dp(16f), ctx.dp(13f))
         return b
     }
 
     fun pill(ctx: Context, label: String, on: Boolean, onClick: () -> Unit): TextView {
-        val t = text(ctx, label, 13f, if (on) Color.WHITE else C.muted, on)
+        val t = text(ctx, label, 13f, if (on) C.onGreen else C.muted, on)
         t.gravity = Gravity.CENTER
-        t.background = round(if (on) C.ink else Color.parseColor("#EDF0F7"), 12f, ctx)
+        t.background = round(if (on) C.ink else C.soft, 12f, ctx)
         t.setPadding(0, ctx.dp(8f), 0, ctx.dp(8f))
         t.setOnClickListener { onClick() }
         return t
@@ -269,7 +275,7 @@ class Ring(ctx: Context) : View(ctx) {
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#EEF1F7")
+        color = C.meterBg
     }
     private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -342,7 +348,7 @@ class Bars(ctx: Context) : View(ctx) {
                 val bh = chartH * ratio
                 val left = i * slot + (slot - barW) / 2
                 val top = chartH - bh
-                barPaint.color = if (bar.highlight) C.green else Color.parseColor("#DCE3F0")
+                barPaint.color = if (bar.highlight) C.green else C.barDim
                 val rect = RectF(left, top, left + barW, chartH)
                 canvas.drawRoundRect(rect, barW / 2.2f, barW / 2.2f, barPaint)
             }
@@ -406,7 +412,7 @@ class Timeline(ctx: Context) : View(ctx) {
         textSize = 22f
     }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#E8EBF3")
+        color = C.line
         strokeWidth = 1.5f
     }
     private val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -455,7 +461,7 @@ class Timeline(ctx: Context) : View(ctx) {
                 textPaint.textSize = 22f
             }
             // 泳道底
-            barPaint.color = Color.parseColor("#F1F4FA")
+            barPaint.color = C.trackBg
             val bgTop = centerY - barH / 2
             canvas.drawRoundRect(RectF(left, bgTop, left + chartW, bgTop + barH), barH / 2, barH / 2, barPaint)
 

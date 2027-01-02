@@ -37,7 +37,7 @@ object SuperviseTab {
 
         val dot = LinearLayout(a)
         dot.gravity = Gravity.CENTER
-        dot.background = V.round(if (ScStore.cfg.master) C.greenSoft else Color.parseColor("#F0F2F8"), 12f, a)
+        dot.background = V.round(if (ScStore.cfg.master) C.greenSoft else C.soft, 12f, a)
         val glyph = V.text(a, if (ScStore.cfg.master) "✓" else "‖", 15f, if (ScStore.cfg.master) C.greenDark else C.muted, true)
         glyph.gravity = Gravity.CENTER
         dot.addView(glyph)
@@ -119,7 +119,7 @@ object SuperviseTab {
 
         val badge = LinearLayout(a)
         badge.gravity = Gravity.CENTER
-        badge.background = V.round(if (task.enabled) C.violetSoft else Color.parseColor("#F0F2F8"), 12f, a)
+        badge.background = V.round(if (task.enabled) C.violetSoft else C.soft, 12f, a)
         val g = V.text(a, "⏱", 16f, if (task.enabled) C.violet else C.muted)
         g.gravity = Gravity.CENTER
         badge.addView(g, LinearLayout.LayoutParams(a.dp(34f), a.dp(34f)))

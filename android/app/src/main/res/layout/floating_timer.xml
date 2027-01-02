@@ -16,7 +16,7 @@
         android:layout_height="wrap_content"
         android:text="●"
         android:textSize="10sp"
-        android:textColor="@color/accent" />
+        android:textColor="?attr/tcAccent" />
 
     <TextView
         android:id="@+id/tvFloatText"
@@ -28,5 +28,5 @@
         android:ellipsize="end"
         android:text="00:00 · 计时"
         android:textSize="12sp"
-        android:textColor="@color/floatText" />
+        android:textColor="?attr/tcFloatText" />
 </LinearLayout>

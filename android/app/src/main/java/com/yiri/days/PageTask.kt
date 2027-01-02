@@ -65,7 +65,7 @@ internal class TaskRowView(ctx: Context) : LinearLayout(ctx) {
     /** 分组卡片的第一行 / 最后一行：绿色填充要跟着卡片圆角裁掉两个角 */
     var roundTop = false
     var roundBottom = false
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x6622A06B }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (ThemeKit.isNavy()) 0x334CC9F0 else 0x6622A06B }
     private val clip = android.graphics.Path()
     private val rr = 14f * resources.displayMetrics.density
 
@@ -133,7 +133,7 @@ internal fun MainActivity.refreshTaskPage() {
         if (group.childCount > 0) {
             group.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { marginStart = p(10) }
-                setBackgroundColor(ContextCompat.getColor(this@refreshTaskPage, R.color.line))
+                setBackgroundColor(ThemeKit.color(this@refreshTaskPage, R.color.line))
             })
         }
         val row = taskRow(t, level, kids.isNotEmpty())
@@ -202,8 +202,8 @@ internal fun MainActivity.refreshTaskPage() {
 
 /** 「已完成 3 项」折成一行（层叠的小横线提示好几条收在一块），点一下展开 / 再点收起 */
 private fun MainActivity.doneGroupRow(parentId: Long, n: Int, open: Boolean, level: Int): View {
-    val dim = ContextCompat.getColor(this, R.color.textDim)
-    val green = ContextCompat.getColor(this, R.color.doneGreen)
+    val dim = ThemeKit.color(this, R.color.textDim)
+    val green = ThemeKit.color(this, R.color.doneGreen)
     val row = LinearLayout(this)
     row.orientation = LinearLayout.HORIZONTAL
     row.gravity = Gravity.CENTER_VERTICAL
@@ -263,8 +263,8 @@ internal fun MainActivity.taskProgress(t: Task): Float {
 
 private fun MainActivity.taskRow(t: Task, level: Int, hasKids: Boolean): View {
     val accent = Prefs.accentColor(this)
-    val dim = ContextCompat.getColor(this, R.color.textDim)
-    val text = ContextCompat.getColor(this, R.color.text)
+    val dim = ThemeKit.color(this, R.color.textDim)
+    val text = ThemeKit.color(this, R.color.text)
 
     val row = TaskRowView(this)
     row.progress = taskProgress(t)
@@ -431,7 +431,7 @@ internal fun MainActivity.taskRowMenu(t: Task) {
     val doneNow = if (latest.cycle > 0) bodyDoneInPeriod(latest) else latest.done
     val today = T.dayStart(System.currentTimeMillis())
     val dp = { v: Float -> Ui.dp(this, v).toInt() }
-    val dim = ContextCompat.getColor(this, R.color.textDim)
+    val dim = ThemeKit.color(this, R.color.textDim)
     val accent = Prefs.accentColor(this)
 
     val box = LinearLayout(this)
@@ -527,7 +527,7 @@ internal fun MainActivity.taskRowMenu(t: Task) {
             tv.setTextColor(
                 when {
                     primary -> Color.WHITE
-                    danger -> ContextCompat.getColor(this, R.color.warn)
+                    danger -> ThemeKit.color(this, R.color.warn)
                     else -> accent
                 }
             )
@@ -536,8 +536,8 @@ internal fun MainActivity.taskRowMenu(t: Task) {
                 setColor(
                     when {
                         primary -> accent
-                        danger -> ContextCompat.getColor(this@taskRowMenu, R.color.warnSoft)
-                        else -> ContextCompat.getColor(this@taskRowMenu, R.color.primarySoft)
+                        danger -> ThemeKit.color(this@taskRowMenu, R.color.warnSoft)
+                        else -> ThemeKit.color(this@taskRowMenu, R.color.primarySoft)
                     }
                 )
             }
@@ -752,7 +752,7 @@ internal fun MainActivity.ensureTaskDragViews() {
     if (taskDragHint == null) {
         val h = TextView(this).apply {
             textSize = 10.5f
-            setTextColor(ContextCompat.getColor(this@ensureTaskDragViews, R.color.floatText))
+            setTextColor(ThemeKit.color(this@ensureTaskDragViews, R.color.floatText))
             setPadding(p(10), p(5), p(10), p(5))
             background = ContextCompat.getDrawable(this@ensureTaskDragViews, R.drawable.bg_float)
             elevation = p(12).toFloat()
@@ -1137,13 +1137,13 @@ internal fun MainActivity.taskSwipeMove(x: Float, y: Float): Boolean {
         val toFree = latest.bodyTime < 0 && latest.cycInto == 2
         val dst = if (toFree) "待办" else "今日待办"
         label = if (past) "← 松手 · 移到$dst" else "← 继续左滑 · 移到$dst"
-        color = if (past) 0xFF8AB4FF.toInt() else ContextCompat.getColor(this, R.color.floatText)
+        color = if (past) 0xFF8AB4FF.toInt() else ThemeKit.color(this, R.color.floatText)
     } else if (markedNow) {
         label = if (past) "→ 松手 · 取消标记" else "→ 继续右滑 · 取消标记"
-        color = if (past) 0xFFFFB4AB.toInt() else ContextCompat.getColor(this, R.color.floatText)
+        color = if (past) 0xFFFFB4AB.toInt() else ThemeKit.color(this, R.color.floatText)
     } else {
         label = if (past) "→ 松手 · 标记" else "→ 继续右滑 · 标记"
-        color = if (past) 0xFF5BD08C.toInt() else ContextCompat.getColor(this, R.color.floatText)
+        color = if (past) 0xFF5BD08C.toInt() else ThemeKit.color(this, R.color.floatText)
     }
     hint.text = label
     hint.setTextColor(color)
@@ -1227,7 +1227,7 @@ internal fun MainActivity.showTaskEditor(src: Task?, parentId: Long = 0) {
     fun label(s: String): TextView = TextView(this).apply {
         text = s
         textSize = 11f
-        setTextColor(ContextCompat.getColor(this@showTaskEditor, R.color.textDim))
+        setTextColor(ThemeKit.color(this@showTaskEditor, R.color.textDim))
         setPadding(0, p(10), 0, p(4))
     }
 
@@ -1243,7 +1243,7 @@ internal fun MainActivity.showTaskEditor(src: Task?, parentId: Long = 0) {
     timeChip.textSize = 12f
     timeChip.setPadding(p(12), p(6), p(12), p(6))
     timeChip.background = ContextCompat.getDrawable(this, R.drawable.bg_chip)
-    timeChip.setTextColor(ContextCompat.getColor(this, R.color.primary))
+    timeChip.setTextColor(ThemeKit.color(this, R.color.primary))
     repaintTimeChip()
     timeChip.setOnClickListener {
         Pickers.dateTime(
@@ -1399,7 +1399,7 @@ internal fun MainActivity.chips(
         views.forEachIndexed { i, v ->
             val on = if (multi) selected?.contains(i) == true else get() == i
             v.setTextColor(
-                ContextCompat.getColor(
+                ThemeKit.color(
                     this,
                     if (on) R.color.primary else R.color.textDim
                 )

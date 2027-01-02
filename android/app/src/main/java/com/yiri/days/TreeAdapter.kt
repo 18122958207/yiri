@@ -55,10 +55,10 @@ class TreeAdapter(
     override fun onBindViewHolder(h: VH, position: Int) {
         val r = rows[position]
         val ctx = h.itemView.context
-        val accent = ContextCompat.getColor(ctx, R.color.primary)
-        val dim = ContextCompat.getColor(ctx, R.color.textDim)
-        val text = ContextCompat.getColor(ctx, R.color.text)
-        val warn = ContextCompat.getColor(ctx, R.color.warn)
+        val accent = ThemeKit.color(ctx, R.color.primary)
+        val dim = ThemeKit.color(ctx, R.color.textDim)
+        val text = ThemeKit.color(ctx, R.color.text)
+        val warn = ThemeKit.color(ctx, R.color.warn)
 
         val padStart = (8 + r.level * 18) * ctx.resources.displayMetrics.density
         h.itemView.setPadding(padStart.toInt(), h.itemView.paddingTop, h.itemView.paddingEnd, h.itemView.paddingBottom)

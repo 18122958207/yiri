@@ -23,7 +23,7 @@ class TimelineHeaderView @JvmOverloads constructor(
 
     private val labelW: Float = ctx.resources.getDimension(R.dimen.timeline_label)
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(ctx, R.color.textDim)
+        color = ThemeKit.color(ctx, R.color.textDim)
         textSize = dp(9.5f)
     }
 

@@ -17,13 +17,13 @@
         android:gravity="center"
         android:text="≡"
         android:textSize="15sp"
-        android:textColor="@color/textDim" />
+        android:textColor="?attr/tcTextDim" />
 
     <View
         android:id="@+id/prioBar"
         android:layout_width="3dp"
         android:layout_height="34dp"
-        android:background="@color/prioMid" />
+        android:background="?attr/tcPrioMid" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -40,7 +40,7 @@
             android:ellipsize="end"
             android:textSize="13sp"
             android:textStyle="bold"
-            android:textColor="@color/text" />
+            android:textColor="?attr/tcText" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -56,7 +56,7 @@
                 android:singleLine="true"
                 android:ellipsize="end"
                 android:textSize="10sp"
-                android:textColor="@color/textDim" />
+                android:textColor="?attr/tcTextDim" />
 
             <TextView
                 android:id="@+id/btnTimer"
@@ -67,7 +67,7 @@
                 android:background="@drawable/bg_chip"
                 android:text="计"
                 android:textSize="10sp"
-                android:textColor="@color/primary" />
+                android:textColor="?attr/tcPrimary" />
 
             <TextView
                 android:id="@+id/btnDone"
@@ -78,7 +78,7 @@
                 android:background="@drawable/bg_chip"
                 android:text="✓"
                 android:textSize="12sp"
-                android:textColor="@color/text" />
+                android:textColor="?attr/tcText" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

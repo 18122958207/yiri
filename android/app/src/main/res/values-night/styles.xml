@@ -11,6 +11,20 @@
         <item name="android:textColorPrimary">@color/text</item>
         <item name="android:textColorSecondary">@color/textDim</item>
         <item name="android:textColorHint">@color/textDim</item>
+        <item name="tcBg">@color/bg</item>
+        <item name="tcPanel">@color/panel</item>
+        <item name="tcPanel2">@color/panel2</item>
+        <item name="tcText">@color/text</item>
+        <item name="tcTextDim">@color/textDim</item>
+        <item name="tcLine">@color/line</item>
+        <item name="tcPrimary">@color/primary</item>
+        <item name="tcPrimarySoft">@color/primarySoft</item>
+        <item name="tcAccent">@color/accent</item>
+        <item name="tcPrioMid">@color/prioMid</item>
+        <item name="tcWarn">@color/warn</item>
+        <item name="tcNavBg">@color/navBg</item>
+        <item name="tcFloatBg">@color/floatBg</item>
+        <item name="tcFloatText">@color/floatText</item>
         <item name="alertDialogTheme">@style/AppDialog</item>
     </style>
 

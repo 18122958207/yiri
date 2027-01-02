@@ -49,7 +49,7 @@ class TodoDrag(
             maxWidth = dp(210f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(ContextCompat.getColor(act, R.color.text))
+            setTextColor(ThemeKit.color(act, R.color.text))
             setBackgroundResource(R.drawable.bg_chip_sel)
             setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
             elevation = dp(10f).toFloat()

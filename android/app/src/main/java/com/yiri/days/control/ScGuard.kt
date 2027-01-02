@@ -1,5 +1,6 @@
 package com.yiri.days.control
 
+import com.yiri.days.ThemeKit
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -96,6 +97,7 @@ class ScGuard : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ThemeKit.sync(this)
         ScStore.init(this)
         ScUsage.init(this)
         ScNotify.channels(this)

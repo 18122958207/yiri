@@ -1,5 +1,6 @@
 package com.yiri.days.control
 
+import com.yiri.days.ThemeKit
 import android.graphics.Color
 import android.os.Bundle
 import android.text.Editable
@@ -33,6 +34,7 @@ class ScPickerPage : AppCompatActivity() {
     private var showSystem = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        ThemeKit.applySc(this)
         super.onCreate(savedInstanceState)
         ScStore.init(this)
         mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_GLOBAL
@@ -57,7 +59,7 @@ class ScPickerPage : AppCompatActivity() {
         search.hint = "搜索应用"
         search.setTextSize(13f)
         search.setSingleLine()
-        search.setBackgroundColor(Color.WHITE)
+        search.setBackgroundColor(C.card)
         search.setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}

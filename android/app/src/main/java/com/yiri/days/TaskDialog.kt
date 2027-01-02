@@ -73,7 +73,7 @@ object TaskDialog {
                 tv.textSize = 11f
                 tv.setPadding(dp(act, 10), dp(act, 5), dp(act, 10), dp(act, 5))
                 tv.setTextColor(
-                    androidx.core.content.ContextCompat.getColor(act, R.color.primary)
+                    ThemeKit.color(act, R.color.primary)
                 )
                 tv.setBackgroundResource(R.drawable.bg_chip)
                 val lp = LinearLayout.LayoutParams(
@@ -106,7 +106,7 @@ object TaskDialog {
             listOf(p0, p1, p2).forEachIndexed { i, tv ->
                 tv.setBackgroundResource(if (i == prio) R.drawable.bg_chip_sel else R.drawable.bg_chip)
                 tv.setTextColor(
-                    androidx.core.content.ContextCompat.getColor(
+                    ThemeKit.color(
                         act, if (i == prio) R.color.primary else R.color.text
                     )
                 )

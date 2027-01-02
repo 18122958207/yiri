@@ -11,6 +11,20 @@
         <item name="android:textColorPrimary">@color/text</item>
         <item name="android:textColorSecondary">@color/textDim</item>
         <item name="android:textColorHint">@color/textDim</item>
+        <item name="tcBg">@color/bg</item>
+        <item name="tcPanel">@color/panel</item>
+        <item name="tcPanel2">@color/panel2</item>
+        <item name="tcText">@color/text</item>
+        <item name="tcTextDim">@color/textDim</item>
+        <item name="tcLine">@color/line</item>
+        <item name="tcPrimary">@color/primary</item>
+        <item name="tcPrimarySoft">@color/primarySoft</item>
+        <item name="tcAccent">@color/accent</item>
+        <item name="tcPrioMid">@color/prioMid</item>
+        <item name="tcWarn">@color/warn</item>
+        <item name="tcNavBg">@color/navBg</item>
+        <item name="tcFloatBg">@color/floatBg</item>
+        <item name="tcFloatText">@color/floatText</item>
         <item name="alertDialogTheme">@style/AppDialog</item>
     </style>
 
@@ -38,6 +52,20 @@
         <item name="android:textColorPrimary">#161A33</item>
         <item name="android:textColorSecondary">#7A8095</item>
         <item name="android:textColorHint">#7A8095</item>
+        <item name="tcBg">@color/bg</item>
+        <item name="tcPanel">@color/panel</item>
+        <item name="tcPanel2">@color/panel2</item>
+        <item name="tcText">@color/text</item>
+        <item name="tcTextDim">@color/textDim</item>
+        <item name="tcLine">@color/line</item>
+        <item name="tcPrimary">@color/primary</item>
+        <item name="tcPrimarySoft">@color/primarySoft</item>
+        <item name="tcAccent">@color/accent</item>
+        <item name="tcPrioMid">@color/prioMid</item>
+        <item name="tcWarn">@color/warn</item>
+        <item name="tcNavBg">@color/navBg</item>
+        <item name="tcFloatBg">@color/floatBg</item>
+        <item name="tcFloatText">@color/floatText</item>
         <item name="alertDialogTheme">@style/AppDialog</item>
     </style>
 
@@ -45,5 +73,70 @@
         <item name="colorAccent">@color/primary</item>
         <item name="android:windowBackground">@color/panel</item>
         <item name="android:textColorPrimary">@color/text</item>
+    </style>
+
+    <style name="AppThemeNavy" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#4CC9F0</item>
+        <item name="colorPrimaryDark">#0A1020</item>
+        <item name="colorAccent">#4CC9F0</item>
+        <item name="colorControlActivated">#4CC9F0</item>
+        <item name="android:windowBackground">#0A1020</item>
+        <item name="android:statusBarColor">#0A1020</item>
+        <item name="android:navigationBarColor">#0D1527</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:textColorPrimary">#EAF0FF</item>
+        <item name="android:textColorSecondary">#8293B0</item>
+        <item name="android:textColorHint">#8293B0</item>
+        <item name="tcBg">#0A1020</item>
+        <item name="tcPanel">#111A2E</item>
+        <item name="tcPanel2">#172440</item>
+        <item name="tcText">#EAF0FF</item>
+        <item name="tcTextDim">#8293B0</item>
+        <item name="tcLine">#22304A</item>
+        <item name="tcPrimary">#4CC9F0</item>
+        <item name="tcPrimarySoft">#173247</item>
+        <item name="tcAccent">#7B8CFF</item>
+        <item name="tcPrioMid">#4CC9F0</item>
+        <item name="tcWarn">#FF7B7B</item>
+        <item name="tcNavBg">#0D1527</item>
+        <item name="tcFloatBg">#111A2E</item>
+        <item name="tcFloatText">#EAF0FF</item>
+        <item name="alertDialogTheme">@style/AppDialogNavy</item>
+    </style>
+
+    <style name="ScThemeNavy" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#4CC9F0</item>
+        <item name="colorPrimaryDark">#0A1020</item>
+        <item name="colorAccent">#4CC9F0</item>
+        <item name="colorControlActivated">#4CC9F0</item>
+        <item name="android:windowBackground">#0A1020</item>
+        <item name="android:statusBarColor">#0A1020</item>
+        <item name="android:navigationBarColor">#0D1527</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:textColorPrimary">#EAF0FF</item>
+        <item name="android:textColorSecondary">#8293B0</item>
+        <item name="android:textColorHint">#8293B0</item>
+        <item name="tcBg">#0A1020</item>
+        <item name="tcPanel">#111A2E</item>
+        <item name="tcPanel2">#172440</item>
+        <item name="tcText">#EAF0FF</item>
+        <item name="tcTextDim">#8293B0</item>
+        <item name="tcLine">#22304A</item>
+        <item name="tcPrimary">#4CC9F0</item>
+        <item name="tcPrimarySoft">#173247</item>
+        <item name="tcAccent">#7B8CFF</item>
+        <item name="tcPrioMid">#4CC9F0</item>
+        <item name="tcWarn">#FF7B7B</item>
+        <item name="tcNavBg">#0D1527</item>
+        <item name="tcFloatBg">#111A2E</item>
+        <item name="tcFloatText">#EAF0FF</item>
+        <item name="alertDialogTheme">@style/AppDialogNavy</item>
+    </style>
+
+    <style name="AppDialogNavy" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="colorAccent">#4CC9F0</item>
+        <item name="android:windowBackground">#111A2E</item>
+        <item name="android:textColorPrimary">#EAF0FF</item>
+        <item name="android:textColorSecondary">#8293B0</item>
     </style>
 </resources>

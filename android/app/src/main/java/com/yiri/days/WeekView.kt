@@ -33,7 +33,7 @@ class WeekView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     private val pHead = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = sp(10f) }
     private val pLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = dp(0.6f)
-        color = ContextCompat.getColor(ctx, R.color.line)
+        color = ThemeKit.color(ctx, R.color.line)
     }
     private val pFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pBlock = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -68,8 +68,8 @@ class WeekView(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
         val colW = (w - labelW) / n
         val today = T.dayStart(System.currentTimeMillis())
         val accent = Prefs.accentColor(context)
-        val dim = ContextCompat.getColor(context, R.color.textDim)
-        val text = ContextCompat.getColor(context, R.color.text)
+        val dim = ThemeKit.color(context, R.color.textDim)
+        val text = ThemeKit.color(context, R.color.text)
 
         // 表头：周几 + 日期；今天高亮
         for (i in 0 until n) {

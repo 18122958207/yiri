@@ -68,7 +68,7 @@ internal fun MainActivity.safeBuildSettings() {
                 settingsBox.addView(TextView(this).apply {
                     text = "页面加载出错：" + (e.message ?: e.javaClass.simpleName)
                     textSize = 12f
-                    setTextColor(ContextCompat.getColor(act, R.color.warn))
+                    setTextColor(ThemeKit.color(act, R.color.warn))
                     setPadding(dp(16), dp(12), dp(16), dp(12))
                 })
             }
@@ -176,7 +176,7 @@ private fun MainActivity.addSyncSection() {
         val st = TextView(this).apply {
             text = SyncRouter.lastStatus
             textSize = 11f
-            setTextColor(ContextCompat.getColor(act, R.color.textDim))
+            setTextColor(ThemeKit.color(act, R.color.textDim))
             setPadding(dp(16), dp(2), dp(16), dp(8))
         }
         lanStatusView = st
@@ -256,7 +256,7 @@ internal fun MainActivity.buildSettingsSub() {
         row.addView(TextView(this).apply {
             text = "主色"
             textSize = 14f
-            setTextColor(ContextCompat.getColor(act, R.color.text))
+            setTextColor(ThemeKit.color(act, R.color.text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         for (i in 0..3) {
@@ -468,7 +468,9 @@ internal fun MainActivity.buildSettingsSub() {
 
         addSection("外观")
         addCard().also { c ->
-            addRow(c, "深浅色", Prefs.nightLabel(this), R.id.btnAdd.hashCode()) { pickNight() }
+            addRow(c, "界面主题", Prefs.themeLabel(this), "theme_row") { pickTheme() }
+            if (Prefs.themeIndex(this) == Prefs.THEME_ORIGINAL)
+                addRow(c, "深浅色", Prefs.nightLabel(this), R.id.btnAdd.hashCode()) { pickNight() }
             addRow(
                 c, "复制时加「（副本）」",
                 if (Prefs.copySuffix(this)) "开" else "关",
@@ -616,7 +618,7 @@ internal fun MainActivity.addSection(title: String) {
         settingsBox.addView(TextView(this).apply {
             text = title
             textSize = 12f
-            setTextColor(ContextCompat.getColor(act, R.color.textDim))
+            setTextColor(ThemeKit.color(act, R.color.textDim))
             setPadding(dp(6), dp(10), dp(6), dp(6))
         })
     }
@@ -651,14 +653,14 @@ internal fun MainActivity.addRow(
         row.addView(TextView(this).apply {
             text = label
             textSize = 14f
-            setTextColor(ContextCompat.getColor(act, R.color.text))
+            setTextColor(ThemeKit.color(act, R.color.text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         val valView = TextView(this).apply {
             text = if (value.isEmpty()) "›" else value
             textSize = 13f
             setTextColor(
-                if (value.isEmpty()) ContextCompat.getColor(act, R.color.textDim)
+                if (value.isEmpty()) ThemeKit.color(act, R.color.textDim)
                 else Prefs.accentColor(act)
             )
         }
@@ -713,14 +715,14 @@ internal fun MainActivity.showTrash() {
             val tv1 = TextView(this).apply {
                 text = item.title.ifBlank { "（无标题）" }
                 textSize = 15f
-                setTextColor(ContextCompat.getColor(this@showTrash, R.color.text))
+                setTextColor(ThemeKit.color(this@showTrash, R.color.text))
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             }
             val tv2 = TextView(this).apply {
                 text = kindText + " · " + T.fmtDate(item.deletedMs) + " 删除" +
                     (if (item.detail.isBlank()) "" else " · " + item.detail)
                 textSize = 12f
-                setTextColor(ContextCompat.getColor(this@showTrash, R.color.textDim))
+                setTextColor(ThemeKit.color(this@showTrash, R.color.textDim))
                 setPadding(0, (2 * dp).toInt(), 0, 0)
             }
             row.addView(tv1)
@@ -755,7 +757,7 @@ internal fun MainActivity.showTrash() {
             }
             box.addView(row)
             val line = View(this).apply {
-                setBackgroundColor(ContextCompat.getColor(this@showTrash, R.color.line))
+                setBackgroundColor(ThemeKit.color(this@showTrash, R.color.line))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, (0.7 * dp).toInt()
                 )
@@ -846,6 +848,20 @@ internal fun MainActivity.pickPosition() {
             .show()
     }
 
+internal fun MainActivity.pickTheme() {
+    val labels = arrayOf("深蓝夜航", "原主题")
+    AlertDialog.Builder(this)
+        .setTitle("界面主题")
+        .setSingleChoiceItems(labels, Prefs.themeIndex(this)) { d, which ->
+            Prefs.setTheme(this, which)
+            d.dismiss()
+            FloatNow.refresh()
+            recreate()
+        }
+        .setNegativeButton("取消", null)
+        .show()
+}
+
 internal fun MainActivity.pickNight() {
         val labels = arrayOf("跟随系统", "浅色", "深色")
         AlertDialog.Builder(this)
@@ -871,7 +887,7 @@ internal fun MainActivity.showPillWidthDialog() {
     val label = TextView(this).apply {
         text = "最大宽度：${cur}dp"
         textSize = 15f
-        setTextColor(ContextCompat.getColor(this@showPillWidthDialog, R.color.text))
+        setTextColor(ThemeKit.color(this@showPillWidthDialog, R.color.text))
         setPadding((2 * d).toInt(), 0, 0, (4 * d).toInt())
     }
     val bar = SeekBar(this).apply {

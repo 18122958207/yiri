@@ -86,13 +86,13 @@ private object TaskStats {
         val totalFocus = focusOfDay.values.sum()
         val totalDone = done.size
 
-        val bg = ContextCompat.getColor(c, R.color.bg)
-        val panel = ContextCompat.getColor(c, R.color.panel)
-        val textC = ContextCompat.getColor(c, R.color.text)
-        val dim = ContextCompat.getColor(c, R.color.textDim)
-        val line = ContextCompat.getColor(c, R.color.line)
-        val primary = ContextCompat.getColor(c, R.color.primary)
-        val green = ContextCompat.getColor(c, R.color.doneGreen)
+        val bg = ThemeKit.color(c, R.color.bg)
+        val panel = ThemeKit.color(c, R.color.panel)
+        val textC = ThemeKit.color(c, R.color.text)
+        val dim = ThemeKit.color(c, R.color.textDim)
+        val line = ThemeKit.color(c, R.color.line)
+        val primary = ThemeKit.color(c, R.color.primary)
+        val green = ThemeKit.color(c, R.color.doneGreen)
 
         fun card(): LinearLayout = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
@@ -273,7 +273,7 @@ private object TaskStats {
                             if (ds == selDay) {
                                 setStroke(dp(1.6f), primary)
                             } else if (ds == T.dayStart(System.currentTimeMillis())) {
-                                setStroke(dp(1f), ContextCompat.getColor(c, R.color.line))
+                                setStroke(dp(1f), ThemeKit.color(c, R.color.line))
                             }
                         }
                         setOnClickListener {

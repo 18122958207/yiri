@@ -58,13 +58,13 @@ class TodoAdapter(
         holder.title.text = titleOf?.invoke(t) ?: t.title
         val overdue = t.flag == 1
         holder.bar.setBackgroundColor(
-            if (overdue) ContextCompat.getColor(c, R.color.warn) else Ui.prioColor(c, t.prio)
+            if (overdue) ThemeKit.color(c, R.color.warn) else Ui.prioColor(c, t.prio)
         )
         holder.title.setTextColor(
-            ContextCompat.getColor(c, if (overdue) R.color.warn else R.color.text)
+            ThemeKit.color(c, if (overdue) R.color.warn else R.color.text)
         )
         holder.sub.setTextColor(
-            ContextCompat.getColor(c, if (overdue) R.color.warn else R.color.textDim)
+            ThemeKit.color(c, if (overdue) R.color.warn else R.color.textDim)
         )
         val bits = ArrayList<String>()
         t.tag?.trim()?.takeIf { it.isNotEmpty() }?.let { bits.add("#$it") }

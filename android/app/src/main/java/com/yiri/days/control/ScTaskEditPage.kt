@@ -1,5 +1,6 @@
 package com.yiri.days.control
 
+import com.yiri.days.ThemeKit
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -24,6 +25,7 @@ class ScTaskEditPage : AppCompatActivity() {
     private var sleep: SleepTask? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        ThemeKit.applySc(this)
         super.onCreate(savedInstanceState)
         ScStore.init(this)
         id = intent.getIntExtra(EXTRA_ID, 0)

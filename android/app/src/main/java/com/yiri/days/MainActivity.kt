@@ -265,6 +265,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Prefs.applyNight(this)
+        ThemeKit.applyApp(this)
         super.onCreate(savedInstanceState)
         // 手表（窄屏）走精简界面：看现在 / 勾完成 / 计时
         if (WatchActivity.isWatch(this)) {
@@ -659,7 +660,7 @@ class MainActivity : AppCompatActivity() {
         }
         val accent = Prefs.accentColor(this)
         navLabels.forEachIndexed { i, tv ->
-            tv.setTextColor(if (i == p.ordinal) accent else ContextCompat.getColor(this, R.color.textDim))
+            tv.setTextColor(if (i == p.ordinal) accent else ThemeKit.color(this, R.color.textDim))
             tv.typeface = if (i == p.ordinal) android.graphics.Typeface.DEFAULT_BOLD else null
         }
         if (p == Page.SETTINGS) safeBuildSettings()
@@ -1298,9 +1299,9 @@ class MainActivity : AppCompatActivity() {
         dropDelete.text = "删除"
         dropCopy.text = "待办"
         dropPending.text = "取消"
-        dropDelete.setTextColor(ContextCompat.getColor(this, R.color.warn))
-        dropCopy.setTextColor(ContextCompat.getColor(this, R.color.primary))
-        dropPending.setTextColor(ContextCompat.getColor(this, R.color.textDim))
+        dropDelete.setTextColor(ThemeKit.color(this, R.color.warn))
+        dropCopy.setTextColor(ThemeKit.color(this, R.color.primary))
+        dropPending.setTextColor(ThemeKit.color(this, R.color.textDim))
         dropDelete.setBackgroundResource(R.drawable.bg_drop_del)
         dropCopy.setBackgroundResource(R.drawable.bg_copy_zone)
         dropPending.setBackgroundResource(R.drawable.bg_copy_zone)
@@ -1391,7 +1392,7 @@ class MainActivity : AppCompatActivity() {
         val v = TextView(this)
         v.textSize = 12f
         v.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        v.setTextColor(ContextCompat.getColor(this, R.color.primary))
+        v.setTextColor(ThemeKit.color(this, R.color.primary))
         v.setBackgroundResource(R.drawable.bg_chip_sel)
         v.setPadding(30, 12, 30, 12)
         v.elevation = 12f
@@ -1528,7 +1529,7 @@ class MainActivity : AppCompatActivity() {
 
     internal fun p(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
 
-    internal fun col(id: Int): Int = ContextCompat.getColor(this, id)
+    internal fun col(id: Int): Int = ThemeKit.color(this, id)
 
     internal fun locateTask(t: Task) {
         val s = t.startMs ?: return

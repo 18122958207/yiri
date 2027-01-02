@@ -3,7 +3,7 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg">
+    android:background="?attr/tcBg">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -33,7 +33,7 @@
                     android:gravity="center"
                     android:text="@string/prev"
                     android:textSize="22sp"
-                    android:textColor="@color/textDim" />
+                    android:textColor="?attr/tcTextDim" />
 
 
 
@@ -52,7 +52,7 @@
                         android:ellipsize="end"
                         android:textSize="15sp"
                         android:textStyle="bold"
-                        android:textColor="@color/text" />
+                        android:textColor="?attr/tcText" />
 
                     <TextView
                         android:id="@+id/tvSub"
@@ -60,7 +60,7 @@
                         android:layout_height="wrap_content"
                         android:singleLine="true"
                         android:textSize="10sp"
-                        android:textColor="@color/textDim" />
+                        android:textColor="?attr/tcTextDim" />
                 </LinearLayout>
 
                 <TextView
@@ -70,7 +70,7 @@
                     android:gravity="center"
                     android:text="@string/next"
                     android:textSize="22sp"
-                    android:textColor="@color/textDim" />
+                    android:textColor="?attr/tcTextDim" />
 
                 <TextView
                     android:id="@+id/btnToday"
@@ -80,7 +80,7 @@
                     android:background="@drawable/bg_chip_sel"
                     android:text="今天"
                     android:textSize="11sp"
-                    android:textColor="@color/primary"
+                    android:textColor="?attr/tcPrimary"
                     android:visibility="gone" />
 
                 <TextView
@@ -90,7 +90,7 @@
                     android:gravity="center"
                     android:text="@string/more"
                     android:textSize="18sp"
-                    android:textColor="@color/textDim" />
+                    android:textColor="?attr/tcTextDim" />
 
                 <TextView
                     android:id="@+id/btnUndo"
@@ -104,7 +104,7 @@
                     android:text="↶ 撤销"
                     android:textSize="11sp"
                     android:textStyle="bold"
-                    android:textColor="@color/primary"
+                    android:textColor="?attr/tcPrimary"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -130,7 +130,7 @@
                     android:singleLine="true"
                     android:ellipsize="end"
                     android:textSize="11sp"
-                    android:textColor="@color/warn" />
+                    android:textColor="?attr/tcWarn" />
 
                 <TextView
                     android:id="@+id/btnDueDone"
@@ -141,7 +141,7 @@
                     android:gravity="center"
                     android:text="完成"
                     android:textSize="11sp"
-                    android:textColor="@color/primary" />
+                    android:textColor="?attr/tcPrimary" />
             </LinearLayout>
 
             <!-- 多选工具条（默认隐藏） -->
@@ -177,7 +177,7 @@
                         android:text="已选 0"
                         android:textSize="11sp"
                         android:textStyle="bold"
-                        android:textColor="@color/text" />
+                        android:textColor="?attr/tcText" />
 
                     <TextView
                         android:id="@+id/btnSelAll"
@@ -189,7 +189,7 @@
                         android:background="@drawable/bg_chip"
                         android:text="全选"
                         android:textSize="11sp"
-                        android:textColor="@color/textDim" />
+                        android:textColor="?attr/tcTextDim" />
 
                     <TextView
                         android:id="@+id/btnSelTag"
@@ -202,7 +202,7 @@
                         android:background="@drawable/bg_chip"
                         android:text="🏷标签"
                         android:textSize="11sp"
-                        android:textColor="@color/primary" />
+                        android:textColor="?attr/tcPrimary" />
 
                     <TextView
                         android:id="@+id/btnSelDone"
@@ -215,7 +215,7 @@
                         android:background="@drawable/bg_chip"
                         android:text="✓完成"
                         android:textSize="11sp"
-                        android:textColor="@color/textDim" />
+                        android:textColor="?attr/tcTextDim" />
 
                     <TextView
                         android:id="@+id/btnSelDel"
@@ -228,7 +228,7 @@
                         android:background="@drawable/bg_chip"
                         android:text="🗑"
                         android:textSize="11sp"
-                        android:textColor="@color/warn" />
+                        android:textColor="?attr/tcWarn" />
 
                     <TextView
                         android:id="@+id/btnSelExit"
@@ -238,7 +238,7 @@
                         android:gravity="center"
                         android:text="✕"
                         android:textSize="12sp"
-                        android:textColor="@color/textDim" />
+                        android:textColor="?attr/tcTextDim" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -312,7 +312,7 @@
                         android:background="@drawable/bg_chip"
                         android:text="已安排 · 统计"
                         android:textSize="10sp"
-                        android:textColor="@color/primary" />
+                        android:textColor="?attr/tcPrimary" />
 
                     <LinearLayout
                         android:layout_width="wrap_content"
@@ -329,7 +329,7 @@
                             android:background="@drawable/bg_chip_sel"
                             android:text="日"
                             android:textSize="10sp"
-                            android:textColor="@color/primary" />
+                            android:textColor="?attr/tcPrimary" />
 
                         <TextView
                             android:id="@+id/btnView3"
@@ -340,7 +340,7 @@
                             android:background="@drawable/bg_chip"
                             android:text="三"
                             android:textSize="10sp"
-                            android:textColor="@color/textDim" />
+                            android:textColor="?attr/tcTextDim" />
 
                         <TextView
                             android:id="@+id/btnViewWeek"
@@ -351,7 +351,7 @@
                             android:background="@drawable/bg_chip"
                             android:text="周"
                             android:textSize="10sp"
-                            android:textColor="@color/textDim" />
+                            android:textColor="?attr/tcTextDim" />
 
                         <TextView
                             android:id="@+id/btnViewMonth"
@@ -362,7 +362,7 @@
                             android:background="@drawable/bg_chip"
                             android:text="月"
                             android:textSize="10sp"
-                            android:textColor="@color/textDim" />
+                            android:textColor="?attr/tcTextDim" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -384,7 +384,7 @@
                             android:text="回到现在"
                             android:textSize="11sp"
                             android:textStyle="bold"
-                            android:textColor="@color/primary" />
+                            android:textColor="?attr/tcPrimary" />
 
                         <TextView
                             android:id="@+id/btnEdit"
@@ -398,7 +398,7 @@
                             android:text="编辑"
                             android:textSize="11sp"
                             android:textStyle="bold"
-                            android:textColor="@color/primary" />
+                            android:textColor="?attr/tcPrimary" />
                     </LinearLayout>
                 </FrameLayout>
 
@@ -436,7 +436,7 @@
                                 android:text="今日待办"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
-                                android:textColor="@color/text" />
+                                android:textColor="?attr/tcText" />
 
                         </LinearLayout>
 
@@ -461,7 +461,7 @@
                                 android:paddingEnd="8dp"
                                 android:text="今天没有不定时的待办"
                                 android:textSize="11sp"
-                                android:textColor="@color/textDim" />
+                                android:textColor="?attr/tcTextDim" />
                         </FrameLayout>
                     </LinearLayout>
 
@@ -497,7 +497,7 @@
                                 android:text="自由"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
-                                android:textColor="@color/text" />
+                                android:textColor="?attr/tcText" />
 
                             <TextView
                                 android:id="@+id/btnAdd"
@@ -508,7 +508,7 @@
                                 android:text="⋯"
                                 android:textSize="16sp"
                                 android:textStyle="bold"
-                                android:textColor="@color/primary" />
+                                android:textColor="?attr/tcPrimary" />
                         </LinearLayout>
 
                         <FrameLayout
@@ -532,7 +532,7 @@
                                 android:paddingEnd="8dp"
                                 android:text="没有空闲任务"
                                 android:textSize="11sp"
-                                android:textColor="@color/textDim" />
+                                android:textColor="?attr/tcTextDim" />
 
                             <TextView
                                 android:id="@+id/btnFab"
@@ -582,7 +582,7 @@
                         android:text="任务"
                         android:textSize="16sp"
                         android:textStyle="bold"
-                        android:textColor="@color/text" />
+                        android:textColor="?attr/tcText" />
 
                     <TextView
                         android:id="@+id/tvTreeSub"
@@ -590,7 +590,7 @@
                         android:layout_height="wrap_content"
                         android:text=""
                         android:textSize="11sp"
-                        android:textColor="@color/textDim" />
+                        android:textColor="?attr/tcTextDim" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -626,7 +626,7 @@
                     android:paddingEnd="24dp"
                     android:text="还没有任务"
                     android:textSize="12sp"
-                    android:textColor="@color/textDim" />
+                    android:textColor="?attr/tcTextDim" />
 
                 <TextView
                     android:id="@+id/btnTaskAdd"
@@ -668,7 +668,7 @@
                     android:gravity="center"
                     android:text="@string/prev"
                     android:textSize="22sp"
-                    android:textColor="@color/textDim" />
+                    android:textColor="?attr/tcTextDim" />
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -685,7 +685,7 @@
                         android:ellipsize="end"
                         android:textSize="15sp"
                         android:textStyle="bold"
-                        android:textColor="@color/text" />
+                        android:textColor="?attr/tcText" />
 
                     <TextView
                         android:id="@+id/tvSubR"
@@ -693,7 +693,7 @@
                         android:layout_height="wrap_content"
                         android:singleLine="true"
                         android:textSize="10sp"
-                        android:textColor="@color/textDim" />
+                        android:textColor="?attr/tcTextDim" />
                 </LinearLayout>
 
                 <TextView
@@ -703,7 +703,7 @@
                     android:gravity="center"
                     android:text="@string/next"
                     android:textSize="22sp"
-                    android:textColor="@color/textDim" />
+                    android:textColor="?attr/tcTextDim" />
 
                 <TextView
                     android:id="@+id/btnTodayR"
@@ -713,7 +713,7 @@
                     android:background="@drawable/bg_chip_sel"
                     android:text="今天"
                     android:textSize="11sp"
-                    android:textColor="@color/primary"
+                    android:textColor="?attr/tcPrimary"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -759,7 +759,7 @@
                                 android:background="@drawable/bg_chip_sel"
                                 android:text="日"
                                 android:textSize="10sp"
-                                android:textColor="@color/primary" />
+                                android:textColor="?attr/tcPrimary" />
 
                             <TextView
                                 android:id="@+id/btnRViewWeek"
@@ -770,7 +770,7 @@
                                 android:background="@drawable/bg_chip"
                                 android:text="周"
                                 android:textSize="10sp"
-                                android:textColor="@color/textDim" />
+                                android:textColor="?attr/tcTextDim" />
 
                             <TextView
                                 android:id="@+id/tvRViewHint"
@@ -781,7 +781,7 @@
                                 android:singleLine="true"
                                 android:text=""
                                 android:textSize="9.5sp"
-                                android:textColor="@color/textDim" />
+                                android:textColor="?attr/tcTextDim" />
                         </LinearLayout>
 
                         <com.yiri.days.TimelineHeaderView
@@ -848,7 +848,7 @@
                             android:text="今日统计"
                             android:textSize="13sp"
                             android:textStyle="bold"
-                            android:textColor="@color/text" />
+                            android:textColor="?attr/tcText" />
 
                         <TextView
                             android:id="@+id/btnStatMetric"
@@ -860,7 +860,7 @@
                             android:background="@drawable/bg_chip_sel"
                             android:text="专注时长"
                             android:textSize="10.5sp"
-                            android:textColor="@color/primary" />
+                            android:textColor="?attr/tcPrimary" />
 
                         <TextView
                             android:id="@+id/btnStatCat"
@@ -873,7 +873,7 @@
                             android:background="@drawable/bg_chip"
                             android:text="按标签"
                             android:textSize="10.5sp"
-                            android:textColor="@color/textDim" />
+                            android:textColor="?attr/tcTextDim" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -966,7 +966,7 @@
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:orientation="horizontal"
-            android:background="@color/navBg">
+            android:background="?attr/tcNavBg">
 
             <LinearLayout
                 android:id="@+id/navTodo"
@@ -980,7 +980,7 @@
                     android:id="@+id/indTodo"
                     android:layout_width="22dp"
                     android:layout_height="3dp"
-                    android:background="@color/primary" />
+                    android:background="?attr/tcPrimary" />
 
                 <TextView
                     android:id="@+id/tvNavTodo"
@@ -989,7 +989,7 @@
                     android:layout_marginTop="4dp"
                     android:text="待办"
                     android:textSize="12sp"
-                    android:textColor="@color/text" />
+                    android:textColor="?attr/tcText" />
             </LinearLayout>
 
             <LinearLayout
@@ -1004,7 +1004,7 @@
                     android:id="@+id/indTree"
                     android:layout_width="22dp"
                     android:layout_height="3dp"
-                    android:background="@color/primary"
+                    android:background="?attr/tcPrimary"
                     android:visibility="invisible" />
 
                 <TextView
@@ -1014,7 +1014,7 @@
                     android:layout_marginTop="4dp"
                     android:text="任务"
                     android:textSize="12sp"
-                    android:textColor="@color/text" />
+                    android:textColor="?attr/tcText" />
             </LinearLayout>
 
             <LinearLayout
@@ -1029,7 +1029,7 @@
                     android:id="@+id/indNotes"
                     android:layout_width="22dp"
                     android:layout_height="3dp"
-                    android:background="@color/primary"
+                    android:background="?attr/tcPrimary"
                     android:visibility="invisible" />
 
                 <TextView
@@ -1039,7 +1039,7 @@
                     android:layout_marginTop="4dp"
                     android:text="笔记"
                     android:textSize="12sp"
-                    android:textColor="@color/text" />
+                    android:textColor="?attr/tcText" />
             </LinearLayout>
 
             <LinearLayout
@@ -1054,7 +1054,7 @@
                     android:id="@+id/indReview"
                     android:layout_width="22dp"
                     android:layout_height="3dp"
-                    android:background="@color/primary"
+                    android:background="?attr/tcPrimary"
                     android:visibility="invisible" />
 
                 <TextView
@@ -1064,7 +1064,7 @@
                     android:layout_marginTop="4dp"
                     android:text="一日"
                     android:textSize="12sp"
-                    android:textColor="@color/text" />
+                    android:textColor="?attr/tcText" />
             </LinearLayout>
 
             <LinearLayout
@@ -1079,7 +1079,7 @@
                     android:id="@+id/indSettings"
                     android:layout_width="22dp"
                     android:layout_height="3dp"
-                    android:background="@color/primary"
+                    android:background="?attr/tcPrimary"
                     android:visibility="invisible" />
 
                 <TextView
@@ -1089,7 +1089,7 @@
                     android:layout_marginTop="4dp"
                     android:text="我的"
                     android:textSize="12sp"
-                    android:textColor="@color/text" />
+                    android:textColor="?attr/tcText" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
@@ -1114,7 +1114,7 @@
                     android:text="删除"
                     android:textSize="12sp"
                     android:textStyle="bold"
-                    android:textColor="@color/warn" />
+                    android:textColor="?attr/tcWarn" />
 
                 <TextView
                     android:id="@+id/dropCopy"
@@ -1126,7 +1126,7 @@
                     android:text="复制"
                     android:textSize="12sp"
                     android:textStyle="bold"
-                    android:textColor="@color/primary" />
+                    android:textColor="?attr/tcPrimary" />
 
                 <TextView
                     android:id="@+id/dropPending"
@@ -1137,7 +1137,7 @@
                     android:text="待办"
                     android:textSize="12sp"
                     android:textStyle="bold"
-                    android:textColor="@color/primary" />
+                    android:textColor="?attr/tcPrimary" />
             </LinearLayout>
 
 
@@ -1151,7 +1151,7 @@
         android:text="复制"
         android:textSize="12sp"
         android:textStyle="bold"
-        android:textColor="@color/primary"
+        android:textColor="?attr/tcPrimary"
         android:background="@drawable/bg_copy_zone"
         android:elevation="8dp"
         android:visibility="gone" />

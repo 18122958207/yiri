@@ -6,7 +6,7 @@ import androidx.core.content.ContextCompat
 object Ui {
     fun dp(c: Context, v: Float): Float = v * c.resources.displayMetrics.density
 
-    fun prioColor(c: Context, p: Int): Int = ContextCompat.getColor(
+    fun prioColor(c: Context, p: Int): Int = ThemeKit.color(
         c,
         when (p) {
             2 -> R.color.prioHigh

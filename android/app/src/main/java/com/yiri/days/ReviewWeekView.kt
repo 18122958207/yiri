@@ -39,13 +39,13 @@ class ReviewWeekView @JvmOverloads constructor(
     private val pHead = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = sp(10f) }
     private val pLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = dp(0.6f)
-        color = ContextCompat.getColor(ctx, R.color.line)
+        color = ThemeKit.color(ctx, R.color.line)
     }
     private val pFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pBlock = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pNow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = dp(1.2f)
-        color = ContextCompat.getColor(ctx, R.color.now)
+        color = ThemeKit.color(ctx, R.color.now)
     }
 
     fun setDay(dayMs: Long) {
@@ -82,8 +82,8 @@ class ReviewWeekView @JvmOverloads constructor(
         val colW = (w - labelW) / n
         val today = T.dayStart(System.currentTimeMillis())
         val accent = Prefs.accentColor(context)
-        val dim = ContextCompat.getColor(context, R.color.textDim)
-        val green = ContextCompat.getColor(context, R.color.doneGreen)
+        val dim = ThemeKit.color(context, R.color.textDim)
+        val green = ThemeKit.color(context, R.color.doneGreen)
         val gridBottom = padTop + 24 * hourH
 
         // 表头：周几 + 日期；今天那一列淡色底

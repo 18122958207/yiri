@@ -32,15 +32,15 @@ class DonutView @JvmOverloads constructor(
     private val t1 = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
-        color = ContextCompat.getColor(ctx, R.color.text)
+        color = ThemeKit.color(ctx, R.color.text)
     }
     private val t2 = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        color = ContextCompat.getColor(ctx, R.color.textDim)
+        color = ThemeKit.color(ctx, R.color.textDim)
     }
     private val empty = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        color = ContextCompat.getColor(ctx, R.color.textDim)
+        color = ThemeKit.color(ctx, R.color.textDim)
     }
 
     private fun dp(v: Float): Float = v * resources.displayMetrics.density
@@ -65,7 +65,7 @@ class DonutView @JvmOverloads constructor(
 
         arc.strokeWidth = stroke
         base.strokeWidth = stroke
-        base.color = 0xFFEDEFF3.toInt()
+        base.color = ThemeKit.color(context, R.color.line)
         val box = RectF(cx - r, cy - r, cx + r, cy + r)
         canvas.drawCircle(cx, cy, r, base)
 
