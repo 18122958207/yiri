@@ -7,14 +7,14 @@ cd "$ROOT"
 
 rm -rf "$STAGE" dist
 mkdir -p "$STAGE/assets"
-cp main.js preload.js index.html float.html sync.js "$STAGE/"
+cp main.js preload.js index.html float.html sync.js diary-crypto.js "$STAGE/"
 cp assets/icon.png assets/icon.ico assets/icon-16.png assets/icon-32.png assets/icon-64.png assets/icon-256.png "$STAGE/assets/"
 
 cat > "$STAGE/package.json" <<'PKG'
 {
   "name": "yiri-desktop",
   "productName": "一日",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "一日 · 电脑版任务与时间管理",
   "main": "main.js",
   "author": "yiri",

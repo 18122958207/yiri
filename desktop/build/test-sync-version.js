@@ -146,7 +146,7 @@ function writeJson(file, obj) { fs.writeFileSync(file, JSON.stringify(obj, null,
   assert.strictEqual(mock.postSeen, false, '版本不兼容时不应 POST 数据');
   console.log('TEST clientBlockedNew ' + JSON.stringify({ ok: rNew.ok, error: rNew.error, posted: mock.postSeen }));
 
-  // 6) 客户端：旧服务器（无 /version、无版本字段）仍可同步，兼容旧版
+  // 6) 客户端：旧服务器（无 /version、无日记同步能力）应被拦住，避免同步丢日记
   const oldPort = 47994;
   const legacyExp = sync.exportSyncJson(makeData('2468'), 0);
   delete legacyExp.app_version; delete legacyExp.sync_version; delete legacyExp.sync_min; delete legacyExp.sync_features; delete legacyExp.sync_requires;
@@ -165,10 +165,11 @@ function writeJson(file, obj) { fs.writeFileSync(file, JSON.stringify(obj, null,
   });
   await new Promise(r => oldSrv.listen(oldPort, '127.0.0.1', r));
   const rLegacy = await engine.syncWithPeer('127.0.0.1', oldPort, true);
-  assert.strictEqual(rLegacy.ok, true, '旧版服务器应仍能同步：' + JSON.stringify(rLegacy));
+  assert.strictEqual(rLegacy.ok, false, '旧版服务器缺少日记同步能力应被拦住：' + JSON.stringify(rLegacy));
+  assert.strictEqual(rLegacy.error, 'version');
   const afterLegacy = engine.loadData();
-  assert.ok(afterLegacy.tasks.some(t => t.uuid === 'legacy-phone-task'), '旧版任务应已合并');
-  console.log('TEST clientLegacy ' + JSON.stringify({ ok: rLegacy.ok, merged: true }));
+  assert.ok(!afterLegacy.tasks.some(t => t.uuid === 'legacy-phone-task'), '旧版任务不应被合并');
+  console.log('TEST clientLegacy ' + JSON.stringify({ ok: rLegacy.ok, error: rLegacy.error, merged: false }));
 
   // 7) 错误提示方向：recipient_message 不区分本机/对方
   const errMsg = sync.syncErrorMessageOf(sync.syncErrorJson({ message: 'server perspective', needUpdate: 'self' }));

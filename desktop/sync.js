@@ -26,12 +26,12 @@ const NUDGE_DELAY = 700;
 const SYNC_SLACK = 5 * 60 * 1000;
 const FULL_GAP = 10 * 60 * 1000;
 const MAX_FILE = 64 * 1024 * 1024;
-const SCHEMA = 18;
+const SCHEMA = 20;
 const APP_VERSION = require('./package.json').version;
 const SYNC_VERSION = 1;
 const SYNC_MIN = 1;
-const SYNC_FEATURES = ['base', 'app_usage', 'note_files', 'tombstones'];
-const SYNC_REQUIRES = [];
+const SYNC_FEATURES = ['base', 'app_usage', 'note_files', 'tombstones', 'diary_encrypted', 'diary_password_sync', 'diary_media'];
+const SYNC_REQUIRES = ['diary_encrypted', 'diary_password_sync', 'diary_media'];
 
 /** 本机同步版本 / 能力（与手机端 SyncCompat.kt 字段一致） */
 function localSyncMeta(deviceName, deviceTag) {
@@ -186,6 +186,9 @@ function ensureSyncData(data) {
   if (!Array.isArray(data.sessions)) data.sessions = [];
   if (!Array.isArray(data.records)) data.records = [];
   if (!Array.isArray(data.appUsage)) { data.appUsage = []; changed = true; }
+  if (!Array.isArray(data.diaries)) { data.diaries = []; changed = true; }
+  if (!Array.isArray(data.diaryMedia)) { data.diaryMedia = []; changed = true; }
+  if (data.diaryAuth !== undefined && (data.diaryAuth === null || typeof data.diaryAuth !== 'object')) { data.diaryAuth = null; changed = true; }
 
   const tag = sc.deviceTag;
   const now = Date.now();
@@ -213,6 +216,21 @@ function ensureSyncData(data) {
     if (!u.device) { u.device = 'unknown'; changed = true; }
     if (!u.deviceName) { u.deviceName = '未知设备'; changed = true; }
     if (!u.day) { u.day = dayKeyOf(u.startMs); changed = true; }
+  }
+  // 日记只存密文；媒体只存元信息，密文文件单独放在 diary_media/<uuid>.bin
+  for (const d of data.diaries) {
+    if (!d.uuid) { d.uuid = genUuid(); changed = true; }
+    if (typeof d.enc !== 'string') { d.enc = ''; changed = true; }
+    if (!d.createdMs) { d.createdMs = d.updatedMs || now; changed = true; }
+    if (!d.updatedMs) { d.updatedMs = d.createdMs; changed = true; }
+    const tag = sc.deviceTag;
+    if (!d.rev) { d.rev = 1; changed = true; }
+    if (!d.revDev) { d.revDev = tag; changed = true; }
+  }
+  for (const m of data.diaryMedia) {
+    if (!m.uuid) { m.uuid = genUuid(); changed = true; }
+    if (!m.updatedMs) { m.updatedMs = now; changed = true; }
+    if (typeof m.size !== 'number') { m.size = Number(m.size) || 0; changed = true; }
   }
   // 规范化墓碑
   const cleanTombs = [];
@@ -304,6 +322,8 @@ function maxUpdatedMs(data) {
   for (const s of data.sessions || []) if ((s.updatedMs || 0) > m) m = s.updatedMs || 0;
   for (const r of data.records || []) if ((r.updatedMs || 0) > m) m = r.updatedMs || 0;
   for (const u of data.appUsage || []) if ((u.updatedMs || 0) > m) m = u.updatedMs || 0;
+  for (const d of data.diaries || []) if ((d.updatedMs || 0) > m) m = d.updatedMs || 0;
+  for (const x of data.diaryMedia || []) if ((x.updatedMs || 0) > m) m = x.updatedMs || 0;
   return m;
 }
 
@@ -454,6 +474,25 @@ function exportSyncJson(data, since = 0) {
     });
   }
 
+  const diaries = [];
+  for (const d of data.diaries || []) {
+    if (!after(d)) continue;
+    diaries.push({
+      uuid: d.uuid,
+      enc: d.enc || '',
+      created_ms: jnum(d.createdMs, now),
+      updated_ms: jnum(d.updatedMs, now),
+      rev: jnum(d.rev, 1),
+      rev_dev: d.revDev || ''
+    });
+  }
+
+  const diaryMedia = [];
+  for (const m of data.diaryMedia || []) {
+    if (!after(m)) continue;
+    diaryMedia.push({ uuid: m.uuid, size: jnum(m.size, 0), updated_ms: jnum(m.updatedMs, now) });
+  }
+
   const tombstones = [];
   for (const t of data.tombstones || []) {
     if (s > 0 && (t.deletedMs || 0) <= s) continue;
@@ -477,6 +516,12 @@ function exportSyncJson(data, since = 0) {
     notes,
     note_files: noteFiles,
     app_usage,
+    diaries,
+    diary_auth: data.diaryAuth && data.diaryAuth.hash && data.diaryAuth.salt ? {
+      salt: String(data.diaryAuth.salt), hash: String(data.diaryAuth.hash),
+      algo: String(data.diaryAuth.algo || 'pbkdf2'), ver: jnum(data.diaryAuth.ver, 0)
+    } : null,
+    diary_media: diaryMedia,
     tombstones
   };
 }
@@ -492,6 +537,7 @@ function mergeSyncJson(data, inc, opts = {}) {
   }
   const now = opts.now || Date.now();
   const attachDir = opts.attachDir || '';
+  const mediaDir = opts.mediaDir || '';
   const pathFor = opts.pathForAttachment || ((uuid, name, mime) => path.join(attachDir || '.', String(uuid) + safeExt(name)));
   let nextId = jnum(data.nextId, 1);
   const maxOf = (arr) => arr.reduce((m, x) => Math.max(m, jnum(x.id, 0)), 0);
@@ -522,6 +568,17 @@ function mergeSyncJson(data, inc, opts = {}) {
   function tombOf(uuid) { return tombMap.get(uuid)?.deletedMs || 0; }
 
   let added = 0, updated = 0, removed = 0;
+
+  // 日记密码凭据：比本机新就接管（新设备不用再单独设密码；改密码后随同步生效）
+  const authIn = inc.diary_auth && typeof inc.diary_auth === 'object' ? inc.diary_auth : null;
+  if (authIn && authIn.hash && authIn.salt) {
+    const inVer = jnum(authIn.ver, 0);
+    const curVer = jnum(data.diaryAuth && data.diaryAuth.ver, -1);
+    if (!data.diaryAuth || inVer > curVer) {
+      data.diaryAuth = { salt: String(authIn.salt), hash: String(authIn.hash), algo: String(authIn.algo || 'pbkdf2'), ver: inVer };
+      updated++;
+    }
+  }
 
   // ---------- 1) 墓碑 ----------
   for (const o of Array.isArray(inc.tombstones) ? inc.tombstones : []) {
@@ -583,6 +640,27 @@ function mergeSyncJson(data, inc, opts = {}) {
         removed++;
         addTomb(uuid, o.kind || 'note_file', del);
         if (opts.deleteFile) { try { opts.deleteFile(found.att.path); } catch (_) {} }
+      } else removeTomb(uuid);
+    }
+    // 日记
+    const di = (data.diaries || []).findIndex(d => d.uuid === uuid);
+    if (di >= 0) {
+      const local = data.diaries[di];
+      if (del >= jnum(local.updatedMs, 0)) {
+        data.diaries.splice(di, 1);
+        removed++;
+        addTomb(uuid, o.kind || 'diary', del);
+      } else removeTomb(uuid);
+    }
+    // 日记图片（只存元信息，密文文件在 diary_media 目录）
+    const mi = (data.diaryMedia || []).findIndex(m => m.uuid === uuid);
+    if (mi >= 0) {
+      const local = data.diaryMedia[mi];
+      if (del >= jnum(local.updatedMs, 0)) {
+        data.diaryMedia.splice(mi, 1);
+        removed++;
+        addTomb(uuid, o.kind || 'diary_media', del);
+        if (opts.deleteMediaFile) { try { opts.deleteMediaFile(uuid); } catch (_) {} }
       } else removeTomb(uuid);
     }
   }
@@ -724,6 +802,62 @@ function mergeSyncJson(data, inc, opts = {}) {
       local.updatedMs = incUpd;
       local.rev = jnum(o.rev, 1);
       local.revDev = String(o.rev_dev || '');
+      updated++;
+    }
+  }
+
+  // ---------- 3b) 日记：只按密文合并，冲突规则同笔记 ----------
+  data.diaries = Array.isArray(data.diaries) ? data.diaries : [];
+  const diaryByUuid = new Map();
+  for (const d of data.diaries) if (d.uuid) diaryByUuid.set(d.uuid, d);
+  for (const o of Array.isArray(inc.diaries) ? inc.diaries : []) {
+    const uuid = String(o.uuid || '');
+    const enc = String(o.enc || '');
+    if (!uuid || !enc) continue;
+    const incUpd = jnum(o.updated_ms ?? o.created_ms, 0);
+    const tomb = tombOf(uuid);
+    if (tomb > 0 && incUpd <= tomb) continue;
+    if (tomb > 0) removeTomb(uuid);
+    const inRev = jnum(o.rev, 0), inDev = String(o.rev_dev || '');
+    let local = diaryByUuid.get(uuid);
+    if (!local) {
+      local = {
+        uuid, enc, createdMs: jnum(o.created_ms, now), updatedMs: incUpd,
+        rev: jnum(o.rev, 1), revDev: String(o.rev_dev || '')
+      };
+      data.diaries.push(local);
+      diaryByUuid.set(uuid, local);
+      added++;
+    } else if (isNewer(inRev, inDev, jnum(local.rev, 0), String(local.revDev || ''), incUpd, jnum(local.updatedMs, 0))) {
+      local.enc = enc;
+      local.createdMs = jnum(o.created_ms, local.createdMs || now);
+      local.updatedMs = incUpd;
+      local.rev = jnum(o.rev, 1);
+      local.revDev = String(o.rev_dev || '');
+      updated++;
+    }
+  }
+
+  // ---------- 3c) 日记图片元信息（密文文件随后 /file 拉取） ----------
+  data.diaryMedia = Array.isArray(data.diaryMedia) ? data.diaryMedia : [];
+  const mediaByUuid = new Map();
+  for (const m of data.diaryMedia) if (m.uuid) mediaByUuid.set(m.uuid, m);
+  for (const o of Array.isArray(inc.diary_media) ? inc.diary_media : []) {
+    const uuid = String(o.uuid || '');
+    if (!uuid) continue;
+    const incUpd = jnum(o.updated_ms, 0);
+    const tomb = tombOf(uuid);
+    if (tomb > 0 && incUpd <= tomb) continue;
+    if (tomb > 0) removeTomb(uuid);
+    const local = mediaByUuid.get(uuid);
+    if (!local) {
+      const m = { uuid, size: jnum(o.size, 0), updatedMs: incUpd };
+      data.diaryMedia.push(m);
+      mediaByUuid.set(uuid, m);
+      added++;
+    } else if (incUpd > jnum(local.updatedMs, 0)) {
+      local.size = jnum(o.size, local.size || 0);
+      local.updatedMs = incUpd;
       updated++;
     }
   }
@@ -918,6 +1052,11 @@ function addDiffTombstones(before, after, now = Date.now()) {
   for (const n of after.notes || []) for (const a of n.attachments || []) afterAttUuids.add(a.uuid);
   for (const n of beforeNotes.values()) for (const a of n.attachments || []) if (!afterAttUuids.has(a.uuid)) add(a.uuid, 'note_file');
 
+  const afterDiary = new Set((after.diaries || []).map(d => d.uuid));
+  for (const d of before.diaries || []) if (!afterDiary.has(d.uuid)) add(d.uuid, 'diary');
+  const afterDiaryMedia = new Set((after.diaryMedia || []).map(m => m.uuid));
+  for (const m of before.diaryMedia || []) if (!afterDiaryMedia.has(m.uuid)) add(m.uuid, 'diary_media');
+
   const afterSess = new Set((after.sessions || []).map(x => x.uuid));
   for (const s of before.sessions || []) if (!afterSess.has(s.uuid)) add(s.uuid, 'session');
   const afterRec = new Set((after.records || []).map(x => x.uuid));
@@ -933,6 +1072,22 @@ function missingNoteFiles(data, deps = {}) {
       if (!a.uuid) continue;
       if (a.pending || !a.path || !exists(a.path)) out.push(a);
     }
+  }
+  return out;
+}
+
+function diaryMediaPath(mediaDir, uuid) {
+  const safe = String(uuid || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return path.join(mediaDir || '.', safe + '.bin');
+}
+
+function missingDiaryMedia(data, mediaDir, deps = {}) {
+  const exists = deps.existsSync || fs.existsSync;
+  const out = [];
+  for (const m of data.diaryMedia || []) {
+    if (!m.uuid) continue;
+    const p = diaryMediaPath(mediaDir, m.uuid);
+    if (!exists(p)) out.push(m);
   }
   return out;
 }
@@ -998,6 +1153,7 @@ class SyncEngine {
     this.onStatus = opts.onStatus || (() => {});
     this.dataDir = opts.dataDir;
     this.attachDir = opts.attachDir;
+    this.mediaDir = opts.mediaDir || (opts.dataDir ? path.join(opts.dataDir, 'diary_media') : '');
     this.stateFile = path.join(this.dataDir, 'sync-state.json');
     this.state = this.loadStateFile();
     this.config = { enabled: false, pairCode: '', deviceName: '电脑', deviceTag: '', manualPeer: '' };
@@ -1300,11 +1456,16 @@ class SyncEngine {
       const id = u.searchParams.get('u') || '';
       const data = this.loadData();
       const found = findAttachment(data, id);
-      if (!found || !found.att.path || !fs.existsSync(found.att.path)) return this.respond(res, 404, 'no');
+      let fp = found && found.att.path && fs.existsSync(found.att.path) ? found.att.path : '';
+      if (!fp && id && (data.diaryMedia || []).some(m => m.uuid === id)) {
+        const mp = diaryMediaPath(this.mediaDir, id);
+        if (fs.existsSync(mp)) fp = mp;
+      }
+      if (!fp) return this.respond(res, 404, 'no');
       try {
-        const st = fs.statSync(found.att.path);
+        const st = fs.statSync(fp);
         if (st.size <= 0 || st.size >= MAX_FILE) return this.respond(res, 404, 'no');
-        const b = fs.readFileSync(found.att.path);
+        const b = fs.readFileSync(fp);
         return this.respond(res, 200, b, 'application/octet-stream');
       } catch (_) { return this.respond(res, 404, 'no'); }
     }
@@ -1346,8 +1507,10 @@ class SyncEngine {
           if (inc) {
             merged = mergeSyncJson(data, inc, {
               attachDir: this.attachDir,
+              mediaDir: this.mediaDir,
               pathForAttachment: (uuid, name, mime) => attachmentPathForIncoming(this.attachDir, uuid, name, mime),
-              deleteFile: (p) => { try { if (p && fs.existsSync(p)) fs.unlinkSync(p); } catch (_) {} }
+              deleteFile: (p) => { try { if (p && fs.existsSync(p)) fs.unlinkSync(p); } catch (_) {} },
+              deleteMediaFile: (uuid) => { try { const mp = diaryMediaPath(this.mediaDir, uuid); if (fs.existsSync(mp)) fs.unlinkSync(mp); } catch (_) {} }
             });
             data = this.saveMergedData(data);
             this.blockedMessage = '';
@@ -1838,7 +2001,47 @@ class SyncEngine {
       this.lastMessageAt = Date.now();
       this.emit();
     }
-    return got;
+
+    // 日记图片：元信息合并后，缺的密文按清单向对方 /file 取
+    let gotDiary = 0;
+    if (this.mediaDir) {
+      try { fs.mkdirSync(this.mediaDir, { recursive: true }); } catch (_) {}
+    }
+    const dlist = missingDiaryMedia(this.loadData(), this.mediaDir, { existsSync: fs.existsSync }).slice(0, 20);
+    for (const m of dlist) {
+      let resp;
+      try {
+        resp = await httpRequest({
+          host: ip, port,
+          path: '/file?u=' + encodeURIComponent(m.uuid),
+          method: 'GET',
+          headers: { 'X-Yiri-Code': this.config.pairCode },
+          timeout: 30000
+        });
+      } catch (_) { continue; }
+      if (resp.statusCode !== 200 || !resp.body.length) continue;
+      try {
+        const bytes = resp.body;
+        const saved = await this.enqueue(() => {
+          const data = this.loadData();
+          if (!(data.diaryMedia || []).some(x => x.uuid === m.uuid)) return false;
+          const target = diaryMediaPath(this.mediaDir, m.uuid);
+          fs.mkdirSync(path.dirname(target), { recursive: true });
+          const tmp = target + '.part';
+          fs.writeFileSync(tmp, bytes);
+          try { fs.renameSync(tmp, target); } catch (_) { fs.writeFileSync(target, bytes); try { fs.unlinkSync(tmp); } catch (_) {} }
+          this.saveMergedData(data);
+          return true;
+        });
+        if (saved) gotDiary++;
+      } catch (_) {}
+    }
+    if (gotDiary > 0) {
+      this.lastMessage = '已取回 ' + gotDiary + ' 张日记图片';
+      this.lastMessageAt = Date.now();
+      this.emit();
+    }
+    return got + gotDiary;
   }
 
   onLocalDataChanged(saved, before) {
@@ -1854,8 +2057,11 @@ class SyncEngine {
     const countChanged = (saved.tasks || []).length !== (before.tasks || []).length ||
       (saved.notes || []).length !== (before.notes || []).length ||
       (saved.sessions || []).length !== (before.sessions || []).length ||
-      (saved.records || []).length !== (before.records || []).length;
-    if (this.running && (updChanged || tombChanged || countChanged)) this.nudge(true);
+      (saved.records || []).length !== (before.records || []).length ||
+      (saved.diaries || []).length !== (before.diaries || []).length ||
+      (saved.diaryMedia || []).length !== (before.diaryMedia || []).length;
+    const authChanged = JSON.stringify(saved.diaryAuth || null) !== JSON.stringify(before.diaryAuth || null);
+    if (this.running && (updChanged || tombChanged || countChanged || authChanged)) this.nudge(true);
   }
 }
 
@@ -1867,6 +2073,7 @@ module.exports = {
   ensureSyncData,
   exportSyncJson, mergeSyncJson, addDiffTombstones, maxUpdatedMs,
   attachmentPathForIncoming, findAttachment, missingNoteFiles, kindFromMime, mimeFromAttachment,
+  diaryMediaPath, missingDiaryMedia,
   parsePeerAddresses, isNewer,
   SyncEngine
 };

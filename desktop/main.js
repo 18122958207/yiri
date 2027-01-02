@@ -3,14 +3,17 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const http = require('http');
+const https = require('https');
+const diaryCrypto = require('./diary-crypto');
 const sync = require('./sync');
 const { SyncEngine, ensureSyncData, addDiffTombstones, maxUpdatedMs, exportSyncJson, mergeSyncJson, findAttachment, genUuid } = sync;
 
 const APP_NAME = '一日';
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }
+  { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } },
+  { scheme: 'yiri-diary', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }
 ]);
 
 let mainWin = null;
@@ -19,6 +22,8 @@ let tray = null;
 let dataDir = '';
 let dataFile = '';
 let attachDir = '';
+let diaryMediaDir = '';
+let diaryKey = null;
 let floatState = { visible: false };
 let syncEngine = null;
 let trayBalloonShown = false;
@@ -38,6 +43,9 @@ function defaultData() {
     sessions: [],
     records: [],
     appUsage: [],
+    diaries: [],
+    diaryMedia: [],
+    diaryAuth: null,
     tombstones: [],
     timer: null,
     settings: {
@@ -64,6 +72,9 @@ function normalizeData(raw) {
   out.sessions = Array.isArray(out.sessions) ? out.sessions : [];
   out.records = Array.isArray(out.records) ? out.records : [];
   out.appUsage = Array.isArray(out.appUsage) ? out.appUsage : [];
+  out.diaries = Array.isArray(out.diaries) ? out.diaries : [];
+  out.diaryMedia = Array.isArray(out.diaryMedia) ? out.diaryMedia : [];
+  out.diaryAuth = raw.diaryAuth && typeof raw.diaryAuth === 'object' ? raw.diaryAuth : null;
   out.settings = Object.assign(d.settings, raw.settings || {});
   if (typeof out.settings.overdueAuto !== 'boolean') out.settings.overdueAuto = true;
   if (typeof out.settings.keepAlive !== 'boolean') out.settings.keepAlive = true;
@@ -106,8 +117,10 @@ function ensurePaths() {
   dataDir = app.getPath('userData');
   dataFile = path.join(dataDir, 'data.json');
   attachDir = path.join(dataDir, 'attachments');
+  diaryMediaDir = path.join(dataDir, 'diary_media');
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(attachDir, { recursive: true });
+  fs.mkdirSync(diaryMediaDir, { recursive: true });
 }
 
 function loadData() {
@@ -406,6 +419,168 @@ function setupTray() {
 
 // ---------------- IPC ----------------
 
+
+// ---------------- 日记（只存密文；密钥仅在主进程解锁后驻留内存） ----------------
+function diaryEncPayload(title, content, images) {
+  const o = { title: String(title || ''), content: String(content || '') };
+  if (Array.isArray(images) && images.length) o.images = images.map(String);
+  return JSON.stringify(o);
+}
+function diaryParsePlain(plain) {
+  if (!plain) return null;
+  try {
+    const o = JSON.parse(plain);
+    return {
+      title: String(o.title || ''),
+      content: String(o.content || ''),
+      images: Array.isArray(o.images) ? o.images.map(String).filter(Boolean) : []
+    };
+  } catch (_) { return null; }
+}
+function diaryDecryptOne(d) {
+  const plain = diaryCrypto.decryptString(diaryKey, d.enc);
+  return diaryParsePlain(plain);
+}
+function diaryDecryptList(data) {
+  const out = [];
+  for (const d of data.diaries || []) {
+    const p = diaryDecryptOne(d);
+    out.push({
+      uuid: d.uuid,
+      title: p ? p.title : '',
+      content: p ? p.content : '',
+      images: p ? p.images : [],
+      readable: !!p,
+      createdMs: Number(d.createdMs) || 0,
+      updatedMs: Number(d.updatedMs) || 0
+    });
+  }
+  out.sort((a, b) => (b.createdMs - a.createdMs) || (b.updatedMs - a.updatedMs));
+  return out;
+}
+function diaryTombstone(data, uuid, kind, ms) {
+  if (!Array.isArray(data.tombstones)) data.tombstones = [];
+  const cur = data.tombstones.find(t => t.uuid === uuid);
+  if (cur) { if (ms > (cur.deletedMs || 0)) { cur.deletedMs = ms; cur.kind = kind; } return; }
+  data.tombstones.push({ uuid, kind, deletedMs: ms });
+}
+function diaryRemoveMedia(data, uuid, now) {
+  data.diaryMedia = (data.diaryMedia || []).filter(m => m.uuid !== uuid);
+  try { const f = sync.diaryMediaPath(diaryMediaDir, uuid); if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {}
+  if (now) diaryTombstone(data, uuid, 'diary_media', now);
+}
+function diaryImportImage(data, srcPath, now) {
+  const st = fs.statSync(srcPath);
+  if (!st.isFile() || st.size <= 0) throw new Error('图片无效');
+  if (st.size > 20 * 1024 * 1024) throw new Error('图片过大（单张不超过 20MB）');
+  const bytes = fs.readFileSync(srcPath);
+  const enc = diaryCrypto.encryptBytes(diaryKey, bytes);
+  const uuid = genUuid();
+  fs.mkdirSync(diaryMediaDir, { recursive: true });
+  fs.writeFileSync(sync.diaryMediaPath(diaryMediaDir, uuid), enc);
+  data.diaryMedia.push({ uuid, size: bytes.length, updatedMs: now });
+  return uuid;
+}
+function diaryCommit(before, data) {
+  const saved = writeData(data);
+  if (syncEngine) syncEngine.onLocalDataChanged(saved, before);
+  broadcastData(saved, true);
+  return saved;
+}
+function diaryAuthStatus(data) {
+  const a = data && data.diaryAuth;
+  return { setUp: !!(a && a.salt && a.hash), unlocked: !!diaryKey };
+}
+
+
+// ---------------- 电脑版检查更新（GitHub Releases 的 desktop-v* 最新版） ----------------
+function compareVer(a, b) {
+  const x = String(a || '').replace(/^v/, '').split('.').map(n => Number(n) || 0);
+  const y = String(b || '').replace(/^v/, '').split('.').map(n => Number(n) || 0);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+function httpsGetBuffer(url, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) return reject(new Error('重定向过多'));
+    const req = https.get(url, { headers: { 'User-Agent': 'yiri-desktop/' + APP_VERSION, 'Accept': 'application/vnd.github+json, application/octet-stream' } }, (res) => {
+      const sc = res.statusCode || 0;
+      if (sc >= 300 && sc < 400 && res.headers.location) {
+        res.resume();
+        const next = new URL(res.headers.location, url).toString();
+        return httpsGetBuffer(next, redirects + 1).then(resolve, reject);
+      }
+      if (sc !== 200) { res.resume(); return reject(new Error('HTTP ' + sc)); }
+      const chunks = []; let size = 0;
+      res.on('data', c => { size += c.length; if (size > 512 * 1024) { req.destroy(); return; } chunks.push(c); });
+      res.on('end', () => resolve(Buffer.concat(chunks)));
+      res.on('error', reject);
+    });
+    req.setTimeout(10000, () => req.destroy(new Error('请求超时')));
+    req.on('error', reject);
+  });
+}
+async function checkDesktopUpdate() {
+  const text = (await httpsGetBuffer('https://api.github.com/repos/18122958207/yiri/releases?per_page=30')).toString('utf8');
+  let arr;
+  try { arr = JSON.parse(text); } catch (_) { return { ok: false, error: '返回格式错误' }; }
+  if (!Array.isArray(arr)) return { ok: false, error: '没有可用版本' };
+  for (const rel of arr) {
+    const tag = String(rel.tag_name || '');
+    if (!tag.startsWith('desktop-v')) continue;
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const asset = assets.find(a => /\.zip$/i.test(String(a.name || '')));
+    if (!asset) continue;
+    const version = tag.slice('desktop-v'.length);
+    return {
+      ok: true, version, notes: String(rel.body || ''), url: String(asset.browser_download_url || ''),
+      name: String(asset.name || ''), size: Number(asset.size) || 0,
+      hasUpdate: compareVer(version, APP_VERSION) > 0
+    };
+  }
+  return { ok: false, error: '没有找到电脑版安装包' };
+}
+function downloadDesktopUpdate(info, onProgress) {
+  return new Promise((resolve, reject) => {
+    const url = info && info.url; if (!url) return reject(new Error('缺少下载地址'));
+    const dir = app.getPath('downloads') || dataDir;
+    fs.mkdirSync(dir, { recursive: true });
+    const fname = String((info && info.name) || ('yiri-desktop-v' + ((info && info.version) || '') + '-win64.zip')).replace(/[\\/:*?"<>|]/g, '_');
+    const dest = path.join(dir, fname);
+    const tmp = dest + '.part';
+    const start = (u, redirects = 0) => {
+      if (redirects > 5) return reject(new Error('重定向过多'));
+      const req = https.get(u, { headers: { 'User-Agent': 'yiri-desktop/' + APP_VERSION, 'Accept': 'application/octet-stream' } }, (res) => {
+        const sc = res.statusCode || 0;
+        if (sc >= 300 && sc < 400 && res.headers.location) {
+          res.resume();
+          return start(new URL(res.headers.location, u).toString(), redirects + 1);
+        }
+        if (sc !== 200) { res.resume(); return reject(new Error('HTTP ' + sc)); }
+        const total = Number(res.headers['content-length']) || Number(info.size) || 0;
+        let received = 0, lastPct = -1;
+        const out = fs.createWriteStream(tmp);
+        res.on('data', c => {
+          received += c.length;
+          if (total > 0) {
+            const pct = Math.min(100, Math.floor(received * 100 / total));
+            if (pct !== lastPct) { lastPct = pct; try { onProgress({ percent: pct, received, total }); } catch (_) {} }
+          }
+        });
+        res.pipe(out);
+        out.on('finish', () => { out.close(() => { try { fs.renameSync(tmp, dest); } catch (e) { return reject(e); } resolve(dest); }); });
+        out.on('error', (e) => { try { fs.unlinkSync(tmp); } catch (_) {} reject(e); });
+      });
+      req.setTimeout(120000, () => req.destroy(new Error('下载超时')));
+      req.on('error', reject);
+    };
+    start(url);
+  });
+}
+
 function setupIpc() {
   ipcMain.handle('app:info', () => ({
     version: APP_VERSION,
@@ -472,6 +647,149 @@ function setupIpc() {
     const width = Math.max(300, Math.min(560, Math.round(Number(size.width) || data.settings.floatWidth || 380)));
     const height = Math.max(96, Math.min(520, Math.round(Number(size.height) || 220)));
     floatWin.setContentSize(width, height);
+  });
+
+
+  ipcMain.handle('diary:status', () => diaryAuthStatus(loadData()));
+
+  ipcMain.handle('diary:setupPassword', (event, pw) => {
+    const password = String(pw || '');
+    if (password.length < 4) return { ok: false, error: '密码至少 4 位' };
+    const before = loadData();
+    if (before.diaryAuth && before.diaryAuth.hash) return { ok: false, error: '已设置密码' };
+    const data = JSON.parse(JSON.stringify(before));
+    data.diaryAuth = diaryCrypto.makeCredential(password, 0, nowMs());
+    diaryKey = diaryCrypto.deriveKey(password);
+    diaryCommit(before, data);
+    return { ok: true, entries: diaryDecryptList(data) };
+  });
+
+  ipcMain.handle('diary:unlock', (event, pw) => {
+    const data = loadData();
+    if (!data.diaryAuth || !data.diaryAuth.hash) return { ok: false, error: '未设置密码' };
+    if (!diaryCrypto.verifyCredential(data.diaryAuth, String(pw || ''))) return { ok: false, error: '密码错误' };
+    diaryKey = diaryCrypto.deriveKey(String(pw || ''));
+    return { ok: true, entries: diaryDecryptList(data) };
+  });
+
+  ipcMain.handle('diary:lock', () => { diaryKey = null; return { ok: true }; });
+
+  ipcMain.handle('diary:list', () => {
+    if (!diaryKey) return { ok: false, locked: true, entries: [] };
+    return { ok: true, entries: diaryDecryptList(loadData()) };
+  });
+
+  ipcMain.handle('diary:pickImages', async () => {
+    const res = await dialog.showOpenDialog(mainWin, {
+      title: '选择图片',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '图片', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'] }]
+    });
+    if (res.canceled) return [];
+    return res.filePaths || [];
+  });
+
+  ipcMain.handle('diary:save', (event, payload) => {
+    if (!diaryKey) return { ok: false, error: '日记已锁定' };
+    const p = payload && typeof payload === 'object' ? payload : {};
+    const title = String(p.title || '').trim();
+    const content = String(p.content || '').trim();
+    const newPaths = Array.isArray(p.newPaths) ? p.newPaths.filter(x => typeof x === 'string' && x) : [];
+    const wantExisting = Array.isArray(p.images) ? p.images.map(String) : [];
+    const before = loadData();
+    const data = JSON.parse(JSON.stringify(before));
+    const now = nowMs();
+    const tag = (data.settings && data.settings.sync && data.settings.sync.deviceTag) || '';
+    const uuid = String(p.uuid || '');
+    let old = uuid ? data.diaries.find(d => d.uuid === uuid) : null;
+    if (uuid && !old) return { ok: false, error: '日记不存在' };
+    const oldPlain = old ? diaryDecryptOne(old) : null;
+    const oldImages = oldPlain ? oldPlain.images : [];
+    const kept = old ? wantExisting.filter(u => oldImages.includes(u)) : [];
+    if (!title && !content && kept.length === 0 && newPaths.length === 0) return { ok: false, error: '写点什么吧' };
+    const imported = [];
+    try {
+      for (const src of newPaths.slice(0, Math.max(0, 9 - kept.length))) {
+        imported.push(diaryImportImage(data, src, now));
+      }
+    } catch (e) {
+      for (const u of imported) diaryRemoveMedia(data, u, 0);
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+    const images = kept.concat(imported);
+    const enc = diaryEncPayload(title, content, images);
+    const encStr = diaryCrypto.encryptString(diaryKey, enc);
+    if (!encStr) return { ok: false, error: '加密失败' };
+    if (old) {
+      old.enc = encStr;
+      old.updatedMs = now;
+      old.rev = (Number(old.rev) || 0) + 1;
+      old.revDev = tag;
+      for (const u of oldImages) if (!images.includes(u)) diaryRemoveMedia(data, u, now);
+    } else {
+      data.diaries.push({ uuid: genUuid(), enc: encStr, createdMs: now, updatedMs: now, rev: 1, revDev: tag });
+      for (const u of images) {
+        const m = data.diaryMedia.find(x => x.uuid === u);
+        if (m) m.updatedMs = now;
+      }
+    }
+    const saved = diaryCommit(before, data);
+    return { ok: true, entries: diaryDecryptList(saved) };
+  });
+
+  ipcMain.handle('diary:delete', (event, uuid) => {
+    if (!diaryKey) return { ok: false, error: '日记已锁定' };
+    const before = loadData();
+    const data = JSON.parse(JSON.stringify(before));
+    const idx = (data.diaries || []).findIndex(d => d.uuid === uuid);
+    if (idx < 0) return { ok: false, error: '日记不存在' };
+    const old = data.diaries[idx];
+    const plain = diaryDecryptOne(old);
+    const images = plain ? plain.images : [];
+    const now = nowMs();
+    data.diaries.splice(idx, 1);
+    diaryTombstone(data, uuid, 'diary', now);
+    for (const u of images) diaryRemoveMedia(data, u, now);
+    const saved = diaryCommit(before, data);
+    return { ok: true, entries: diaryDecryptList(saved) };
+  });
+
+  ipcMain.handle('diary:changePassword', (event, payload) => {
+    const oldPw = String((payload && payload.oldPw) || '');
+    const newPw = String((payload && payload.newPw) || '');
+    if (newPw.length < 4) return { ok: false, error: '新密码至少 4 位' };
+    const before = loadData();
+    if (!before.diaryAuth || !diaryCrypto.verifyCredential(before.diaryAuth, oldPw)) return { ok: false, error: '原密码错误' };
+    const oldKey = diaryCrypto.deriveKey(oldPw);
+    const newKey = diaryCrypto.deriveKey(newPw);
+    const data = JSON.parse(JSON.stringify(before));
+    const now = nowMs();
+    const tag = (data.settings && data.settings.sync && data.settings.sync.deviceTag) || '';
+    for (let i = 0; i < (data.diaries || []).length; i++) {
+      const d = data.diaries[i];
+      const plain = diaryCrypto.decryptString(oldKey, d.enc);
+      if (plain == null) return { ok: false, error: '日记解密失败，未修改密码' };
+      const enc = diaryCrypto.encryptString(newKey, plain);
+      if (!enc) return { ok: false, error: '加密失败，未修改密码' };
+      d.enc = enc;
+      d.updatedMs = now + i;
+      d.rev = (Number(d.rev) || 0) + 1;
+      d.revDev = tag;
+    }
+    for (const m of data.diaryMedia || []) {
+      const f = sync.diaryMediaPath(diaryMediaDir, m.uuid);
+      if (!fs.existsSync(f)) continue;
+      const bytes = fs.readFileSync(f);
+      const plain = diaryCrypto.decryptBytes(oldKey, bytes);
+      if (!plain) return { ok: false, error: '图片解密失败，未修改密码' };
+      const enc = diaryCrypto.encryptBytes(newKey, plain);
+      fs.writeFileSync(f, enc);
+      m.updatedMs = now;
+    }
+    data.diaryAuth = diaryCrypto.makeCredential(newPw, Number(before.diaryAuth.ver) || 0, now);
+    diaryKey = newKey;
+    const saved = diaryCommit(before, data);
+    return { ok: true, entries: diaryDecryptList(saved) };
   });
 
   ipcMain.handle('attachments:pick', async () => {
@@ -558,6 +876,18 @@ function setupIpc() {
     }
   });
 }
+
+
+  ipcMain.handle('updater:check', async () => {
+    try { return await checkDesktopUpdate(); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle('updater:download', async (event, info) => {
+    try {
+      const dest = await downloadDesktopUpdate(info, (p) => { try { event.sender.send('updater:progress', p); } catch (_) {} });
+      shell.showItemInFolder(dest);
+      return { ok: true, path: dest };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
 
 // ---------------- 同步联调自动化（仅 YIRI_SYNC_SHOT_DIR 时启用） ----------------
 
@@ -1681,12 +2011,31 @@ if (!gotLock) {
         return new Response('Bad request', { status: 400 });
       }
     });
+    protocol.handle('yiri-diary', (request) => {
+      try {
+        const u = new URL(request.url);
+        const id = u.searchParams.get('u') || '';
+        if (!diaryKey || !/^[a-zA-Z0-9_-]+$/.test(id)) return new Response('Locked', { status: 404 });
+        const f = sync.diaryMediaPath(diaryMediaDir, id);
+        if (!fs.existsSync(f)) return new Response('Not found', { status: 404 });
+        const bytes = diaryCrypto.decryptBytes(diaryKey, fs.readFileSync(f));
+        if (!bytes) return new Response('Bad', { status: 404 });
+        let ct = 'image/jpeg';
+        if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) ct = 'image/png';
+        else if (bytes.length >= 3 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) ct = 'image/gif';
+        else if (bytes.length >= 12 && bytes.toString('ascii', 8, 12) === 'WEBP') ct = 'image/webp';
+        return new Response(bytes, { status: 200, headers: { 'Content-Type': ct, 'Cache-Control': 'no-store' } });
+      } catch (e) { return new Response('Bad', { status: 400 }); }
+    });
 
     syncEngine = new SyncEngine({
-      dataDir, attachDir,
+      dataDir, attachDir, mediaDir: diaryMediaDir,
       loadData: () => loadData(),
       saveMergedData: (data) => {
+        const before = loadData();
         const saved = writeData(data);
+        const a0 = before.diaryAuth, a1 = saved.diaryAuth;
+        if (diaryKey && a0 && a1 && (a0.hash !== a1.hash || Number(a0.ver) !== Number(a1.ver))) diaryKey = null;
         broadcastData(saved, true);
         return saved;
       },
