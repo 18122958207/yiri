@@ -117,6 +117,7 @@ internal fun MainActivity.buildMyHome() {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "3.36.0"
         }.getOrDefault("3.36.0")
         addRow(c, "版本", ver, "ver") {}
+        addRow(c, "检查更新", "›", "check_update") { AppUpdater.checkManual(this) }
     }.let { settingsBox.addView(it) }
 }
 
@@ -344,6 +345,56 @@ internal fun MainActivity.buildSettingsSub() {
         }
         lanStatusView = st
         settingsBox.addView(st)
+
+        addSection("版本更新")
+        addCard().also { c ->
+            addRow(c, "检查更新", "当前 v" + AppUpdater.currentVersion(this), "check_update") {
+                AppUpdater.checkManual(this)
+            }
+            addRow(c, "更新源", AppUpdater.sourceLabel(this), "update_source") {
+                AlertDialog.Builder(this)
+                    .setTitle("更新源")
+                    .setItems(arrayOf("GitHub Releases（默认）", "自定义 version.json", "清除下载镜像")) { _, which ->
+                        when (which) {
+                            0 -> {
+                                Prefs.setUpdateSource(this, "")
+                                Prefs.setLastUpdateCheckAt(this, 0L)
+                                safeBuildSettings()
+                            }
+                            1 -> com.yiri.days.control.ScAsk.text(
+                                this, "version.json 地址", "https://example.com/yiri/version.json",
+                                Prefs.updateSource(this)
+                            ) { url ->
+                                if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                                    Toast.makeText(this, "地址需以 http:// 或 https:// 开头", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Prefs.setUpdateSource(this, url)
+                                    Prefs.setLastUpdateCheckAt(this, 0L)
+                                    safeBuildSettings()
+                                }
+                            }
+                            2 -> {
+                                Prefs.setUpdateMirror(this, "")
+                                safeBuildSettings()
+                            }
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            addRow(c, "下载镜像", Prefs.updateMirror(this).ifBlank { "不使用" }, "update_mirror") {
+                com.yiri.days.control.ScAsk.text(
+                    this, "下载镜像前缀", "https://gh-proxy.com/", Prefs.updateMirror(this)
+                ) { url ->
+                    if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                        Toast.makeText(this, "地址需以 http:// 或 https:// 开头", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Prefs.setUpdateMirror(this, url)
+                        safeBuildSettings()
+                    }
+                }
+            }
+        }.let { settingsBox.addView(it) }
 
         addSection("我的设备")
         addCard().also { c ->

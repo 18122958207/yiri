@@ -1729,6 +1729,7 @@ class MainActivity : AppCompatActivity() {
         runCatching { FloatNow.enterApp(this, store) }
         runCatching { FloatNow.refresh() }
         runCatching { ApkUpdater.onForeground(this) }
+        runCatching { AppUpdater.autoCheck(this) }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         handler.removeCallbacks(fastTick)

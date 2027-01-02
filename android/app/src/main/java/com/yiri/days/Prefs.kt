@@ -258,6 +258,33 @@ object Prefs {
         sp(c).edit().putString("dev_name", t).apply()
     }
 
+    /** 在线更新：自定义 version.json 地址（空 = GitHub Releases） */
+    fun updateSource(c: Context): String = sp(c).getString("update_source", "") ?: ""
+
+    fun setUpdateSource(c: Context, url: String) {
+        sp(c).edit().putString("update_source", url.trim()).apply()
+    }
+
+    /** 在线更新：GitHub 下载镜像前缀（空 = 直连） */
+    fun updateMirror(c: Context): String = sp(c).getString("update_mirror", "") ?: ""
+
+    fun setUpdateMirror(c: Context, url: String) {
+        sp(c).edit().putString("update_mirror", url.trim()).apply()
+    }
+
+    fun lastUpdateCheckAt(c: Context): Long = sp(c).getLong("update_check_at", 0L)
+
+    fun setLastUpdateCheckAt(c: Context, ms: Long) {
+        sp(c).edit().putLong("update_check_at", ms).apply()
+    }
+
+    /** 用户跳过的版本，不再自动提示 */
+    fun skipUpdateVersion(c: Context): String = sp(c).getString("update_skip_ver", "") ?: ""
+
+    fun setSkipUpdateVersion(c: Context, ver: String) {
+        sp(c).edit().putString("update_skip_ver", ver.trim()).apply()
+    }
+
     /** 一日页时间轴三列的宽度比例（两条分隔线的位置，0..1），默认三列均分 */
     fun dayColSplit(c: Context): FloatArray {
         val v = sp(c).getString("day_col_split", null)

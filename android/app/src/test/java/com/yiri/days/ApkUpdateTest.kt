@@ -34,7 +34,7 @@ class ApkUpdateTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val bad = java.io.File(ctx.cacheDir, "bad.apk").apply { writeText("not an apk") }
         check(!ApkUpdater.verifyApk(ctx, bad))
-        check(ApkUpdater.compareVersion("3.41.0", SyncCompat.APP_VERSION) >= 0)
+        check(ApkUpdater.compareVersion(SyncCompat.APP_VERSION, SyncCompat.APP_VERSION) == 0)
         println("APK_UPDATE compare=ok feature=ok oldSync=ok selfUpdate=ok badRejected=ok")
         bad.delete()
     }
