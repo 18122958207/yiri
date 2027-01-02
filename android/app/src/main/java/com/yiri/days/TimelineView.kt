@@ -614,12 +614,11 @@ class TimelineView @JvmOverloads constructor(
         computeCols()
     }
 
-    /** 文字用的同色（加深一点，白底上看得清） */
-    private fun inkOf(c: Int): Int = Color.rgb(
-        (Color.red(c) * 0.66f).toInt().coerceIn(0, 255),
-        (Color.green(c) * 0.66f).toInt().coerceIn(0, 255),
-        (Color.blue(c) * 0.66f).toInt().coerceIn(0, 255)
-    )
+    /** 文字用的同色（提亮一点，深底上看得清） */
+    private fun inkOf(c: Int): Int {
+        fun mix(v: Int) = (v + (255 - v) * 0.35f).toInt().coerceIn(0, 255)
+        return Color.rgb(mix(Color.red(c)), mix(Color.green(c)), mix(Color.blue(c)))
+    }
 
     /**
      * 第三列：软件使用。按记录（专注时段那种）的样式画：
@@ -655,7 +654,7 @@ class TimelineView @JvmOverloads constructor(
             val rect = RectF(left, top, left + laneW - dp(1.5f), bottom)
             usageHits.add(rect to u)
             blockPaint.color = u.color
-            blockPaint.alpha = 46
+            blockPaint.alpha = 60
             canvas.drawRoundRect(rect, dp(4f), dp(4f), blockPaint)
             blockPaint.alpha = 255
             canvas.drawRoundRect(
@@ -730,7 +729,7 @@ class TimelineView @JvmOverloads constructor(
             val rect = rectOf[idx] ?: return@forEachIndexed
             trackHits.add(rect to t)
             blockPaint.color = t.color
-            blockPaint.alpha = 46
+            blockPaint.alpha = 60
             canvas.drawRoundRect(rect, dp(4f), dp(4f), blockPaint)
             blockPaint.alpha = 255
             blockPaint.color = t.color
@@ -817,7 +816,7 @@ class TimelineView @JvmOverloads constructor(
         val b = lay.block
         val rect = lay.rect
         blockPaint.color = if (b.done) ContextCompat.getColor(context, R.color.done) else b.color
-        blockPaint.alpha = 44
+        blockPaint.alpha = 58
         canvas.drawRoundRect(rect, dp(5f), dp(5f), blockPaint)
 
         blockPaint.alpha = 255

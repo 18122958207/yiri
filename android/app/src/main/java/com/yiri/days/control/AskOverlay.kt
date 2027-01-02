@@ -59,12 +59,12 @@ class AskOverlay(
         val root = LinearLayout(ctx)
         root.orientation = LinearLayout.VERTICAL
         root.gravity = Gravity.CENTER
-        root.setBackgroundColor(Color.parseColor("#CC0E1124"))
+        root.setBackgroundColor(Color.parseColor("#CC06070A"))
         root.setPadding(ctx.dp(22f), ctx.dp(22f), ctx.dp(22f), ctx.dp(22f))
 
         val card = LinearLayout(ctx)
         card.orientation = LinearLayout.VERTICAL
-        card.background = V.round(Color.WHITE, 22f, ctx)
+        card.background = V.round(C.card, 16f, ctx, C.line, 1f)
         card.setPadding(ctx.dp(20f), ctx.dp(22f), ctx.dp(20f), ctx.dp(18f))
 
         val head = LinearLayout(ctx)
@@ -78,7 +78,7 @@ class AskOverlay(
         } else {
             val box = LinearLayout(ctx)
             box.gravity = Gravity.CENTER
-            box.background = V.round(Color.parseColor("#E9EDF6"), 10f, ctx)
+            box.background = V.round(Color.parseColor("#22252D"), 10f, ctx)
             val g = V.text(ctx, appLabel.take(1), 14f, C.muted, true)
             g.gravity = Gravity.CENTER
             box.addView(g)
@@ -118,7 +118,7 @@ class AskOverlay(
             }
             val b = V.text(ctx, minutes.toString() + " 分钟", 13f, C.ink, true)
             b.gravity = Gravity.CENTER
-            b.background = V.round(Color.parseColor("#F2F5FB"), 12f, ctx)
+            b.background = V.round(Color.parseColor("#1B1D24"), 12f, ctx)
             b.setPadding(0, ctx.dp(11f), 0, ctx.dp(11f))
             b.setOnClickListener { pick(minutes) }
             row!!.addView(
@@ -134,7 +134,7 @@ class AskOverlay(
         val custom = LinearLayout(ctx)
         custom.orientation = LinearLayout.HORIZONTAL
         custom.gravity = Gravity.CENTER_VERTICAL
-        custom.background = V.round(Color.parseColor("#F7F9FD"), 12f, ctx, C.line, 1f)
+        custom.background = V.round(Color.parseColor("#15171C"), 12f, ctx, C.line, 1f)
         custom.setPadding(ctx.dp(12f), ctx.dp(8f), ctx.dp(8f), ctx.dp(8f))
         val input = EditText(ctx)
         input.hint = "自定义"

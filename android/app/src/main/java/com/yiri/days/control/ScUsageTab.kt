@@ -11,9 +11,9 @@ import androidx.appcompat.app.AppCompatActivity
 object UsageTab {
 
     private val colors = intArrayOf(
-        Color.parseColor("#12B886"), Color.parseColor("#6C63D9"), Color.parseColor("#E8A317"),
-        Color.parseColor("#3B82F6"), Color.parseColor("#E8618C"), Color.parseColor("#0EA5A5"),
-        Color.parseColor("#8B5CF6"), Color.parseColor("#EF7A4A")
+        Color.parseColor("#6E79FF"), Color.parseColor("#A78BFA"), Color.parseColor("#FBBF24"),
+        Color.parseColor("#38BDF8"), Color.parseColor("#F472B6"), Color.parseColor("#2DD4BF"),
+        Color.parseColor("#8B5CF6"), Color.parseColor("#FB923C")
     )
 
     fun build(a: AppCompatActivity): View {

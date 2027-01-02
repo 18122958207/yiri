@@ -65,7 +65,7 @@ class DonutView @JvmOverloads constructor(
 
         arc.strokeWidth = stroke
         base.strokeWidth = stroke
-        base.color = 0xFFEDEFF3.toInt()
+        base.color = 0xFF23252A.toInt()
         val box = RectF(cx - r, cy - r, cx + r, cy + r)
         canvas.drawCircle(cx, cy, r, base)
 

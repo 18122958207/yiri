@@ -134,8 +134,8 @@ object ScUsageSync {
     /** 设备固定配色（时间轴色带 / 使用页设备明细共用） */
     fun colorOf(device: String): Int {
         val palette = intArrayOf(
-            0xFF3B82F6.toInt(), 0xFFF97316.toInt(), 0xFF10B981.toInt(), 0xFF8B5CF6.toInt(),
-            0xFFEF4444.toInt(), 0xFF14B8A6.toInt(), 0xFFEAB308.toInt(), 0xFFEC4899.toInt()
+            0xFF6E79FF.toInt(), 0xFFFBBF24.toInt(), 0xFF2DD4BF.toInt(), 0xFFA78BFA.toInt(),
+            0xFFF87171.toInt(), 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(), 0xFFF472B6.toInt()
         )
         return palette[((device.hashCode() and 0x7fffffff) % palette.size)]
     }

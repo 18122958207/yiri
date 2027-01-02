@@ -48,27 +48,17 @@ object Prefs {
         }
     )
 
-    val accentNames = arrayOf("蓝", "紫", "绿", "橙")
+    val accentNames = arrayOf("靛紫", "紫", "青", "琥珀")
 
     /** 0 跟随系统 1 浅色 2 深色 */
-    fun nightMode(c: Context): Int = sp(c).getInt("night", 0)
+    fun nightMode(c: Context): Int = 2
 
     fun setNightMode(c: Context, mode: Int) {
-        sp(c).edit().putInt("night", mode).apply()
-        AppCompatDelegate.setDefaultNightMode(
-            when (mode) {
-                1 -> AppCompatDelegate.MODE_NIGHT_NO
-                2 -> AppCompatDelegate.MODE_NIGHT_YES
-                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-            }
-        )
+        sp(c).edit().putInt("night", 2).apply()
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
     }
 
-    fun nightLabel(c: Context): String = when (nightMode(c)) {
-        1 -> "浅色"
-        2 -> "深色"
-        else -> "跟随系统"
-    }
+    fun nightLabel(c: Context): String = "深色"
 
     /** 0 = 1:1，1 = 时间轴 2 : 待办 1，2 = 时间轴 1 : 待办 2 */
     fun ratioIndex(c: Context): Int = sp(c).getInt("ratio", 0)
@@ -320,12 +310,6 @@ object Prefs {
     }
 
     fun applyNight(c: Context) {
-        AppCompatDelegate.setDefaultNightMode(
-            when (nightMode(c)) {
-                1 -> AppCompatDelegate.MODE_NIGHT_NO
-                2 -> AppCompatDelegate.MODE_NIGHT_YES
-                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-            }
-        )
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
     }
 }
