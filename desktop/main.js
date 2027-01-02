@@ -9,7 +9,7 @@ const sync = require('./sync');
 const { SyncEngine, ensureSyncData, addDiffTombstones, maxUpdatedMs, exportSyncJson, mergeSyncJson, findAttachment, genUuid } = sync;
 
 const APP_NAME = '一日';
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'yiri-att', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } },
@@ -550,6 +550,11 @@ function downloadDesktopUpdate(info, onProgress) {
     fs.mkdirSync(dir, { recursive: true });
     const fname = String((info && info.name) || ('yiri-desktop-v' + ((info && info.version) || '') + '-win64.zip')).replace(/[\\/:*?"<>|]/g, '_');
     const dest = path.join(dir, fname);
+    try {
+      const st = fs.statSync(dest);
+      const expect = Number(info && info.size) || 0;
+      if (st.isFile() && st.size > 0 && (!expect || st.size === expect)) return resolve(dest);
+    } catch (_) {}
     const tmp = dest + '.part';
     const start = (u, redirects = 0) => {
       if (redirects > 5) return reject(new Error('重定向过多'));
@@ -887,6 +892,12 @@ function setupIpc() {
       shell.showItemInFolder(dest);
       return { ok: true, path: dest };
     } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle('updater:reveal', (event, p) => {
+    const target = String(p || '');
+    if (!target || !fs.existsSync(target)) return { ok: false, error: '文件不存在' };
+    shell.showItemInFolder(target);
+    return { ok: true };
   });
 
 // ---------------- 同步联调自动化（仅 YIRI_SYNC_SHOT_DIR 时启用） ----------------

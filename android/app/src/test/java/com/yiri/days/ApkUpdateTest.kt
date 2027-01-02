@@ -35,7 +35,16 @@ class ApkUpdateTest {
         val bad = java.io.File(ctx.cacheDir, "bad.apk").apply { writeText("not an apk") }
         check(!ApkUpdater.verifyApk(ctx, bad))
         check(ApkUpdater.compareVersion(SyncCompat.APP_VERSION, SyncCompat.APP_VERSION) == 0)
-        println("APK_UPDATE compare=ok feature=ok oldSync=ok selfUpdate=ok badRejected=ok")
+        // 下载完成后安装入口：没有待安装包/坏包时不崩溃，坏包会被清掉
+        val pending = ApkUpdater.updateFile(ctx)
+        runCatching { pending.delete() }
+        check(!ApkUpdater.installNow(ctx))
+        pending.parentFile?.mkdirs()
+        pending.writeText("bad")
+        check(!ApkUpdater.hasPendingFor(ctx, "99.0.0"))
+        check(!ApkUpdater.installNow(ctx))
+        check(!pending.exists())
+        println("APK_UPDATE compare=ok feature=ok oldSync=ok selfUpdate=ok badRejected=ok installEntry=ok")
         bad.delete()
     }
 }

@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('yiri', {
   // 检查更新（电脑版）
   checkUpdate: () => ipcRenderer.invoke('updater:check'),
   downloadUpdate: (info) => ipcRenderer.invoke('updater:download', info),
+  revealUpdate: (p) => ipcRenderer.invoke('updater:reveal', p),
   onUpdateProgress: (cb) => {
     const fn = (event, p) => cb(p);
     ipcRenderer.on('updater:progress', fn);

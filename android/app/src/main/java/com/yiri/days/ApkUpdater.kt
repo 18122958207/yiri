@@ -194,47 +194,77 @@ object ApkUpdater {
     fun canInstall(c: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O || c.packageManager.canRequestPackageInstalls()
 
-    /** 下载完成后提示安装；没有「安装未知应用」权限时先去授权页 */
-    fun promptInstall(c: Context) {
+    /** 取已下载 APK 的版本；文件不存在或校验不通过返回 null（校验失败会删除） */
+    private fun pendingVersion(c: Context): String? {
         val f = updateFile(c)
-        val info = archiveInfo(c, f) ?: return
+        if (!f.exists()) return null
+        val info = archiveInfo(c, f)
+        if (info == null) { runCatching { f.delete() }; return null }
         val ver = info.versionName ?: ""
         if (!verifyApk(c, f, ver)) {
             runCatching { f.delete() }
-            return
+            return null
         }
+        return ver
+    }
+
+    private fun openUnknownSourcesSettings(c: Context, ver: String) {
+        Toast.makeText(c, "已下载 v$ver，请允许安装未知应用", Toast.LENGTH_LONG).show()
+        val i = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.packageName)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { c.startActivity(i) }
+    }
+
+    private fun notifyInstallReady(c: Context, ver: String, intent: Intent) {
+        ensureChannel(c)
+        if (!canNotify(c)) return
+        val pi = PendingIntent.getActivity(
+            c, 1902, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        )
+        val n = NotificationCompat.Builder(c, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("新版本已下载：v$ver")
+            .setContentText("点击安装")
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching { NotificationManagerCompat.from(c).notify(NOTIFY_ID, n) }
+    }
+
+    /**
+     * 直接打开安装界面（用户主动点「更新」时用，不受自动提示去重限制）。
+     * 没给「安装未知应用」权限时先跳授权页；返回 App 后由 onForeground 自动继续安装。
+     */
+    fun installNow(c: Context): Boolean {
+        val ver = pendingVersion(c) ?: return false
+        if (!canInstall(c)) {
+            askedVersion = ver
+            openUnknownSourcesSettings(c, ver)
+            return true
+        }
+        val intent = installIntent(c) ?: return false
+        askedVersion = ver
+        notifiedVersion = ver
+        val launched = runCatching { c.startActivity(intent); true }.getOrDefault(false)
+        if (!launched) notifyInstallReady(c, ver, intent)
+        return launched
+    }
+
+    /** 下载完成后自动提示安装：可安装时直接拉起系统安装器；没有权限先去授权页 */
+    fun promptInstall(c: Context) {
+        val ver = pendingVersion(c) ?: return
         if (!canInstall(c)) {
             if (askedVersion == ver) return
             askedVersion = ver
-            Toast.makeText(c, "已下载 v$ver，请允许安装未知应用", Toast.LENGTH_LONG).show()
-            val i = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.packageName)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            runCatching { c.startActivity(i) }
+            openUnknownSourcesSettings(c, ver)
             return
         }
         if (notifiedVersion == ver) return
         notifiedVersion = ver
-        val intent = installIntent(c) ?: return
-        ensureChannel(c)
-        if (canNotify(c)) {
-            val pi = PendingIntent.getActivity(
-                c, 1902, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-            )
-            val n = NotificationCompat.Builder(c, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("新版本已下载：v$ver")
-                .setContentText("点击安装，安装后继续同步")
-                .setContentIntent(pi)
-                .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .build()
-            runCatching { NotificationManagerCompat.from(c).notify(NOTIFY_ID, n) }
-            Toast.makeText(c, "已下载 v$ver，点击通知安装", Toast.LENGTH_LONG).show()
-        } else {
-            runCatching { c.startActivity(intent) }
-        }
+        installNow(c)
     }
 
     /** App 回到前台时检查是否有已下载的更新（例如刚从授权页返回） */

@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.43.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.43.1")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704

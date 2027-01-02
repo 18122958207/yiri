@@ -2836,31 +2836,47 @@ async function checkUpdateClick() {
   const cur = (window.__yiriInfo && window.__yiriInfo.version) || '';
   if (!r.hasUpdate) { box.textContent = '已是最新版本 v' + cur; updateInfo = null; return; }
   updateInfo = r;
-  box.innerHTML = `<div class="upd-ver">发现新版本 v${esc(r.version)}</div>` +
+  updateInfo.downloadedPath = '';
+  renderUpdateInfo();
+}
+function updateInfoHtml() {
+  const r = updateInfo;
+  if (!r) return '';
+  const btn = r.downloadedPath
+    ? `<button class="btn small primary" data-action="update-open">打开文件夹</button>`
+    : `<button class="btn small primary" data-action="update-download">下载更新</button>`;
+  return `<div class="upd-ver">发现新版本 v${esc(r.version)}</div>` +
     (r.notes ? `<div class="upd-notes">${esc(r.notes)}</div>` : '') +
-    `<div style="margin-top:8px"><button class="btn small primary" data-action="update-download">下载更新</button><span class="upd-progress" id="updateProgress"></span></div>`;
+    `<div style="margin-top:8px">${btn}<span class="upd-progress" id="updateProgress">${r.downloadedPath ? '已完成' : ''}</span></div>`;
+}
+function renderUpdateInfo() {
+  const box = document.getElementById('updateResult');
+  if (box && updateInfo) box.innerHTML = updateInfoHtml();
 }
 async function downloadUpdateClick() {
   if (!updateInfo) { toast('请先检查更新'); return; }
+  if (updateInfo.downloadedPath) { openUpdateFolderClick(); return; }
   const prog = document.getElementById('updateProgress');
   if (prog) prog.textContent = '0%';
   let r = null;
   try { r = await window.yiri.downloadUpdate(updateInfo); } catch (e) { r = { ok: false, error: String(e) }; }
   if (r && r.ok) {
+    updateInfo.downloadedPath = r.path || '';
+    renderUpdateInfo();
     toast('下载完成，已打开所在文件夹');
-    if (prog) prog.textContent = '已完成';
   } else {
     toast('下载失败：' + ((r && r.error) || ''));
     if (prog) prog.textContent = '下载失败';
   }
 }
+async function openUpdateFolderClick() {
+  if (!updateInfo || !updateInfo.downloadedPath) return;
+  let r = null;
+  try { r = await window.yiri.revealUpdate(updateInfo.downloadedPath); } catch (e) { r = { ok: false }; }
+  if (!r || !r.ok) toast('安装包不存在，请重新下载');
+}
 function bindUpdateControls() {
-  const box = document.getElementById('updateResult');
-  if (box && updateInfo) {
-    box.innerHTML = `<div class="upd-ver">发现新版本 v${esc(updateInfo.version)}</div>` +
-      (updateInfo.notes ? `<div class="upd-notes">${esc(updateInfo.notes)}</div>` : '') +
-      `<div style="margin-top:8px"><button class="btn small primary" data-action="update-download">下载更新</button><span class="upd-progress" id="updateProgress"></span></div>`;
-  }
+  renderUpdateInfo();
 }
 
 /* ---------------- 渲染入口 ---------------- */
@@ -4058,6 +4074,7 @@ document.addEventListener('click', async (e) => {
   const act = el.dataset.action;
   if (act === 'update-check') { checkUpdateClick(); return; }
   if (act === 'update-download') { downloadUpdateClick(); return; }
+  if (act === 'update-open') { openUpdateFolderClick(); return; }
   if (act === 'diary-new') { openDiaryCompose(null); return; }
   if (act === 'diary-edit') {
     const e = diaryEntries.find(x => x.uuid === el.dataset.uuid);

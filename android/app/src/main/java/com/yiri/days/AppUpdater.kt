@@ -207,6 +207,11 @@ object AppUpdater {
 
     private fun showDownloadDialog(a: Activity, info: ReleaseInfo) {
         val app = a.applicationContext
+        // 已下载好同一版本：直接打开安装界面，不重复下载
+        if (ApkUpdater.hasPendingFor(app, info.version)) {
+            ApkUpdater.installNow(a)
+            return
+        }
         if (downloading) {
             Toast.makeText(app, "正在下载", Toast.LENGTH_SHORT).show()
             return
@@ -229,10 +234,6 @@ object AppUpdater {
                 if (alive()) runCatching { dlg.dismiss() }
                 if (r.ok) {
                     runCatching { ApkUpdater.promptInstall(app2) }
-                    if (!ApkUpdater.canInstall(app2)) {
-                        // 跳授权页需要 Activity；如果界面还在就补一下
-                        if (alive()) runCatching { ApkUpdater.promptInstall(a) }
-                    }
                 } else {
                     Toast.makeText(app2, r.message.ifBlank { "下载失败" }, Toast.LENGTH_LONG).show()
                 }
