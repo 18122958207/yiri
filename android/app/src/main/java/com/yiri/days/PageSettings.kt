@@ -87,7 +87,7 @@ internal fun MainActivity.buildSettings() {
     }
 }
 
-/** 我的：屏幕控制、日记、设置、版本 */
+/** 我的：屏幕控制、日记、设置、同步、我的设备、版本 */
 internal fun MainActivity.buildMyHome() {
     val act: MainActivity = this
     addSection("我的")
@@ -111,6 +111,9 @@ internal fun MainActivity.buildMyHome() {
         }
     }.let { settingsBox.addView(it) }
 
+    addSyncSection()
+    addMyDevicesSection()
+
     addSection("关于")
     addCard().also { c ->
         val ver = runCatching {
@@ -121,11 +124,113 @@ internal fun MainActivity.buildMyHome() {
     }.let { settingsBox.addView(it) }
 }
 
+private fun MainActivity.addSyncSection() {
+    val act: MainActivity = this
+    addSection("同步")
+        addCard().also { c ->
+            val enabled = SyncRouter.isEnabled(this)
+            addRow(c, "同步", if (enabled) "开" else "关", "sync_master") {
+                val on = !SyncRouter.isEnabled(this)
+                SyncRouter.setEnabled(this, on)
+                if (on) {
+                    startLanSync()
+                    SyncRouter.request(this, store)
+                } else {
+                    WifiSync.stop()
+                    SyncService.apply(this)
+                }
+                safeBuildSettings()
+                Toast.makeText(
+                    this,
+                    if (on) "同步已开启" else "同步已关闭",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            addRow(c, "当前方式", SyncRouter.policyText(this, store), "sync_policy") {}
+            addRow(c, "上次同步", lastSyncLabel(this), "last") {}
+            addRow(c, "本机设备名称", Prefs.deviceName(this), "dev_name") {
+                com.yiri.days.control.ScAsk.text(
+                    this, "设备名称", "",
+                    Prefs.deviceName(this)
+                ) { name ->
+                    Prefs.setDeviceName(this, name)
+                    runCatching { store.renameDevice(Prefs.deviceTag(this), Prefs.deviceName(this)) }
+                    if (SyncRouter.isEnabled(this)) SyncRouter.request(this, store)
+                    safeBuildSettings()
+                    Toast.makeText(this, "已改名为「" + Prefs.deviceName(this) + "」", Toast.LENGTH_SHORT).show()
+                }
+            }
+            addRow(c, "本机配对码", Prefs.pairCode(this), "code") { editPairCode() }
+            addRow(c, "立即同步", "", "sync_now") {
+                if (!SyncRouter.isEnabled(this)) {
+                    Toast.makeText(this, "先打开上面的「同步」开关", Toast.LENGTH_SHORT).show()
+                } else {
+                    startLanSync()
+                    SyncRouter.syncNow(this, store)
+                    Toast.makeText(this, "正在同步…", Toast.LENGTH_SHORT).show()
+                }
+            }
+            addRow(c, "局域网状态", WifiSync.statusText(this), "lan_state") { lanSyncMenu() }
+        }.let { settingsBox.addView(it) }
+
+        val st = TextView(this).apply {
+            text = SyncRouter.lastStatus
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(act, R.color.textDim))
+            setPadding(dp(16), dp(2), dp(16), dp(8))
+        }
+        lanStatusView = st
+        settingsBox.addView(st)
+}
+
+private fun MainActivity.addMyDevicesSection() {
+    val act: MainActivity = this
+    addSection("我的设备")
+        addCard().also { c ->
+            val devs = SyncDevices.list(this)
+            if (devs.isEmpty()) {
+                addRow(c, "连接过的设备", "还没有记录", "dev_empty") {}
+            } else {
+                for (d in devs) {
+                    val title = d.name + " · " + d.kind
+                    val time = SyncDevices.timeText(d.lastAt)
+                    addRow(c, title, time, "dev_" + d.id) {
+                        AlertDialog.Builder(this)
+                            .setTitle(d.name)
+                            .setMessage(
+                                "连接方式：${d.kind}\n" +
+                                "上次连接：${SyncDevices.timeText(d.lastAt)}\n" +
+                                "设备标识：${d.id}"
+                            )
+                            .setPositiveButton("移出列表") { _, _ ->
+                                SyncDevices.remove(this, d.id)
+                                safeBuildSettings()
+                                Toast.makeText(this, "已移出「${d.name}」", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("关闭", null)
+                            .show()
+                    }
+                }
+                addRow(c, "清空记录", "", "dev_clear") {
+                    AlertDialog.Builder(this)
+                        .setTitle("清空我的设备")
+                        .setPositiveButton("清空") { _, _ ->
+                            SyncDevices.clear(this)
+                            safeBuildSettings()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                }
+            }
+        }.let { settingsBox.addView(it) }
+}
+
 internal fun MainActivity.buildSettingsSub() {
     val act: MainActivity = this
         // 重建后要把滚动位置放回去，否则点完开关页面会跳回顶部，看着像“没反应”
         val keepY = (pageSettings as? ScrollView)?.scrollY ?: 0
         settingsBox.removeAllViews()
+        lanStatusView = null
         val accent = Prefs.accentColor(this)
         settingsBox.addView(TextView(this).apply {
             text = "‹ 设置"
@@ -290,62 +395,6 @@ internal fun MainActivity.buildSettingsSub() {
             }
         }.let { settingsBox.addView(it) }
 
-        addSection("同步")
-        addCard().also { c ->
-            val enabled = SyncRouter.isEnabled(this)
-            addRow(c, "同步", if (enabled) "开" else "关", "sync_master") {
-                val on = !SyncRouter.isEnabled(this)
-                SyncRouter.setEnabled(this, on)
-                if (on) {
-                    startLanSync()
-                    SyncRouter.request(this, store)
-                } else {
-                    WifiSync.stop()
-                    SyncService.apply(this)
-                }
-                safeBuildSettings()
-                Toast.makeText(
-                    this,
-                    if (on) "同步已开启" else "同步已关闭",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-            addRow(c, "当前方式", SyncRouter.policyText(this, store), "sync_policy") {}
-            addRow(c, "上次同步", lastSyncLabel(this), "last") {}
-            addRow(c, "本机设备名称", Prefs.deviceName(this), "dev_name") {
-                com.yiri.days.control.ScAsk.text(
-                    this, "设备名称", "",
-                    Prefs.deviceName(this)
-                ) { name ->
-                    Prefs.setDeviceName(this, name)
-                    runCatching { store.renameDevice(Prefs.deviceTag(this), Prefs.deviceName(this)) }
-                    if (SyncRouter.isEnabled(this)) SyncRouter.request(this, store)
-                    safeBuildSettings()
-                    Toast.makeText(this, "已改名为「" + Prefs.deviceName(this) + "」", Toast.LENGTH_SHORT).show()
-                }
-            }
-            addRow(c, "本机配对码", Prefs.pairCode(this), "code") { editPairCode() }
-            addRow(c, "立即同步", "", "sync_now") {
-                if (!SyncRouter.isEnabled(this)) {
-                    Toast.makeText(this, "先打开上面的「同步」开关", Toast.LENGTH_SHORT).show()
-                } else {
-                    startLanSync()
-                    SyncRouter.syncNow(this, store)
-                    Toast.makeText(this, "正在同步…", Toast.LENGTH_SHORT).show()
-                }
-            }
-            addRow(c, "局域网状态", WifiSync.statusText(this), "lan_state") { lanSyncMenu() }
-        }.let { settingsBox.addView(it) }
-
-        val st = TextView(this).apply {
-            text = SyncRouter.lastStatus
-            textSize = 11f
-            setTextColor(ContextCompat.getColor(act, R.color.textDim))
-            setPadding(dp(16), dp(2), dp(16), dp(8))
-        }
-        lanStatusView = st
-        settingsBox.addView(st)
-
         addSection("版本更新")
         addCard().also { c ->
             addRow(c, "检查更新", "当前 v" + AppUpdater.currentVersion(this), "check_update") {
@@ -392,45 +441,6 @@ internal fun MainActivity.buildSettingsSub() {
                         Prefs.setUpdateMirror(this, url)
                         safeBuildSettings()
                     }
-                }
-            }
-        }.let { settingsBox.addView(it) }
-
-        addSection("我的设备")
-        addCard().also { c ->
-            val devs = SyncDevices.list(this)
-            if (devs.isEmpty()) {
-                addRow(c, "连接过的设备", "还没有记录", "dev_empty") {}
-            } else {
-                for (d in devs) {
-                    val title = d.name + " · " + d.kind
-                    val time = SyncDevices.timeText(d.lastAt)
-                    addRow(c, title, time, "dev_" + d.id) {
-                        AlertDialog.Builder(this)
-                            .setTitle(d.name)
-                            .setMessage(
-                                "连接方式：${d.kind}\n" +
-                                "上次连接：${SyncDevices.timeText(d.lastAt)}\n" +
-                                "设备标识：${d.id}"
-                            )
-                            .setPositiveButton("移出列表") { _, _ ->
-                                SyncDevices.remove(this, d.id)
-                                safeBuildSettings()
-                                Toast.makeText(this, "已移出「${d.name}」", Toast.LENGTH_SHORT).show()
-                            }
-                            .setNegativeButton("关闭", null)
-                            .show()
-                    }
-                }
-                addRow(c, "清空记录", "", "dev_clear") {
-                    AlertDialog.Builder(this)
-                        .setTitle("清空我的设备")
-                        .setPositiveButton("清空") { _, _ ->
-                            SyncDevices.clear(this)
-                            safeBuildSettings()
-                        }
-                        .setNegativeButton("取消", null)
-                        .show()
                 }
             }
         }.let { settingsBox.addView(it) }

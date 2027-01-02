@@ -25,7 +25,7 @@ import java.time.Duration
 @Config(sdk = [33], qualifiers = "w393dp-h852dp-xhdpi")
 class ShotTest {
 
-    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.42.0")
+    private val outDir = File("/home/user/Doubao/chats/38461536559861506/效果图-v3.43.0")
     private val hour = 3600_000L
     private val w = 786
     private val h = 1704
@@ -765,7 +765,7 @@ class ShotTest {
             act.refresh()
             idle(1)
             val myTexts = allTexts(act.settingsBox)
-            val myTop = listOf("屏幕控制", "日记", "设置", "版本")
+            val myTop = listOf("屏幕控制", "日记", "设置", "版本", "同步", "我的设备")
             myUiOk = myTop.all { myTexts.contains(it) } && myTexts.contains("›") && !myTexts.contains("后台保活")
             shotScreen(act.window.decorView, "17-我的-首页")
             println("MYUI top=${myTop.associateWith { myTexts.contains(it) }} ok=$myUiOk")
@@ -783,7 +783,7 @@ class ShotTest {
             idle(1)
             val texts = allTexts(act.settingsBox)
             val items = listOf("后台保活", "开机自启动", "电池优化", "系统自启动权限", "常驻服务状态")
-            keepUiOk = items.all { texts.contains(it) } && !texts.contains("ColorOS") && !texts.contains("关闭主窗口")
+            keepUiOk = items.all { texts.contains(it) } && !texts.contains("ColorOS") && !texts.contains("关闭主窗口") && !texts.contains("本机配对码") && !texts.contains("我的设备")
             println("KEEPUI items=${items.associateWith { texts.contains(it) }} keep=${Prefs.keepAlive(ctx)} auto=${Prefs.autoStart(ctx)} ok=$keepUiOk")
             shotScreen(act.window.decorView, "18-设置页-自启动与保活")
         }.onFailure { println("KEEPUI FAIL $it") }
@@ -1038,7 +1038,7 @@ class ShotTest {
             SyncDevices.touch(ctx, "dev:222222", "电脑", "WiFi", now1 - 1800_000L, "已同步")
             val pcTimeText = SyncDevices.timeText(now1 - 1800_000L)
             SyncRouter.setEnabled(ctx, false)
-            act.settingsSub = true
+            act.settingsSub = false
             act.refresh()
             idle(1)
             val sv2 = act.pageSettings as android.widget.ScrollView
@@ -1055,7 +1055,7 @@ class ShotTest {
             sv2.scrollTo(0, ((syncSec?.top ?: 0) - 12).coerceAtLeast(0))
             idle(1)
             val texts = allTexts(act.settingsBox)
-            shotScreen(act.window.decorView, "19-设置页-统一同步")
+            shotScreen(act.window.decorView, "19-我的-同步")
             sv2.scrollTo(0, ((devSec?.top ?: 0) - 12).coerceAtLeast(0))
             idle(1)
             val devTexts = allTexts(act.settingsBox)
@@ -1064,7 +1064,7 @@ class ShotTest {
                 !texts.contains("蓝牙") && !texts.contains("仅用蓝牙试同步") &&
                 devTexts.contains("我的设备") && devTexts.contains("小江的手机 · WiFi") &&
                 devTexts.contains("电脑 · WiFi") && devTexts.contains(pcTimeText)
-            shotScreen(act.window.decorView, "20-设置页-我的设备")
+            shotScreen(act.window.decorView, "20-我的-我的设备")
             println("SYNCUI wifi=${texts.contains("当前方式")} noBt=${!texts.contains("蓝牙")} devices=${devTexts.contains("小江的手机 · WiFi")} ok=$syncUiOk")
         }.onFailure { println("SYNCUI FAIL $it") }
 
@@ -1076,7 +1076,7 @@ class ShotTest {
         org.junit.Assert.assertTrue("专注记录同名统计", sessionStatOk)
         org.junit.Assert.assertTrue("我的首页入口", myUiOk)
         org.junit.Assert.assertTrue("设置页自启动与保活分区", keepUiOk)
-        org.junit.Assert.assertTrue("设置页仅保留 WiFi 同步与我的设备", syncUiOk)
+        org.junit.Assert.assertTrue("我的页显示 WiFi 同步与我的设备", syncUiOk)
         org.junit.Assert.assertTrue("悬浮窗大面板临时关闭", tempCloseOk)
         org.junit.Assert.assertTrue("日记密码与锁屏", diaryOk)
     }
