@@ -2,4 +2,5 @@
 <paths>
     <!-- 笔记附件：filesDir/notes/<uuid> -->
     <files-path name="notes" path="notes/" />
+    <files-path name="updates" path="updates/" />
 </paths>

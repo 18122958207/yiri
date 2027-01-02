@@ -1728,6 +1728,7 @@ class MainActivity : AppCompatActivity() {
         // 从「授权悬浮窗」返回时这里会把窗口补上；App 在前台时浮窗不消失，只收成胶囊
         runCatching { FloatNow.enterApp(this, store) }
         runCatching { FloatNow.refresh() }
+        runCatching { ApkUpdater.onForeground(this) }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         handler.removeCallbacks(fastTick)

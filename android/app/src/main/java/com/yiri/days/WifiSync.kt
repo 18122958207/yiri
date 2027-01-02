@@ -36,6 +36,7 @@ object WifiSync {
 
     private const val HTTP_PORT = 47831
     private const val UDP_PORT = 47832
+    internal fun httpPort(): Int = HTTP_PORT
     private const val MAGIC = "YIRI1"      // 广播/组播打招呼
     private const val MAGIC2 = "YIRI2"     // 单播回一句
     private const val GROUP = "224.0.0.167"
@@ -301,7 +302,7 @@ object WifiSync {
                 if (c == null || st == null) { respond(out, 500, "no ctx"); return }
                 if (code != Prefs.pairCode(c)) { respond(out, 403, "code"); return }
 
-                val usePerf = path.startsWith("/sync") || path.startsWith("/file")
+                val usePerf = path.startsWith("/sync") || path.startsWith("/file") || path.startsWith("/apk")
                 if (usePerf) acquirePerf(c)
                 try {
                 when {
@@ -362,6 +363,17 @@ object WifiSync {
                             respond(out, 404, "no")
                         }
                     }
+                    path.startsWith("/apk") -> {
+                        val f = ApkUpdater.currentApkFile(c)
+                        if (f != null && f.exists() && f.length() > 0L && f.length() < 200L * 1024 * 1024) {
+                            respondFile(
+                                out, 200, f, "application/vnd.android.package-archive",
+                                mapOf("X-Yiri-Apk-Version" to SyncCompat.APP_VERSION, "X-Yiri-Apk-Code" to BuildConfig.VERSION_CODE.toString())
+                            )
+                        } else {
+                            respond(out, 404, "no")
+                        }
+                    }
                     else -> respond(out, 404, "no")
                 }
                 } finally {
@@ -380,6 +392,20 @@ object WifiSync {
         runCatching {
             out.write(head.toByteArray(Charsets.UTF_8))
             out.write(b)
+            out.flush()
+        }
+    }
+
+    private fun respondFile(out: OutputStream, code: Int, f: java.io.File, type: String, extra: Map<String, String> = emptyMap()) {
+        val head = StringBuilder("HTTP/1.1 $code ${if (code == 200) "OK" else "ERR"}\r\n")
+            .append("Content-Type: ").append(type).append("\r\n")
+            .append("Content-Length: ").append(f.length()).append("\r\n")
+            .append("Connection: close\r\n")
+        for ((k, v) in extra) head.append(k).append(": ").append(v).append("\r\n")
+        head.append("\r\n")
+        runCatching {
+            out.write(head.toString().toByteArray(Charsets.UTF_8))
+            f.inputStream().use { it.copyTo(out, 64 * 1024) }
             out.flush()
         }
     }
@@ -789,6 +815,19 @@ object WifiSync {
                 if (!compat.ok) {
                     versionFail++
                     lastBlock = compat.message
+                    // 本机版本落后：若对方支持版本同步，直接从对方取新版安装包
+                    if (compat.needUpdate == "self" && peer.features.contains(ApkUpdater.FEATURE) &&
+                        peer.appVersion.isNotBlank() && ApkUpdater.compareVersion(peer.appVersion, SyncCompat.APP_VERSION) > 0
+                    ) {
+                        emit("对方版本 v${peer.appVersion} 较新，正在获取安装包…")
+                        val got = ApkUpdater.fetch(c, ip, peer.appVersion)
+                        if (got.ok) {
+                            lastBlock = "已获取新版 v${got.version}，安装后即可继续同步"
+                            main.post { ApkUpdater.promptInstall(c) }
+                        } else {
+                            lastBlock = compat.message + "（" + got.message + "）"
+                        }
+                    }
                     continue
                 }
                 conn = (URL("http://$ip:$HTTP_PORT/sync").openConnection() as HttpURLConnection).apply {
@@ -823,6 +862,7 @@ object WifiSync {
                         ok++
                         // 元信息合并完，缺的笔记附件向这台要
                         runCatching { pullNoteFiles(st, ip, c) }
+                        runCatching { ApkUpdater.onForeground(c) }
                         remember(ip)
                         lastSync = System.currentTimeMillis()
                         Prefs.setLastSyncAt(c, lastSync)
