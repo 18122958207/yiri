@@ -65,7 +65,7 @@ internal class TaskRowView(ctx: Context) : LinearLayout(ctx) {
     /** 分组卡片的第一行 / 最后一行：绿色填充要跟着卡片圆角裁掉两个角 */
     var roundTop = false
     var roundBottom = false
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x332DD4BF }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x6622A06B }
     private val clip = android.graphics.Path()
     private val rr = 14f * resources.displayMetrics.density
 

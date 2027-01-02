@@ -57,7 +57,7 @@ class ScPickerPage : AppCompatActivity() {
         search.hint = "搜索应用"
         search.setTextSize(13f)
         search.setSingleLine()
-        search.setBackgroundColor(C.card)
+        search.setBackgroundColor(Color.WHITE)
         search.setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}

@@ -20,21 +20,21 @@ import androidx.appcompat.widget.SwitchCompat
 
 /** 配色：白底、墨色文字、一个绿色主色。 */
 object C {
-    val bg = Color.parseColor("#08090A")
-    val card = Color.parseColor("#111214")
-    val ink = Color.parseColor("#F7F8F8")
-    val muted = Color.parseColor("#8A8F98")
-    val line = Color.parseColor("#23252A")
-    val green = Color.parseColor("#6E79FF")
-    val greenDark = Color.parseColor("#8E97FF")
-    val greenSoft = Color.parseColor("#1B1F3A")
-    val amber = Color.parseColor("#FBBF24")
-    val amberSoft = Color.parseColor("#2A2110")
-    val red = Color.parseColor("#F87171")
-    val redSoft = Color.parseColor("#2A1418")
-    val violet = Color.parseColor("#A78BFA")
-    val violetSoft = Color.parseColor("#221C3A")
-    val night = Color.parseColor("#0B0C0F")
+    val bg = Color.parseColor("#F3F5FA")
+    val card = Color.WHITE
+    val ink = Color.parseColor("#161A33")
+    val muted = Color.parseColor("#7A8095")
+    val line = Color.parseColor("#E8EBF3")
+    val green = Color.parseColor("#12B886")
+    val greenDark = Color.parseColor("#0B8F69")
+    val greenSoft = Color.parseColor("#E4F7F0")
+    val amber = Color.parseColor("#E8A317")
+    val amberSoft = Color.parseColor("#FDF3DD")
+    val red = Color.parseColor("#DE3B3B")
+    val redSoft = Color.parseColor("#FCEBEB")
+    val violet = Color.parseColor("#6C63D9")
+    val violetSoft = Color.parseColor("#EDEBFB")
+    val night = Color.parseColor("#10132A")
 }
 
 fun Context.dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
@@ -76,7 +76,7 @@ object V {
     fun card(ctx: Context, pad: Float = 18f): LinearLayout {
         val c = LinearLayout(ctx)
         c.orientation = LinearLayout.VERTICAL
-        c.background = round(C.card, 12f, ctx, C.line, 1f)
+        c.background = round(C.card, 20f, ctx, C.line, 1f)
         c.setPadding(ctx.dp(pad), ctx.dp(pad), ctx.dp(pad), ctx.dp(pad))
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.bottomMargin = ctx.dp(12f)
@@ -200,7 +200,7 @@ object V {
     fun ghost(ctx: Context, label: String): TextView {
         val b = text(ctx, label, 15f, C.ink, true)
         b.gravity = Gravity.CENTER
-        b.background = round(Color.parseColor("#22252D"), 14f, ctx)
+        b.background = round(Color.parseColor("#EDF0F7"), 14f, ctx)
         b.setPadding(ctx.dp(16f), ctx.dp(13f), ctx.dp(16f), ctx.dp(13f))
         return b
     }
@@ -208,7 +208,7 @@ object V {
     fun pill(ctx: Context, label: String, on: Boolean, onClick: () -> Unit): TextView {
         val t = text(ctx, label, 13f, if (on) Color.WHITE else C.muted, on)
         t.gravity = Gravity.CENTER
-        t.background = round(if (on) C.ink else Color.parseColor("#22252D"), 12f, ctx)
+        t.background = round(if (on) C.ink else Color.parseColor("#EDF0F7"), 12f, ctx)
         t.setPadding(0, ctx.dp(8f), 0, ctx.dp(8f))
         t.setOnClickListener { onClick() }
         return t
@@ -269,7 +269,7 @@ class Ring(ctx: Context) : View(ctx) {
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#22252D")
+        color = Color.parseColor("#EEF1F7")
     }
     private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -342,7 +342,7 @@ class Bars(ctx: Context) : View(ctx) {
                 val bh = chartH * ratio
                 val left = i * slot + (slot - barW) / 2
                 val top = chartH - bh
-                barPaint.color = if (bar.highlight) C.green else Color.parseColor("#2A2D36")
+                barPaint.color = if (bar.highlight) C.green else Color.parseColor("#DCE3F0")
                 val rect = RectF(left, top, left + barW, chartH)
                 canvas.drawRoundRect(rect, barW / 2.2f, barW / 2.2f, barPaint)
             }
@@ -359,7 +359,7 @@ fun Context.progressBar(value: Int, color: Int = C.green): android.widget.Progre
     bar.max = 100
     bar.progress = value.coerceIn(1, 100)
     bar.progressTintList = android.content.res.ColorStateList.valueOf(color)
-    bar.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#22252D"))
+    bar.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#EEF1F7"))
     return bar
 }
 
@@ -406,7 +406,7 @@ class Timeline(ctx: Context) : View(ctx) {
         textSize = 22f
     }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#23252A")
+        color = Color.parseColor("#E8EBF3")
         strokeWidth = 1.5f
     }
     private val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -455,7 +455,7 @@ class Timeline(ctx: Context) : View(ctx) {
                 textPaint.textSize = 22f
             }
             // 泳道底
-            barPaint.color = Color.parseColor("#22252D")
+            barPaint.color = Color.parseColor("#F1F4FA")
             val bgTop = centerY - barH / 2
             canvas.drawRoundRect(RectF(left, bgTop, left + chartW, bgTop + barH), barH / 2, barH / 2, barPaint)
 

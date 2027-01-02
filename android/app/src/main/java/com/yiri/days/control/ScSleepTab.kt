@@ -69,7 +69,7 @@ object SleepTab {
 
         val badge = LinearLayout(a)
         badge.gravity = Gravity.CENTER
-        badge.background = V.round(if (task.enabled) C.violetSoft else Color.parseColor("#22252D"), 12f, a)
+        badge.background = V.round(if (task.enabled) C.violetSoft else Color.parseColor("#F0F2F8"), 12f, a)
         val g = V.text(a, "☾", 16f, if (task.enabled) C.violet else C.muted, true)
         g.gravity = Gravity.CENTER
         badge.addView(g)
@@ -97,7 +97,7 @@ object SleepTab {
         row.orientation = LinearLayout.HORIZONTAL
         row.setPadding(0, a.dp(9f), 0, 0)
         val days = V.text(a, task.daysText(), 11f, C.ink)
-        days.background = V.round(Color.parseColor("#1B1D24"), 8f, a)
+        days.background = V.round(Color.parseColor("#F1F4FA"), 8f, a)
         days.setPadding(a.dp(8f), a.dp(3f), a.dp(8f), a.dp(3f))
         row.addView(days)
         if (task.running(minute, dow)) {

@@ -40,7 +40,7 @@ class ScShell : AppCompatActivity() {
 
         nav = LinearLayout(this)
         nav.orientation = LinearLayout.HORIZONTAL
-        nav.setBackgroundColor(C.card)
+        nav.setBackgroundColor(Color.WHITE)
         nav.setPadding(0, dp(6f), 0, dp(6f))
         root.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -143,7 +143,7 @@ fun appIcon(a: Context, pkg: String, size: Float = 30f): View {
     }
     val box = LinearLayout(a)
     box.gravity = Gravity.CENTER
-    box.background = V.round(Color.parseColor("#22252D"), 10f, a)
+    box.background = V.round(Color.parseColor("#E9EDF6"), 10f, a)
     val t = V.text(a, ScApps.label(a, pkg).take(1), 13f, C.muted, true)
     t.gravity = Gravity.CENTER
     box.addView(t)

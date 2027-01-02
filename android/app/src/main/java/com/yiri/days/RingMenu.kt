@@ -60,10 +60,10 @@ class RingMenu(c: Context) : View(c) {
     private fun segs(): List<Triple<Int, Float, Float>> = if (copyOnly) segsCopy else segsFull
 
     private fun colorOf(k: Int) = when (k) {
-        DropKind.DELETE -> 0xFFF87171.toInt()
-        DropKind.COPY -> 0xFF6E79FF.toInt()
-        DropKind.PENDING -> 0xFF2DD4BF.toInt()
-        else -> 0xFF8A8F98.toInt()
+        DropKind.DELETE -> 0xFFE15B4C.toInt()
+        DropKind.COPY -> 0xFF3D7BFF.toInt()
+        DropKind.PENDING -> 0xFF28A06A.toInt()
+        else -> 0xFF7C838F.toInt()
     }
 
     private fun labelOf(k: Int) = when (k) {
@@ -98,8 +98,8 @@ class RingMenu(c: Context) : View(c) {
 
         // 中心留空：回到这里 = 放弃这次拖动
         fill.style = Paint.Style.FILL
-        fill.color = 0xFF17191E.toInt()
-        fill.alpha = 200
+        fill.color = 0xFF20242B.toInt()
+        fill.alpha = 70
         c.drawCircle(cx, cy, innerPx * 0.74f, fill)
     }
 }

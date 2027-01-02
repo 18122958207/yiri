@@ -203,8 +203,8 @@ internal fun MainActivity.buildReviewStat(
         val value = LinkedHashMap<String, Double>()
         val colorOf = HashMap<String, Int>()
         val palette = intArrayOf(
-            0xFF6E79FF.toInt(), 0xFF2DD4BF.toInt(), 0xFFFBBF24.toInt(),
-            0xFFF472B6.toInt(), 0xFFA78BFA.toInt(), 0xFF38BDF8.toInt()
+            0xFF5B8DEF.toInt(), 0xFF52C4A0.toInt(), 0xFFF0A93B.toInt(),
+            0xFFE0668C.toInt(), 0xFF8E7CE0.toInt(), 0xFF4FB6D6.toInt()
         )
 
         fun bucketOfTask(t: Task?): Pair<String, Int> =

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
         <item name="colorPrimaryDark">@color/bg</item>
         <item name="colorAccent">@color/primary</item>
@@ -14,35 +14,9 @@
         <item name="alertDialogTheme">@style/AppDialog</item>
     </style>
 
-    <style name="WatchTheme" parent="Theme.AppCompat.NoActionBar">
-        <item name="colorPrimary">@color/primary</item>
-        <item name="colorAccent">@color/primary</item>
-        <item name="android:windowBackground">@color/bg</item>
-        <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:textColorPrimary">@color/text</item>
-        <item name="android:textColorSecondary">@color/textDim</item>
-    </style>
-
-    <style name="ScTheme" parent="Theme.AppCompat.NoActionBar">
-        <item name="colorPrimary">@color/primary</item>
-        <item name="colorPrimaryDark">@color/bg</item>
-        <item name="colorAccent">@color/primary</item>
-        <item name="android:windowBackground">@color/bg</item>
-        <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:textColorPrimary">@color/text</item>
-        <item name="android:textColorSecondary">@color/textDim</item>
-        <item name="android:textColorHint">@color/textDim</item>
-        <item name="alertDialogTheme">@style/AppDialog</item>
-    </style>
-
-    <style name="AppDialog" parent="Theme.AppCompat.Dialog.Alert">
+    <style name="AppDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
         <item name="colorAccent">@color/primary</item>
         <item name="android:windowBackground">@color/panel</item>
         <item name="android:textColorPrimary">@color/text</item>
-        <item name="android:textColorSecondary">@color/textDim</item>
     </style>
 </resources>

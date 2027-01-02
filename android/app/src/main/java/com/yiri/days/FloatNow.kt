@@ -682,7 +682,7 @@ object FloatNow {
             textSize = 20f
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            background = roundBg(0xFF22252D.toInt(), 21f * d)
+            background = roundBg(0xFFEDEFF3.toInt(), 21f * d)
             layoutParams = LinearLayout.LayoutParams((38 * d).toInt(), (38 * d).toInt()).apply {
                 marginEnd = (6 * d).toInt()
             }
@@ -693,7 +693,7 @@ object FloatNow {
             textSize = 20f
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            background = roundBg(0xFF22252D.toInt(), 21f * d)
+            background = roundBg(0xFFEDEFF3.toInt(), 21f * d)
             layoutParams = LinearLayout.LayoutParams((38 * d).toInt(), (38 * d).toInt())
             setOnClickListener { toPill() }
         }
@@ -750,7 +750,7 @@ object FloatNow {
         big!!.addView(bigStat)
 
         val line = View(c).apply {
-            setBackgroundColor(0xFF23252A.toInt())
+            setBackgroundColor(0x14000000)
         }
         big!!.addView(line, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, (1 * d).toInt().coerceAtLeast(1)
@@ -837,7 +837,7 @@ object FloatNow {
             textSize = if (large) 13f else 12f
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(c, R.color.primary))
-            background = roundBg(0xFF22252D.toInt(), 10f * d)
+            background = roundBg(0xFFF1F3F6.toInt(), 10f * d)
             setPadding(((if (large) 6 else 9) * d).toInt(), (3 * d).toInt(), ((if (large) 6 else 9) * d).toInt(), (3 * d).toInt())
         }
         val stop = TextView(c).apply {
@@ -845,7 +845,7 @@ object FloatNow {
             textSize = if (large) 13f else 12f
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(c, R.color.textDim))
-            background = roundBg(0xFF22252D.toInt(), 10f * d)
+            background = roundBg(0xFFF1F3F6.toInt(), 10f * d)
             setPadding(((if (large) 6 else 9) * d).toInt(), (3 * d).toInt(), ((if (large) 6 else 9) * d).toInt(), (3 * d).toInt())
         }
         row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -995,7 +995,7 @@ object FloatNow {
     private fun roundBg(color: Int, radius: Float) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = radius
-        setStroke((1 * (appCtx?.resources?.displayMetrics?.density ?: 1f)).toInt(), 0x26FFFFFF.toInt())
+        setStroke((1 * (appCtx?.resources?.displayMetrics?.density ?: 1f)).toInt(), 0x14000000)
     }
 
     private fun solidBg(color: Int, radius: Float) = GradientDrawable().apply {
@@ -1426,21 +1426,21 @@ object FloatNow {
         }
         val cardBox = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundBg(0xFF111214.toInt(), 16f * d)
+            background = roundBg(0xFFFFFFFF.toInt(), 18f * d)
             setPadding((18 * d).toInt(), (14 * d).toInt(), (18 * d).toInt(), (8 * d).toInt())
             setOnClickListener { }
         }
         cardBox.addView(TextView(c).apply {
             text = title
             textSize = 15f
-            setTextColor(0xFFF7F8F8.toInt())
+            setTextColor(0xFF17181A.toInt())
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         items.forEach { (label, action) ->
             cardBox.addView(TextView(c).apply {
                 text = label
                 textSize = 14f
-                setTextColor(0xFFF7F8F8.toInt())
+                setTextColor(0xFF17181A.toInt())
                 setPadding(0, (11 * d).toInt(), 0, (11 * d).toInt())
                 setOnClickListener {
                     closeScPanel()

@@ -468,6 +468,7 @@ internal fun MainActivity.buildSettingsSub() {
 
         addSection("外观")
         addCard().also { c ->
+            addRow(c, "深浅色", Prefs.nightLabel(this), R.id.btnAdd.hashCode()) { pickNight() }
             addRow(
                 c, "复制时加「（副本）」",
                 if (Prefs.copySuffix(this)) "开" else "关",
